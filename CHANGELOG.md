@@ -8,6 +8,11 @@
   accepts evidence up to 25 MB. nginx now allows 26 MB, and the Helm ingress sets
   `nginx.ingress.kubernetes.io/proxy-body-size: 26m`. A test keeps both above the upload limit.
 
+### Added
+- **Release from the browser:** *Actions → Release → Run workflow* on `main`, with the version. The
+  workflow checks the version matches, refuses an existing tag, and creates the tag on the commit it
+  tested. Pushing a tag still works.
+
 ### Documentation
 - **README:**
   - the complete table of all 57 collector modules, generated from the code;

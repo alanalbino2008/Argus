@@ -86,7 +86,9 @@ use a unique lowercase name, and declare only real ATT&CK technique IDs. Check `
 1. Bump `__version__` in `argus/__init__.py` (the single source of truth), the Python client's
    version, and the chart's `version` and `appVersion` in `deploy/helm/argus/Chart.yaml`.
 2. Add a `## [x.y.z]` section to `CHANGELOG.md`.
-3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Once CI is green on `main`, either tag and push (`git tag vX.Y.Z && git push origin vX.Y.Z`) or,
+   from the browser, open **Actions → Release → Run workflow** on `main` and enter `X.Y.Z`; the
+   workflow then creates the tag on the commit it tested.
 
 The release workflow verifies that the tag matches the version and runs the tests. It then publishes:
 - the wheel and sdist as a GitHub release, with notes taken from the changelog;
