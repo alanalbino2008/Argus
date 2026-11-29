@@ -86,6 +86,13 @@ Every authenticated response carries the IETF draft headers `RateLimit-Limit`,
 that long, then retry. The Python client does this for you. Limits are counted per replica. Signed-in
 browser sessions are not limited, and health checks are not counted.
 
+Guessing keys is stopped separately: after **30 wrong keys from one address in 5 minutes**, every
+key that address presents gets `429` (with `Retry-After`) until the window passes, even a correct
+one. A few typos never trigger it.
+
+Request bodies are limited too. JSON and form bodies over **4 MB** (`ARGUS_MAX_REQUEST_KB`), and
+uploads over the evidence limit plus 1 MB, get **`413`** before they are read.
+
 ### Errors
 
 Every error is JSON with a `detail` that can be shown to a person:
@@ -96,6 +103,25 @@ Every error is JSON with a `detail` that can be shown to a person:
 
 Validation errors (`422`) put a list in `detail`, one entry per problem, each with a `loc` (where)
 and a `msg` (what). `409` means a conflict, such as a duplicate or a scan still running.
+
+| Status | Meaning |
+|---|---|
+| `401` | No valid credentials (a key used outside its allowed networks is refused the same way) |
+| `403` | Signed in, but the role is too low |
+| `404` | Not found, or not in your workspace |
+| `409` | Conflict |
+| `413` | Request body too large |
+| `422` | Validation failed |
+| `423` | The case vault is locked |
+| `429` | Rate limit or key-guessing lockout; see `Retry-After` |
+
+### Health checks
+
+`GET /api/live` (process up) and `GET /api/health` (database reachable, `503` when not) need no key.
+Anonymous callers get only `status`, `database.reachable` and `instance`. Signed-in users and the
+internal network also get the version, database type and active scan count. `/metrics` (Prometheus)
+needs `ARGUS_METRICS_TOKEN` when one is set; without one it answers only loopback, private networks
+and signed-in admins.
 
 ### Pagination and exports
 
@@ -138,6 +164,20 @@ A query returns `kind` (`nodes`, `paths`, `groups` or `count`), `count`, `rows`,
 parsed returns `400` with `{"detail": {"message": "...", "position": 5}}`, where `position` is the
 character the problem starts at. See [`explained/59-query-language-and-link-analysis.md`](explained/59-query-language-and-link-analysis.md).
 
+## Investigate a person
+
+One identifier is enough. Argus opens a case, searches out from the identifier in `rounds` (1–3),
+and returns leads with scores for you to confirm:
+
+```bash
+curl -X POST https://argus.example.com/api/investigate \
+  -H "Authorization: Bearer $ARGUS_API_KEY" -H "Content-Type: application/json" \
+  -d '{"identifier": "jane.roe@example.com", "purpose": "Due diligence for contract ref 2026-114", "confirmed": true}'
+```
+
+`authorization` records the legal basis (warrant, order or ticket) where one applies. `confirmed`
+states that the purpose is legitimate and that the person is not a child.
+
 ## Breach and dark-web exposure
 
 `GET /api/exposure` returns:
@@ -161,8 +201,29 @@ curl -X POST https://argus.example.com/api/exposure/findings/status \
   -d '{"ids": ["exf_…"], "status": "resolved", "note": "Password reset, sessions revoked"}'
 ```
 
+**Watch any term on dark-web sources:** a brand, project codename, username, email or card BIN.
+
+```bash
+curl -X POST https://argus.example.com/api/exposure/selectors \
+  -H "Authorization: Bearer $ARGUS_API_KEY" -H "Content-Type: application/json" \
+  -d '{"selector": "projectfalcon", "label": "Falcon codename", "basis": "Internal codename; leak monitoring", "authorized": true}'
+```
+
+`POST /api/exposure/watches/{id}/check` runs a watch now, and `PATCH` changes its interval (6 hours
+to 7 days) or pauses it.
+
 Exposure alerts arrive through the same destinations as drift alerts. Their `alert.exposure`
 object carries the counts and the scope, and never staff addresses.
+
+## Ransomware intelligence
+
+`GET /api/ransomware` returns:
+* recent leak-site posts;
+* the active groups, and the groups that appeared recently;
+* ecosystem statistics.
+
+Filter with `group`, `country` (ISO code), `sector` and free-text `q`, and cap the posts with `limit`.
+With no ransomware feed configured, `capabilities.ransomware` is `false` and the lists are empty.
 
 ## Cases and evidence
 
@@ -558,11 +619,26 @@ addresses. Link-local and cloud-metadata addresses (such as `169.254.169.254`) s
 for them, at validation time and again after every DNS lookup. HTTPS with a valid certificate is
 always required. TLS verification cannot be switched off.
 
+## Everything else
+
+The reference at `/docs` documents every operation. Areas without their own section in this guide:
+
+| Tag | What it covers |
+|---|---|
+| `monitoring` | Monitors and drift alerts (assign, comment, acknowledge); brand watches, lookalikes, takedowns and campaigns; fingerprint watches |
+| `subjects` | People under investigation: dossiers, photos, watches |
+| `scim` | SCIM 2.0 user and group provisioning from your identity provider |
+| `vault` | The case vault: enable, unlock, lock, change passphrase, recovery code, disable |
+| `backups` | Encrypted backups: configure, run, check, restore drill, restore |
+| `playbooks` | Step-by-step investigation playbooks run on a case |
+| `analyst` | The AI analyst on a case: a preview of what it will see, then a run whose citations Argus checks |
+| `threat intelligence` | The TAXII 2.1 feed (`/taxii2/`) for threat-intelligence platforms |
+
 ## Security notes for API users
 
 * Treat keys like passwords: one key per automation, the lowest role that works, revoke on
   rotation. *Last used* in Settings shows stale keys.
 * Every write is recorded in the workspace's audit log with the key's name. Platform
   administrators can check the log's hash chain with `GET /api/audit/verify`.
-* `/docs`, `/redoc` and `/openapi.json` describe the API but expose no data. Behind a strict
-  network policy they can be blocked at the ingress.
+* `/docs`, `/redoc` and `/openapi.json` describe the API but expose no data. To hide them, set
+  `ARGUS_API_DOCS_ENABLED=false` or block them at the ingress.

@@ -125,3 +125,16 @@ def test_image_installs_only_the_hash_locked_dependencies():
     for name in ("fastapi", "uvicorn", "sqlalchemy", "asyncpg", "cryptography", "pyjwt"):
         assert f"\n{name}==" in lock, name
     assert "--hash=sha256:" in lock
+
+
+def test_load_balancers_let_evidence_uploads_through():
+    """nginx and ingress-nginx refuse bodies over 1 MB by default, which broke 25 MB evidence uploads."""
+    import re
+
+    from argus.core.settings import Settings as S
+
+    upload_mb = S.model_fields["evidence_max_upload_mb"].default
+    nginx = (ROOT / "deploy/compose/nginx.conf").read_text()
+    assert int(re.search(r"client_max_body_size (\d+)m;", nginx).group(1)) > upload_mb
+    values = (ROOT / "deploy/helm/argus/values.yaml").read_text()
+    assert int(re.search(r'proxy-body-size: "(\d+)m"', values).group(1)) > upload_mb

@@ -503,3 +503,12 @@ therefore that value × replicas.
 * **Secrets** live only in Kubernetes Secrets (or your own), never in values files committed to Git.
 * Put Argus behind TLS (Ingress with a certificate) — API keys travel in an `Authorization` header.
 * Set `config.corsOrigins` only if another web app must call the API from a browser.
+* **Trusted proxies**: Argus reads the client address from `X-Forwarded-For` only when the connection
+  comes from a trusted proxy. Set `config.trustedProxies` to your ingress controller's subnet (the
+  default covers the private ranges). With Docker, set `FORWARDED_ALLOW_IPS`. Never use `*`: it lets
+  anyone forge their address past allow-lists, rate limits and lockouts.
+* **Production mode**: the chart sets `config.environment: production`, so a pod with an unsafe
+  configuration fails to start and its log names the fix. Run `argus --preflight` in a pod to check
+  first.
+* **Request size**: bodies over `ARGUS_MAX_REQUEST_KB` (4 MB) are refused. Keep the ingress body limit
+  at least as large as `ARGUS_EVIDENCE_MAX_UPLOAD_MB` + 1 MB so evidence uploads get through.

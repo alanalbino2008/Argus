@@ -218,10 +218,13 @@ ingress:
   className: ""
   host: argus.example.com
   annotations: {}
-  # WebSockets stream live scans for minutes: raise proxy timeouts (ingress-nginx shown).
+  # ingress-nginx defaults that break Argus: WebSockets stream live scans for minutes (raise the
+  # timeouts), and evidence uploads are up to 25 MB (ingress-nginx refuses bodies over 1 MB by
+  # default; Argus enforces its own limits). Other controllers: set the equivalents in annotations.
   websocketAnnotations:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "26m"
   tls:
     enabled: false
     secretName: argus-tls

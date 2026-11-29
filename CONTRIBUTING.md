@@ -17,11 +17,28 @@ pre-commit install          # ruff, formatting, mypy and secret checks before ev
 Tool versions are pinned in `requirements-dev.txt` so local runs, pre-commit and CI agree.
 
 ```bash
-ruff check argus tests      # lint, incl. bandit security rules
-ruff format argus tests     # formatting
-mypy argus                  # static types
-pytest --cov=argus          # tests; fails below 85 % coverage
+ruff check argus tests clients packaging    # lint, incl. bandit security rules
+ruff format argus tests clients packaging   # formatting
+mypy argus                                  # static types
+pytest --cov=argus                          # tests; fails below 85 % coverage
+ARGUS_TEST_DATABASE_URL=postgresql+asyncpg://user:pw@localhost/argus_test pytest   # same suite on PostgreSQL
 ```
+
+CI also installs the Helm chart on a Kubernetes cluster, checks every page against WCAG 2.1 AA
+(`tests/test_accessibility.py`), and builds and scans the container image.
+
+## Changing dependencies
+
+The image installs **`requirements.lock`** (exact versions, SHA-256 hashes), not `pyproject.toml`.
+After adding or changing a dependency in `pyproject.toml`, re-lock with the command at the top of
+the lock file:
+
+```bash
+uv pip compile pyproject.toml --extra postgres --generate-hashes --universal --python-version 3.12 -o requirements.lock
+```
+
+To upgrade a single package, add `--upgrade-package <name>`. CI fails if the lock is stale, and audits
+the locked versions for known CVEs.
 
 Tests never touch the internet: collectors are exercised with recorded-style API
 responses (`tests/test_modules_offline.py`), and network behaviour against local servers.
@@ -66,13 +83,16 @@ use a unique lowercase name, and declare only real ATT&CK technique IDs. Check `
 
 ## Releasing
 
-1. Bump `__version__` in `argus/__init__.py` (the single source of truth).
+1. Bump `__version__` in `argus/__init__.py` (the single source of truth), the Python client's
+   version, and the chart's `version` and `appVersion` in `deploy/helm/argus/Chart.yaml`.
 2. Add a `## [x.y.z]` section to `CHANGELOG.md`.
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-The release workflow verifies the tag matches the version, runs the tests, publishes the wheel
-and sdist as a GitHub release (notes taken from the changelog) and pushes
-`ghcr.io/<owner>/argus:X.Y.Z` to the GitHub Container Registry.
+The release workflow verifies that the tag matches the version and runs the tests. It then publishes:
+- the wheel and sdist as a GitHub release, with notes taken from the changelog;
+- `ghcr.io/<owner>/argus:X.Y.Z`, signed with Sigstore, with SLSA build provenance and a CycloneDX
+  SBOM attached to the release;
+- the Helm chart, to `oci://ghcr.io/<owner>/charts` and as a release asset.
 
 ## Reporting security issues
 

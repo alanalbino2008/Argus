@@ -8,48 +8,42 @@
 
 ## 1. Executive Architecture Summary
 
-Argus is designed as an enterprise-grade, event-driven Open Source Intelligence (OSINT) framework capable of performing automated, recursive reconnaissance across public surface vectors while synthesizing discovered intelligence into an interactive directed property graph.
+Argus is an event-driven Open Source Intelligence (OSINT) platform. It runs automated, recursive
+reconnaissance across public sources and turns what it finds into an interactive directed property
+graph. Around that core sit the workflows of a security team: cases and evidence, monitoring and
+alerts, breach and dark-web exposure, ratings, supplier risk and reporting. It runs as one process
+(SQLite) or as several stateless replicas behind a load balancer that coordinate through
+PostgreSQL.
 
 ```
-                      ┌────────────────────────────────────────┐
-                      │              Argus Core                │
-                      │       (CLI / FastAPI Web UI)           │
-                      └──────────────────┬─────────────────────┘
-                                         │
-                         [ Investigation Config & Seed ]
-                                         │
-                                         ▼
-                      ┌────────────────────────────────────────┐
-                      │          Argus Recursive Engine        │
-                      │  - Async Work Queue (asyncio.Queue)    │
-                      │  - Deduplication Cache (SHA-256)       │
-                      │  - Depth Enforcement (Hop Control)     │
-                      └──────────────┬──────────┬──────────────┘
-                                     │          │
-                     Emits Events    │          │ Executes Modules
-                                     │          │ Concurrently
-                                     ▼          ▼
-   ┌───────────────────────────────────┐    ┌───────────────────────────────────┐
-   │             EventBus              │    │       Reconnaissance Modules      │
-   │  - WebSocket Telemetry Streamer   │    │  - Username Hunter (Sherlock)     │
-   │  - Real-Time Console Ticker       │    │  - DNS & Mail Recon (aiodns)      │
-   └───────────────────────────────────┘    │  - Subdomain Finder (crt.sh CT)   │
-                                            │  - IP Intelligence (GeoIP/ASN)    │
-                                            │  - RDAP / WHOIS Profiler          │
-                                            │  - TLS Certificate Analyzer       │
-                                            │  - Web Tech Fingerprinting        │
-                                            └─────────────────┬─────────────────┘
-                                                              │
-                                                Discovered Entities & Relations
-                                                              │
-                                                              ▼
-                                            ┌───────────────────────────────────┐
-                                            │        Intelligence Graph         │
-                                            │  - Directed Multi-Graph (NetworkX)│
-                                            │  - Topological Analytics & Hubs   │
-                                            │  - Threat Exposure Scoring        │
-                                            │  - Cytoscape.js & Maltego Exports │
-                                            └───────────────────────────────────┘
+   Browser (vanilla ES modules, Cytoscape.js)          CLI (Rich)          Python client / SIEM / TAXII
+                    │  REST + WebSocket tickets            │                      │
+                    ▼                                      ▼                      ▼
+   ┌──────────────────────────────────────────────────────────────────────────────────────┐
+   │ FastAPI app — 381 operations in 52 routers, OpenAPI 3.1                              │
+   │ middleware: observability → security headers → vault gate → licence gate →          │
+   │             body-size limit → gzip                                                    │
+   │ auth: API keys · SSO sessions (OIDC) · owner console (2FA) → workspace + role (RBAC) │
+   └───────┬───────────────────────┬────────────────────────┬─────────────────────────────┘
+           │                       │                        │
+           ▼                       ▼                        ▼
+   ┌────────────────┐     ┌──────────────────┐     ┌──────────────────────────────────────┐
+   │ Recursive      │     │ Intelligence     │     │ Background workers (one each, every  │
+   │ engine         │────▶│ (argus/intel)    │     │ replica; due work claimed atomically) │
+   │ async queue,   │     │ graph analytics, │     │ monitor scheduler · exposure monitor │
+   │ dedup, depth,  │     │ attack paths,    │     │ notification outbox · report sched.  │
+   │ SSRF guard     │     │ ratings, people, │     │ brand & fingerprint watch · backups  │
+   │                │     │ AQL, exposure…   │     │ retention · integrity check · …      │
+   └───────┬────────┘     └──────────────────┘     └──────────────────────────────────────┘
+           │ dispatches by entity type
+           ▼
+   ┌──────────────────────────────────────────────┐        ┌────────────────────────────────┐
+   │ 57 collector modules (+ allow-listed plugins) │        │ Storage — async SQLAlchemy     │
+   │ discovery · infrastructure · threat intel ·   │───────▶│ SQLite or PostgreSQL           │
+   │ identity · companies · legal · crypto         │        │ 44 Alembic migrations          │
+   └──────────────────────────────────────────────┘        │ hash-chained audit log         │
+                                                           │ AES-256-GCM secrets at rest    │
+                                                           └────────────────────────────────┘
 ```
 
 ---
@@ -57,46 +51,90 @@ Argus is designed as an enterprise-grade, event-driven Open Source Intelligence 
 ## 2. Core Architectural Pillars
 
 ### 2.1. Directed Property Graph Data Model
-In Argus, all intelligence is modeled as a formal mathematical graph $G = (V, E)$:
-- **Vertices ($V$):** Intelligence `Entity` instances. Every entity possesses:
-  - Deterministic ID derived from: `hash(entity_type + ":" + normalized_value)`. This guarantees $O(1)$ deduplication across recursive crawls.
-  - Strict classification via `EntityType` enum: `DOMAIN`, `SUBDOMAIN`, `IP_ADDRESS`, `ASN`, `EMAIL`, `USERNAME`, `SOCIAL_PROFILE`, `PERSON`, `ORGANIZATION`, `CERTIFICATE`, `TECHNOLOGY`, `DNS_RECORD`.
-  - Confidence metric ($0.0 \le c \le 1.0$) and origin provenance (`source_module`, discovery timestamp, hop depth).
-- **Edges ($E$):** Semantic `Relation` instances. Relationships are strictly typed directed edges via `RelationType`: `RESOLVES_TO`, `SUBDOMAIN_OF`, `HOSTED_ON`, `LOCATED_IN`, `HAS_ACCOUNT`, `BELONGS_TO`, `OPERATES`, `SECURED_BY`, `USES_TECH`, `HAS_DNS_RECORD`.
+All intelligence is a directed graph $G = (V, E)$, held in NetworkX and persisted per investigation.
+- **Vertices ($V$):** `Entity` instances across 20 types (`DOMAIN`, `SUBDOMAIN`, `IP_ADDRESS`, `ASN`,
+  `PORT`, `URL`, `EMAIL`, `PHONE`, `USERNAME`, `SOCIAL_PROFILE`, `PERSON`, `ORGANIZATION`,
+  `CRYPTO_WALLET`, `CERTIFICATE`, `TECHNOLOGY`, `VULNERABILITY`, …). Each ID is derived from
+  `hash(type + ":" + normalized_value)`, so deduplication across a recursive crawl is $O(1)$.
+- Each entity carries a confidence ($0.0 \le c \le 1.0$) that rises as independent sources agree, and
+  full provenance: the source module, discovery time and hop depth.
+- **Edges ($E$):** `Relation` instances across 19 typed relations (`RESOLVES_TO`, `SUBDOMAIN_OF`,
+  `HOSTED_ON`, `HAS_ACCOUNT`, `SECURED_BY`, `USES_TECH`, `EXPOSES`, `SENT_FUNDS`, `OFFICER_OF`, …).
 
-### 2.2. Event-Driven Asynchronous Pipeline (EDA)
-Traditional recon tools suffer from sequential HTTP/DNS blocking. Argus leverages:
-- **`asyncio` concurrency with bounded semaphores:** Prevents thread exhaustion and OS socket starvation while maintaining sustained speeds exceeding 50+ concurrent requests.
-- **Connection Pooling (`aiohttp.TCPConnector`):** Reuses established TCP connections and TLS sessions with DNS caching for high throughput.
-- **Event Bus Decoupling:** Modules do not know about the CLI, Web UI, or storage backend. They simply yield `Entity` and `Relation` objects. The `EventBus` broadcasts lifecycle notifications (`ENTITY_DISCOVERED`, `RELATION_DISCOVERED`, `SCAN_PROGRESS`, `SCAN_COMPLETED`) to all registered listeners.
+### 2.2. Event-Driven Asynchronous Pipeline
+- `asyncio` with bounded semaphores and a shared `HttpClient`: connection pooling, retries with
+  backoff, per-host rate limits and the SSRF guard. Private and metadata addresses are refused at
+  validation time and again after DNS resolution.
+- Modules know nothing of the UI or storage. They yield `Entity` and `Relation` objects, and the
+  event bus broadcasts discoveries to the recorder (persistence), the WebSocket stream and metrics.
+- Error isolation: a failing source is recorded on its module's health and never stops the scan.
 
-### 2.3. Bounded Recursive Crawling (Spiderfoot Model)
-To prevent combinatorial explosion ("crawling the entire internet"), Argus implements:
-1. **Hop Depth Enforcement:** Each discovered entity inherits its parent's depth $+ 1$. Once `depth == max_depth`, the entity is recorded in the graph but suppressed from the queue.
-2. **Cycle Detection & Visited Sets:** Normalized hash digests are checked against `_processed_ids` prior to module dispatch.
-3. **Smart Module Dispatch:** Each module declares `supported_entity_types`. The engine only passes entities to eligible collectors (e.g., DNS modules only accept `DOMAIN` or `SUBDOMAIN`; Sherlock hunter only accepts `USERNAME`).
+### 2.3. Bounded Recursive Crawling
+1. **Hop depth:** each entity inherits its parent's depth $+ 1$. At `max_depth` it is recorded but
+   not expanded.
+2. **Visited sets:** normalised IDs are checked before dispatch.
+3. **Typed dispatch:** each module declares `supported_entity_types`; *active* modules (those that
+   touch the target's own systems) are skipped in **passive only** mode.
+4. **Scope:** related domains found by pivoting are recorded *out of scope* until someone authorises
+   them.
 
-### 2.4. Real-Time WebSocket Telemetry
-- Rather than forcing users to wait for a 5-minute scan to finish, Argus streams discoveries via WebSockets directly into **Cytoscape.js**.
-- Nodes and edges animate into view instantaneously as network responses arrive, paired with a live terminal activity log.
+### 2.4. Real-Time Streaming
+Discoveries stream to the browser over a WebSocket opened with a single-use, 30-second ticket.
+Replicas relay events for scans running elsewhere through PostgreSQL, so any replica can serve any
+viewer.
+
+### 2.5. Multi-Replica Coordination (no broker)
+- **Scans:** each replica owns the scans it runs and heart-beats them. Scans on a crashed replica are
+  marked interrupted, and cancellation works from any replica.
+- **Scheduled work:** monitors, reports, notifications and exposure checks are claimed atomically, so
+  each runs exactly once across the cluster.
+- **Shared state:** rate limits are shared in the database, and migrations, the bootstrap key and the
+  audit chain are serialised with PostgreSQL advisory locks.
+
+### 2.6. Tenancy and Access
+- **Workspaces** isolate investigations, cases, monitors, keys and audit trails. Anything outside
+  yours answers 404.
+- **Roles:** `viewer`, `analyst` and `admin`, per workspace. Users come from SSO (OIDC, with groups
+  mapped to roles) and SCIM provisioning.
 
 ---
 
-## 3. Offensive Security & OSINT Design Considerations
+## 3. Security Architecture
+
+| Layer | Control |
+|---|---|
+| Edge | `X-Forwarded-For` trusted only from configured proxies; 4 MB request bodies (uploads: the evidence limit); strict CSP and security headers; no server banner |
+| Identity | API keys (SHA-256 hashed, expiring, network-restricted); OIDC + PKCE sessions; owner console with TOTP; lockout after repeated wrong keys or passwords |
+| Authorisation | Workspace isolation + RBAC on every route; approvals for sensitive actions; rules of engagement (purpose + authorisation) on every scan |
+| Data | AES-256-GCM for secrets at rest; optional case vault (locked until unlocked, idle re-lock); evidence hashed with chain of custody; signed reports |
+| Accountability | Append-only, hash-chained audit log, verifiable and streamable to a SIEM |
+| Operations | Production preflight refuses unsafe configurations; hash-locked dependencies; digest-pinned, installer-free, signed image with SBOM and SLSA provenance |
+
+The full audit, including what was attacked and held up, is in
+[`docs/explained/128-security-audit.md`](docs/explained/128-security-audit.md).
+
+---
+
+## 4. Offensive Security & OSINT Design Considerations
 
 | Capability | Threat Intel / Offensive Security Value | Defensive Engineering Counterpart |
 | :--- | :--- | :--- |
-| **Certificate Transparency** | Identifies unlinked staging/dev subdomains without sending a single packet to the target | Zero active footprint; leverages public append-only cryptographic CT logs (`crt.sh`) |
-| **TLS SAN Extraction** | Discovers internal hosts and multi-tenant architectures | Validates certificate expiration and rogue domain hijacking |
-| **Email & Gravatar Correlation** | Links corporate personas to personal hobbies, forums, and developer platforms | Assesses phishing vulnerability and credential stuffing risk |
-| **HTTP Security Header Audit** | Evaluates missing defense-in-depth mitigations (HSTS, CSP, XFO) | Computes quantitative attack surface posture grade (A+ to F) |
-| **Topological Centrality** | Uncovers "Crown Jewel" assets and single points of failure (pivotal domains/IPs) | Degree centrality and bridge-node detection |
+| **Certificate Transparency** | Finds unlinked staging/dev subdomains without sending a packet to the target | Zero active footprint; public, append-only CT logs |
+| **TLS SAN / JARM / HASSH** | Reveals internal hosts and links identically configured servers | Shows misconfiguration and shadow infrastructure |
+| **Identity resolution** | Links accounts, emails and handles into people, with graded confidence | Measures phishing and credential-stuffing exposure; role inboxes are never treated as people |
+| **Infostealer & breach data** | Shows which staff credentials are already in criminal hands | Drives password resets and session revocation |
+| **Attack paths** | Chains findings into how an attacker would get in, mapped to MITRE ATT&CK | Prioritises remediation by real risk |
+| **Graph centrality** | Uncovers "crown jewel" assets and single points of failure | Degree centrality and bridge-node detection |
 
 ---
 
-## 4. Software Engineering Best Practices
+## 5. Engineering Practices
 
-- **Strict Type Hints (`typing` & `mypy` style):** All models are built on Pydantic v2 schemas.
-- **Error Isolation:** Network failures, DNS timeouts, and HTTP 5xx errors in one module never terminate the scan pipeline.
-- **Containerization:** Production Docker image with non-root security principles (`useradd argus`) and minimal slim base.
-- **Test Coverage:** Automated unit test suite validating graph data structures, deterministic hashing, heuristic classifiers, and event dispatch.
+- **Types and lint:** Pydantic v2 models, mypy across the package, ruff with bandit security rules.
+- **Tests:** 1,400+ tests, all offline (collectors are tested against recorded responses), on
+  Python 3.10–3.13 and PostgreSQL 16, with a coverage gate of 85 %. The Helm chart is installed on
+  a real Kubernetes cluster in CI, and every page is checked against WCAG 2.1 AA.
+- **Deployment:** one image runs Docker, Compose clusters and Kubernetes (Helm chart with HPA, PDB,
+  network policies, read-only non-root pods). See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and
+  the go-live checklist in [`docs/PRODUCTION.md`](docs/PRODUCTION.md).
+- **Explained:** each feature has a plain-language design note in [`docs/explained/`](docs/explained/).

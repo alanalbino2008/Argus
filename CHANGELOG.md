@@ -1,5 +1,42 @@
 # Changelog
 
+## [1.127.1] — Documentation refresh; uploads through load balancers
+
+### Fixed
+- **Evidence uploads failed behind the bundled load balancers.** The Compose cluster's nginx refused
+  bodies over 1 MB (`client_max_body_size 1m`), and so does ingress-nginx by default, while Argus
+  accepts evidence up to 25 MB. nginx now allows 26 MB, and the Helm ingress sets
+  `nginx.ingress.kubernetes.io/proxy-body-size: 26m`. A test keeps both above the upload limit.
+
+### Documentation
+- **README:**
+  - the complete table of all 57 collector modules, generated from the code;
+  - current capabilities: one-box person investigation, breach/dark-web/ransomware intelligence,
+    cases and evidence, teams in production;
+  - the current security model (sign-in, lockouts, trusted proxies, preflight, supply chain) and
+    security settings;
+  - usage that matches today's interface;
+  - the CI pipeline as it is now (1,400+ tests, PostgreSQL, Kubernetes, accessibility, image checks).
+- **ARCHITECTURE.md** rewritten to describe the current system:
+  - API, middleware and authentication;
+  - the engine and the 57 modules;
+  - background workers;
+  - multi-replica coordination without a broker;
+  - tenancy;
+  - the security architecture.
+- **docs/API.md:**
+  - investigate a person;
+  - dark-web term watches;
+  - the ransomware hub;
+  - status codes, including 413, 423 and the key-guessing 429;
+  - health and metrics access;
+  - a map of the remaining API areas.
+- **CONTRIBUTING.md:** re-locking dependencies, the PostgreSQL test run, and the full release
+  pipeline (signing, SBOM, Helm chart).
+- **SECURITY.md:** the latest audit, running securely (preflight) and verifying releases.
+- **DEPLOYMENT.md:** trusted proxies, production mode and request-size limits.
+- **docs/explained/README.md:** an index of all 124 design notes.
+
 ## [1.127.0] — Production readiness
 
 ### Added

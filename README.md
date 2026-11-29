@@ -22,6 +22,10 @@ Argus bridges the gap between fragmented CLI tools and expensive enterprise inte
 * 🔮 **Maltego-Grade Visual Link Analysis:** Interactive physics-driven graph visualization built on **Cytoscape.js** with real-time WebSocket telemetry streaming. Nodes and relationships animate live onto the canvas as intelligence is discovered.
 * 🛡️ **Novel Innovation — Attack Surface Scoring & Pivot Analysis:** Topological analysis utilizing graph degree centrality to identify single-point-of-failure infrastructure hubs, detect missing defensive headers (HSTS, CSP), and calculate a quantitative exposure score.
 * 🔄 **Enterprise Interoperability:** Export complete knowledge graphs to standardized JSON or **Maltego-compatible CSV format** with one click.
+* 👤 **One-box person investigation:** type one thing you know (a name, username, email, phone or profile link) and Argus opens a case, searches out from it across its sources, and scores every lead for you to confirm, without drawing conclusions for you.
+* 🕵️ **Breach, dark-web & ransomware intelligence:** daily checks for staff credentials in infostealer logs and breaches, watches for any term (brand, codename, email, card BIN) on dark-web sources, and a ransomware hub of recent leak-site posts, active and newly appeared groups.
+* 🗂️ **Cases & evidence:** hash-verified evidence with chain of custody, signed case reports anyone can verify, timelines, maps and an AI analyst that cites its sources.
+* 🏢 **Built for teams in production:** SSO and SCIM, isolated workspaces, a tamper-evident audit log, Kubernetes with high availability, a startup check that refuses unsafe settings in production, and an interface that meets WCAG 2.1 AA with a command palette (Ctrl K) to every page.
 
 ---
 
@@ -176,6 +180,12 @@ Argus ingests attacker-controlled data and makes outbound connections on a user'
 | **Browser hardening** | Strict CSP (`script-src 'self'`), `frame-ancestors 'none'`, `nosniff`, `no-referrer`, `Cache-Control: no-store` on API data; HSTS over HTTPS; output escaping of all OSINT data |
 | **CORS** | Same-origin by default; extra origins must be listed explicitly (`ARGUS_CORS_ORIGINS`) |
 | **WebSockets** | Single-use, 30-second tickets instead of long-lived keys in URLs |
+| **Sign-in** | SSO (OpenID Connect + PKCE; enforce MFA at your identity provider) or accounts with scrypt passwords and per-account lockout; TOTP 2FA on the owner console; `HttpOnly`/`SameSite` session cookies; open-redirect-safe return paths |
+| **Brute-force & abuse** | 30 wrong API keys from one address in 5 minutes lock that address out (429) — even a correct key; per-key request budgets; request bodies over 4 MB refused (413) before they are read |
+| **Client IPs** | `X-Forwarded-For` believed only from configured proxies (`FORWARDED_ALLOW_IPS`), so allow-lists, rate limits and lockouts cannot be bypassed by a forged header |
+| **Information disclosure** | Anonymous health checks say only up/down; `/metrics` answers internal networks, admins or its token only; no server banner |
+| **Production preflight** | With `ARGUS_ENVIRONMENT=production` (the image and Helm default) the server refuses to start with authentication off, trust-all proxies, plain-HTTP public URL, no shared encryption key or CORS `*`; `argus --preflight` checks on demand |
+| **Supply chain** | Hash-locked dependencies (`requirements.lock`), digest-pinned base image, no package installer in the image, signed images with SLSA provenance and an SBOM |
 
 See [`docs/explained/03-platform-security.md`](docs/explained/03-platform-security.md) and [`SECURITY.md`](SECURITY.md).
 
@@ -186,6 +196,10 @@ See [`docs/explained/03-platform-security.md`](docs/explained/03-platform-securi
 | `ARGUS_ALLOW_PRIVATE_TARGETS` | `false` |
 | `ARGUS_CORS_ORIGINS` | `[]` |
 | `ARGUS_MAX_CONCURRENT_SCANS` / `ARGUS_SCANS_PER_MINUTE` | `5` / `10` |
+| `ARGUS_ENVIRONMENT` | `development` locally; `production` in the container image and Helm chart |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` (image); private ranges (Helm `config.trustedProxies`) |
+| `ARGUS_MAX_REQUEST_KB` | `4096` (uploads: the evidence limit, `ARGUS_EVIDENCE_MAX_UPLOAD_MB`) |
+| `ARGUS_API_DOCS_ENABLED` | `true` |
 
 ---
 
@@ -223,6 +237,10 @@ docker compose -f deploy/compose/cluster.yml up -d --build
 ```
 
 PostgreSQL, a one-off migration job, two Argus replicas and an nginx load balancer.
+
+### Going to production
+
+Read the [go-live checklist](docs/PRODUCTION.md) and run `argus --preflight` before real users arrive.
 
 ### Option 4: Kubernetes (Helm)
 
@@ -591,7 +609,7 @@ SSRF blocks, auth failures) with bounded labels, writes JSON logs correlated by 
 `investigation_id`, and ships 14 unit-tested alert rules with runbooks and a Grafana dashboard —
 as a ServiceMonitor, PrometheusRule and dashboard ConfigMap on Kubernetes, or a Prometheus + Grafana
 overlay for Docker Compose ([`docs/explained/12-observability.md`](docs/explained/12-observability.md)).
-Operator guide: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · Go-live checklist: [`docs/PRODUCTION.md`](docs/PRODUCTION.md) · How it works:
+Operator guide: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · Go-live checklist: [`docs/PRODUCTION.md`](docs/PRODUCTION.md) · API guide: [`docs/API.md`](docs/API.md) · Every design note: [`docs/explained/`](docs/explained/README.md) · How it works:
 [`docs/explained/11-kubernetes-and-postgresql.md`](docs/explained/11-kubernetes-and-postgresql.md).
 
 ---
@@ -610,11 +628,10 @@ Then visit **`http://127.0.0.1:8000`** in your browser.
 
 > **First start:** Argus is secure by default. If no admin key exists, one is generated and printed **once** in the server log — paste it into the sign-in screen, then create personal keys (`POST /api/keys`) and revoke the bootstrap key. Lost every admin key? `python -m argus.cli.console --create-api-key recovery --role admin`.
 
-* Enter any target (**Domain**, **Username**, **Email**, or **IP Address**).
-* Choose maximum hop depth (1 to 3).
-* Click **Launch Recon**, state the engagement purpose and confirm you are authorised (recorded in the audit log), then watch the directed graph expand and animate in real time!
-* Click any node to open the **Entity Inspector** and inspect confidence ratings, discovery origins, and enriched metadata.
-* Switch to **Threat Intel** to view graph pivots, risk exposure score, and export to JSON or Maltego CSV.
+* **New investigation** (`N`): enter a domain, IP, username, email or phone, choose the hop depth (1–3) and whether to stay **passive only**, state the purpose and confirm you are authorised (recorded in the audit log). The graph builds live as findings stream in.
+* **Investigate a person**: type one thing you know about someone. Argus opens a case and scores every lead for you to confirm.
+* Click any node to inspect its confidence, its sources and where it was found. Switch to **Attack paths**, **People**, **Exposure**, **Ransomware** or **Ratings** for the analysis, or export to JSON, Maltego CSV, STIX 2.1 or a signed PDF.
+* **Ctrl K** (⌘K) opens the command palette: any page, recent investigation, case, setting or action. `?` lists every shortcut.
 
 ---
 
@@ -640,8 +657,101 @@ python -m argus.cli.console security@example.com --export-csv maltego_export.csv
 
 ## 🔍 Module Breakdown
 
-| Module | Primary Input | Discoveries & Enriched Entities | Technique / Protocol |
-| :--- | :--- | :--- | :--- |
+Argus ships **57 collector modules**. *Active* modules connect to the target's own systems and are skipped by **Passive only**; *key* modules need the API key named. `GET /api/modules` lists them live, with their MITRE ATT&CK techniques.
+
+**Infrastructure discovery**
+
+| Module | Input | What it finds |
+| :--- | :--- | :--- |
+| **`passive_dns`** | `DOMAIN` | Sub-domains from passive DNS and crawl datasets (HackerTarget, OTX, Anubis, CertSpotter, urlscan) |
+| **`wayback`** | `DOMAIN` | Internet Archive: forgotten sub-domains, exposed files, admin panels, APIs and documents |
+| **`document_metadata`** | `URL` | Hidden metadata in public documents: authors, internal usernames, software versions |
+| **`web_recon`** *(active)* | `DOMAIN, SUBDOMAIN` | Website exposure: security.txt, robots.txt, exposed files (.git, .env…), published contacts |
+| **`site_crawler`** *(active)* | `DOMAIN, SUBDOMAIN` | Reads a whole website (obeying robots.txt): emails, phones, wallets, social accounts, documents, IDs |
+| **`cloud_storage`** *(active)* | `DOMAIN` | Amazon S3 / Google Cloud Storage buckets named after the target, and whether they are public |
+| **`code_leaks`** *(key: ARGUS_GITHUB_TOKEN)* | `DOMAIN` | Public GitHub code mentioning the domain: leaked secrets, internal hostnames, emails |
+
+**Infrastructure & fingerprinting**
+
+| Module | Input | What it finds |
+| :--- | :--- | :--- |
+| **`dns_recon`** | `DOMAIN, SUBDOMAIN` | Comprehensive DNS interrogation, mail exchange mapping, and email security verification |
+| **`subdomain_finder`** | `DOMAIN` | Passive subdomain enumeration via Certificate Transparency and public telemetry |
+| **`ip_intelligence`** | `IP_ADDRESS` | IP Geolocation, Autonomous System (ASN), ISP, and Reverse DNS mapping |
+| **`shodan_internetdb`** | `IP_ADDRESS` | Passive open port discovery, service tags, and known CVE vulnerability mapping via Shodan |
+| **`whois_lookup`** | `DOMAIN` | RDAP domain registration metadata, registrar identification, and ownership tracking |
+| **`tls_analyzer`** *(active)* | `DOMAIN, SUBDOMAIN` | TLS/SSL Certificate inspection, Subject Alternative Name (SAN) discovery, and cipher analysis |
+| **`http_fingerprint`** *(active)* | `DOMAIN, SUBDOMAIN, IP_ADDRESS` | Web technology fingerprinting, CDN detection, and HTTP security header compliance auditing |
+| **`favicon_pivot`** *(active)* | `DOMAIN, SUBDOMAIN` | Favicon fingerprinting (Shodan/FOFA/ZoomEye/Censys hashes) linking hosts that share an icon |
+| **`jarm`** *(active)* | `DOMAIN, SUBDOMAIN, PORT` | JARM active TLS fingerprinting: links servers configured the same way (Shodan/Censys searchable) |
+| **`ssh_fingerprint`** *(active)* | `PORT` | SSH banner and HASSH-server fingerprint (no login attempt): links identically built SSH servers |
+| **`software_intel`** | `TECHNOLOGY, PORT, VULNERABILITY` | Software end-of-life status and CVE intelligence (CISA KEV, EPSS, NVD CVSS) |
+| **`network_ranges`** | `IP_ADDRESS, ASN, ORGANIZATION` | Who owns an IP's address block, every range its network announces, and a company's networks |
+
+**Threat intelligence**
+
+| Module | Input | What it finds |
+| :--- | :--- | :--- |
+| **`lookalike_domains`** | `DOMAIN` | Registered lookalike domains (typos, homographs, brand + keyword) that could impersonate the target |
+| **`infrastructure_pivot`** | `DOMAIN` | Related domains via shared analytics IDs, certificate organisation, name servers and IPs; impostor clusters |
+| **`virustotal`** *(key: ARGUS_VIRUSTOTAL_API_KEY)* | `DOMAIN, SUBDOMAIN, IP_ADDRESS` | VirusTotal reputation: how many security vendors flag a domain or IP as malicious |
+| **`hibp`** *(key: ARGUS_HIBP_API_KEY)* | `EMAIL` | Have I Been Pwned: public data breaches that included an email address |
+| **`shodan_host`** *(key: ARGUS_SHODAN_API_KEY)* | `IP_ADDRESS` | Shodan host API: services, product versions, vulnerabilities and hostnames for an IP |
+
+**People & identity**
+
+| Module | Input | What it finds |
+| :--- | :--- | :--- |
+| **`username_hunter`** | `USERNAME` | Sherlock-style cross-platform account discovery (hundreds of sites, self-calibrating) |
+| **`profile_enricher`** | `SOCIAL_PROFILE` | Extracts public profile details (name, bio, location, website, linked accounts) via official platform APIs |
+| **`email_recon`** | `EMAIL` | Email syntax validation, domain extraction, MX verification, and Gravatar profiling |
+| **`github_hunter`** | `USERNAME` | GitHub intelligence: extracts commit author emails, real names, SSH keys, and organizations |
+| **`git_identity`** | `EMAIL, USERNAME` | Public Git history: the GitHub accounts an email address commits as, the addresses a developer commits with, and their usual time zone |
+| **`name_guesser`** | `PERSON` | Likely usernames and email addresses built from a person's name, kept only when a public profile with the same name, a Gravatar profile or a published key confirms them |
+| **`public_records`** | `PERSON` | Research and encyclopaedic records of a person: ORCID, OpenAlex and Wikidata |
+| **`developer_footprint`** | `USERNAME` | A username on Stack Exchange and npm: profile, packages, and the address packages are published with |
+| **`profile_history`** | `SOCIAL_PROFILE` | Archived copies of a profile: how long it has existed, earlier names and bios, and accounts it once linked to |
+| **`social_pages`** | `USERNAME, SOCIAL_PROFILE` | Public profile pages on Instagram, Facebook, Threads, TikTok, Snapchat, YouTube, Telegram and Pinterest: the name, bio and picture they show without signing in |
+| **`profile_viewer`** | `SOCIAL_PROFILE, USERNAME` | Public LinkedIn, X, Facebook and Instagram profiles that show automated visitors a sign-in page, read by SocialFetch as a logged-out visitor (your own key; costs its credits) |
+| **`reverse_image`** | `URL` | Where a confirmed profile picture appears on the web (TinEye): other accounts and pages using it |
+| **`archived_accounts`** | `USERNAME` | Accounts with a username that the Internet Archive kept copies of, including deleted and renamed ones |
+| **`site_history`** | `DOMAIN` | Archived 'about', CV and contact pages of a personal website: addresses, accounts and jobs once listed |
+| **`person_documents`** | `URL` | CVs and documents found by web search: hidden author, company and dates, and the addresses and links in them |
+| **`site_trackers`** | `SOCIAL_PROFILE` | Analytics, advertising and tag-manager IDs on the websites a profile links to (from the archived home page): accounts whose sites share an ID are probably run by the same person |
+| **`github_org`** | `DOMAIN` | Finds the target's GitHub organisation (verified against the domain) and its public members |
+| **`pgp_keyserver`** | `EMAIL, DOMAIN` | Public PGP keys: real names and linked email addresses (one key = one owner) |
+| **`phone_recon`** | `PHONE` | Phone numbers: valid or not, country and area, line type (mobile, VoIP...), carrier, time zone |
+| **`web_mentions`** | `PHONE, EMAIL, USERNAME, PERSON` | Where a phone number, email address, username or person appears on the web, including public profiles on the big social networks (search engine; own key or credits) |
+
+**Companies & sanctions**
+
+| Module | Input | What it finds |
+| :--- | :--- | :--- |
+| **`companies_house`** | `ORGANIZATION, PERSON` | UK Companies House: company details, directors, owners (PSC) and directors' other companies |
+| **`gleif`** | `ORGANIZATION` | Global LEI register: legal name, addresses, jurisdiction and parent companies (free) |
+| **`france_registry`** | `ORGANIZATION, PERSON` | France's company register: company details, directors and partners; a person's French directorships (free) |
+| **`norway_registry`** | `ORGANIZATION` | Norway's company register: details, bankruptcy flags, managing director, board and auditor (free) |
+| **`finland_registry`** | `ORGANIZATION` | Finland's company register: details, former names, line of business, bankruptcy or liquidation (free) |
+| **`opencorporates`** | `ORGANIZATION, PERSON` | OpenCorporates: company registers of ~140 countries and their officers (own key, or Argus credits) |
+| **`sec_edgar`** *(key: ARGUS_SEC_USER_AGENT)* | `ORGANIZATION` | SEC EDGAR: US-listed companies' filing ID, incorporation, addresses, former names, filings (free) |
+| **`offshore_leaks`** | `PERSON, ORGANIZATION` | ICIJ Offshore Leaks Database (Panama, Paradise, Pandora Papers...): people and companies named |
+| **`sanctions_screen`** | `PERSON, ORGANIZATION` | Screens people and companies against the US (OFAC), UK and UN sanctions lists by name |
+
+**Legal records**
+
+| Module | Input | What it finds |
+| :--- | :--- | :--- |
+| **`gazette_insolvency`** | `ORGANIZATION, PERSON` | The UK Gazette: insolvency notices (winding-up, administration, bankruptcy) for a company or person (free) |
+| **`court_records`** | `ORGANIZATION, PERSON` | US federal court cases naming a company or person, from CourtListener (own key, or Argus credits) |
+
+**Crypto wallets**
+
+| Module | Input | What it finds |
+| :--- | :--- | :--- |
+| **`bitcoin_wallet`** | `CRYPTO_WALLET` | Bitcoin wallet balance, payments, counterparties, same-owner addresses and sanctions (free API) |
+| **`evm_wallet`** | `CRYPTO_WALLET` | Ethereum-style wallet balance, payments, token transfers, labels and sanctions (Blockscout, free) |
+
+--- | :--- | :--- | :--- |
 | **`username_hunter`** | `USERNAME` | `SOCIAL_PROFILE`, `HAS_ACCOUNT` | Concurrent async HTTP probes with false-positive heuristics |
 | **`github_hunter`** | `USERNAME` | `PERSON`, `EMAIL` (commits), `ORGANIZATION`, `DOMAIN` | Mines public events, unmasks commit emails, queries keys |
 | **`phone_recon`** | `PHONE` | `ORGANIZATION` (Carrier/Region), `LOCATED_IN` | International E.164 parsing, dial codes, telecom carrier mapping |
@@ -674,17 +784,20 @@ Every push runs the full pipeline in GitHub Actions:
 |---|---|
 | **Lint** — ruff (incl. bandit security rules) + format check | Style, likely bugs, security smells (`S` rules), asyncio pitfalls |
 | **Types** — mypy (pydantic plugin) | Interfaces between engine, modules, storage and API agree |
-| **Tests** — pytest on Python 3.10–3.13, coverage gate 85 % | ~150 tests: engine concurrency, retries, SSRF guard, auth/RBAC, audit tampering, persistence, migrations, and every collector's parsing against recorded API responses — all offline |
+| **Tests** — pytest on Python 3.10–3.13, coverage gate 85 % | 1,400+ tests: engine concurrency, retries, SSRF guard, auth/RBAC and workspace isolation, audit tampering, persistence, migrations, security regressions (forged IPs, open redirects, oversized bodies, key guessing), and every collector's parsing against recorded API responses — all offline |
+| **PostgreSQL** — the full suite on PostgreSQL 16 | Multi-replica coordination: scan ownership, locks, exactly-once scheduling |
+| **Kubernetes** — the Helm chart on a real cluster (kind) | Installs with 2 replicas in production mode, passes `helm test`, survives a rolling restart under traffic |
+| **Accessibility** — axe-core on every page (47 states) | WCAG 2.1 A + AA, light and dark, desktop and phone |
 | **Package** — build wheel, install into an *empty* virtualenv, boot server | No undeclared dependencies or missing package data |
-| **Dependency audit** — pip-audit | No known CVEs in dependencies |
-| **Docker** — build, run, wait for `healthy`, check image contents | Image works and contains no source tree, `.git` or `.env` |
+| **Dependency audit** — pip-audit, lock check | No known CVEs in the tooling or in the exact versions shipped (`requirements.lock`); a stale lock fails |
+| **Docker** — build, run read-only with no capabilities, scan with Trivy | Image is healthy, holds no source tree, `.git`, `.env` or package installer, refuses an unsafe configuration, has no fixable critical CVE; SBOM produced |
 | **CodeQL** (weekly + every PR) | Static security analysis of Python and JavaScript |
 
 Run the same checks locally:
 
 ```bash
 pip install -r requirements-dev.txt
-ruff check argus tests && ruff format --check argus tests && mypy argus
+ruff check argus tests clients packaging && ruff format --check argus tests clients packaging && mypy argus
 pytest --cov=argus
 ```
 
