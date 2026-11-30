@@ -14,7 +14,7 @@ from functools import lru_cache
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -592,10 +592,14 @@ class Settings(BaseSettings):
             cleaned.append(h)
         return sorted(set(cleaned))
 
-    @field_validator("encryption_key", mode="before")
+    @field_validator("*", mode="before")
     @classmethod
-    def _empty_key_is_none(cls, value: Any) -> Any:
-        return None if value in ("", None) else value
+    def _empty_secret_is_none(cls, value: Any, info: ValidationInfo) -> Any:
+        """An empty optional secret is no secret. Deployment templates write ``KEY=${KEY:-}``, and an empty
+        metrics token must not mean "the token is the empty string" (``Authorization: Bearer `` would pass)."""
+        if value == "" and info.field_name in _OPTIONAL_SECRETS:
+            return None
+        return value
 
     @field_validator("encryption_key")
     @classmethod
@@ -634,3 +638,21 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def _optional_secret_fields() -> frozenset[str]:
+    import types
+    import typing
+
+    names = set()
+    for name, field in Settings.model_fields.items():
+        ann = field.annotation
+        args = (
+            typing.get_args(ann) if isinstance(ann, types.UnionType) or typing.get_origin(ann) is typing.Union else ()
+        )
+        if SecretStr in args and type(None) in args:
+            names.add(name)
+    return frozenset(names)
+
+
+_OPTIONAL_SECRETS = _optional_secret_fields()

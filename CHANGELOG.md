@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.128.0] — ARM images and free hosting on Oracle Cloud + Coolify
+
+### Added
+- **ARM64 images.** Releases publish `ghcr.io/alanalbino2008/argus` for both `linux/amd64` and
+  `linux/arm64`: Oracle Cloud's free Ampere VMs, AWS Graviton, Raspberry Pi 4/5. Every dependency
+  installs from a ready-made ARM build, with nothing compiled. A new CI job builds the ARM image and
+  runs it to a healthy status on every push.
+- **`deploy/coolify/docker-compose.yml`:** Argus, a one-off migration step and PostgreSQL for Coolify
+  or any single server behind a reverse proxy.
+  - It runs in production mode, read-only and without capabilities.
+  - It trusts `X-Forwarded-For` only from the server's private Docker network.
+  - It publishes no port.
+  - Coolify generates and keeps the database password and encryption key.
+  - Tested end to end: the migration ran, Argus became healthy on PostgreSQL, and the preflight passed.
+- **Guide: `docs/hosting/oracle-coolify.md`.** Host Argus for free on Oracle Cloud's Always Free tier
+  with Coolify, from account to first sign-in: the VM, both firewalls, Coolify, a domain, the
+  deployment, the admin key, backups and updates.
+
+### Fixed
+- **An empty secret setting was treated as a secret.** Templates write `KEY=${KEY:-}`. With
+  `ARGUS_METRICS_TOKEN` empty, the token was the empty string rather than unset. Every one of the 29
+  optional secret settings (API keys, tokens, passwords) now treats an empty value as unset.
+
 ## [1.127.1] — Documentation refresh; uploads through load balancers
 
 ### Fixed

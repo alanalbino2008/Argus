@@ -238,6 +238,10 @@ docker compose -f deploy/compose/cluster.yml up -d --build
 
 PostgreSQL, a one-off migration job, two Argus replicas and an nginx load balancer.
 
+### Option 5: Free hosting (Oracle Cloud + Coolify)
+
+An always-free ARM server with automatic HTTPS, step by step: [`docs/hosting/oracle-coolify.md`](docs/hosting/oracle-coolify.md).
+
 ### Going to production
 
 Read the [go-live checklist](docs/PRODUCTION.md) and run `argus --preflight` before real users arrive.

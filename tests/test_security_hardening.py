@@ -185,3 +185,22 @@ def test_api_reference_can_be_switched_off(monkeypatch):
     source = (ROOT / "argus/api/server.py").read_text()
     assert 'docs_url="/docs" if get_settings().api_docs_enabled else None' in source
     assert 'openapi_url="/openapi.json" if get_settings().api_docs_enabled else None' in source
+
+
+# ------------------------------------------------------------------ empty secrets from templates
+def test_an_empty_secret_setting_means_not_set(monkeypatch):
+    """Deployment templates write KEY=${KEY:-}. An empty metrics token used to be the token "", so
+    "Authorization: Bearer " (nothing after it) was accepted."""
+    from argus.core.settings import Settings
+
+    for name in ("METRICS_TOKEN", "BOOTSTRAP_ADMIN_KEY", "ENCRYPTION_KEY", "SMTP_PASSWORD", "SHODAN_API_KEY"):
+        monkeypatch.setenv(f"ARGUS_{name}", "")
+    s = Settings(_env_file=None)
+    assert s.metrics_token is None and s.bootstrap_admin_key is None and s.encryption_key is None
+    assert s.smtp_password is None and s.shodan_api_key is None
+
+
+def test_empty_metrics_token_does_not_open_metrics_to_a_blank_bearer(make_client):
+    client = make_client(metrics_token="")
+    outsider = from_address(client, "93.184.216.34")
+    assert outsider.get("/metrics", headers={"Authorization": "Bearer "}).status_code == 404

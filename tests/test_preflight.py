@@ -138,3 +138,33 @@ def test_load_balancers_let_evidence_uploads_through():
     assert int(re.search(r"client_max_body_size (\d+)m;", nginx).group(1)) > upload_mb
     values = (ROOT / "deploy/helm/argus/values.yaml").read_text()
     assert int(re.search(r'proxy-body-size: "(\d+)m"', values).group(1)) > upload_mb
+
+
+def test_coolify_deployment_is_safe_and_current():
+    """The Coolify template pins the image tag of this release, runs in production mode, and never
+    publishes a port (only the proxy may reach Argus)."""
+    import re
+
+    import yaml
+
+    from argus import __version__
+
+    path = ROOT / "deploy/coolify/docker-compose.yml"
+    compose = yaml.safe_load(path.read_text())
+    services = compose["services"]
+    tags = {s["image"].rsplit(":", 1)[1] for n, s in services.items() if "argus" in s["image"]}
+    assert tags == {__version__}, "bump the image tag in deploy/coolify/docker-compose.yml"
+    assert all("ports" not in s for s in services.values())
+    env = services["argus"]["environment"]
+    assert env["ARGUS_ENVIRONMENT"] == "production" and "*" not in env["FORWARDED_ALLOW_IPS"]
+    assert services["argus"]["read_only"] is True and services["argus"]["cap_drop"] == ["ALL"]
+    assert services["argus"]["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    assert re.search(
+        r"ARGUS_PUBLIC_URL:\s*\$\{ARGUS_PUBLIC_URL:\?", path.read_text()
+    )  # required, not defaulted to http
+
+
+def test_releases_and_ci_build_arm64():
+    release = (ROOT / ".github/workflows/release.yml").read_text()
+    assert "platforms: linux/amd64,linux/arm64" in release and "setup-qemu-action" in release
+    assert "platforms: linux/arm64" in (ROOT / ".github/workflows/ci.yml").read_text()

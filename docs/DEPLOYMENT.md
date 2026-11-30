@@ -7,6 +7,7 @@ Three supported shapes, all from the same container image:
 | `docker compose up` | SQLite on a volume | A laptop, a lab, a single VM |
 | `deploy/compose/cluster.yml` | PostgreSQL | A VM or two with high availability of the API |
 | Helm chart (`deploy/helm/argus`) | PostgreSQL (managed, or bundled for evaluation) | Kubernetes, production |
+| `deploy/coolify/docker-compose.yml` | PostgreSQL | One server managed with Coolify. Free on Oracle Cloud: [guide](hosting/oracle-coolify.md) |
 
 Before going live, work through the [go-live checklist](PRODUCTION.md) and run `argus --preflight`.
 
