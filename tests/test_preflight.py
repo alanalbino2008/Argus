@@ -162,6 +162,8 @@ def test_coolify_deployment_is_safe_and_current():
     assert re.search(
         r"ARGUS_PUBLIC_URL:\s*\$\{ARGUS_PUBLIC_URL:\?", path.read_text()
     )  # required, not defaulted to http
+    # Optional Google sign-in must default to refusing everyone not listed as an admin.
+    assert services["argus"]["environment"]["ARGUS_OIDC_DEFAULT_ROLE"] == "${ARGUS_OIDC_DEFAULT_ROLE:-none}"
 
 
 def test_releases_and_ci_build_arm64():
