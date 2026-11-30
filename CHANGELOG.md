@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.128.1] — Fonts in the installed app
+
+### Fixed
+- **The interface's fonts were missing from every installed copy and container image.** The package
+  included `web/vendor/*` but not the `web/vendor/fonts/` folder inside it. Browsers logged 404s for
+  `fonts.css` and the font files, and the interface fell back to system fonts. Local runs and tests read
+  the source tree, so nothing noticed. The fonts are now packaged, and a new test fails if any file the
+  app needs at run time is left out of the package.
+
+### Changed
+- The Coolify template (`deploy/coolify/docker-compose.yml`) can enable "Continue with Google" (or any
+  OpenID Connect provider) from Coolify's Environment Variables. It defaults to refusing everyone not
+  listed as an admin. The guide covers Google sign-in, and why shared free domains can't get HTTPS
+  certificates (Let's Encrypt's 50-a-week limit per registered domain).
+
 ## [1.128.0] — ARM images and free hosting on Oracle Cloud + Coolify
 
 ### Added
