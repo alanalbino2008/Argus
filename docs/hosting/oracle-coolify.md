@@ -136,6 +136,46 @@ Do **not** add a `ports:` section. Only Coolify's proxy should reach Argus.
 - **Email** (password resets, alerts): set `ARGUS_SMTP_HOST`, `ARGUS_SMTP_USERNAME`,
   `ARGUS_SMTP_PASSWORD` and `ARGUS_SMTP_FROM` in Coolify, then redeploy.
 
+## Sign in with Google (optional)
+
+Signing in with an API key lasts only while that browser tab is open. For a normal "Continue with Google"
+button and an 8-hour session (ending after 60 minutes unused):
+
+1. Go to **console.cloud.google.com** and create a project.
+2. In **APIs & Services → OAuth consent screen**:
+   - choose **External**;
+   - app name `Argus`, with your email;
+   - under **Test users**, add your Gmail address.
+3. In **APIs & Services → Credentials → Create credentials → OAuth client ID**:
+   - choose **Web application**;
+   - under **Authorized redirect URIs**, add `https://<your-domain>/auth/oidc/callback`;
+   - copy the **Client ID** and **Client secret**.
+4. In Coolify, open your Argus resource → **Environment Variables** and set:
+
+   | Variable | Value |
+   |---|---|
+   | `ARGUS_OIDC_ISSUER` | `https://accounts.google.com` |
+   | `ARGUS_OIDC_CLIENT_ID` | your Client ID |
+   | `ARGUS_OIDC_CLIENT_SECRET` | your Client secret |
+   | `ARGUS_OIDC_ADMIN_EMAILS` | `["you@gmail.com"]` |
+   | `ARGUS_OIDC_DEFAULT_ROLE` | leave as `none` |
+
+   `none` refuses every Google account you have not listed. Changing it would let anyone with a Google
+   account in.
+5. **Save → Redeploy.** The sign-in page now has **Continue with Google**.
+
+Keep your API key in your password manager for automation, and as a way in if Google sign-in ever fails.
+
+## Free domains and HTTPS certificates
+
+Let's Encrypt issues at most **50 certificates a week per registered domain**. Shared free domains, such
+as the many on FreeDNS, are used by thousands of people, so they often hit that limit. Coolify's proxy
+log then shows `rateLimited :: too many certificates (50) already issued`, and browsers warn about the
+certificate.
+
+**DuckDNS** does not have this problem: every `yourname.duckdns.org` counts as its own domain, so the
+limit is never shared. The longer-term answer is a domain of your own, which costs a few pounds a year.
+
 ## 9. Good to know
 
 - **Scanning from the cloud:** Argus's *active* modules (website exposure checks, the site crawler,

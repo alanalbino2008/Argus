@@ -33,6 +33,15 @@ services:
       ARGUS_SMTP_PASSWORD: ${ARGUS_SMTP_PASSWORD:-}
       ARGUS_SMTP_FROM: ${ARGUS_SMTP_FROM:-argus@localhost}
       ARGUS_METRICS_TOKEN: ${ARGUS_METRICS_TOKEN:-}
+      # Optional: "Continue with Google" (or any OpenID Connect provider) instead of pasting an API key.
+      # Guide: docs/hosting/oracle-coolify.md, "Sign in with Google". The default role "none" refuses
+      # everyone not listed in ARGUS_OIDC_ADMIN_EMAILS: keep it, or any Google user could get in.
+      ARGUS_OIDC_ISSUER: ${ARGUS_OIDC_ISSUER:-}                  # https://accounts.google.com
+      ARGUS_OIDC_CLIENT_ID: ${ARGUS_OIDC_CLIENT_ID:-}
+      ARGUS_OIDC_CLIENT_SECRET: ${ARGUS_OIDC_CLIENT_SECRET:-}
+      ARGUS_OIDC_DISPLAY_NAME: ${ARGUS_OIDC_DISPLAY_NAME:-Google}
+      ARGUS_OIDC_ADMIN_EMAILS: ${ARGUS_OIDC_ADMIN_EMAILS:-[]}    # e.g. ["you@gmail.com"]
+      ARGUS_OIDC_DEFAULT_ROLE: ${ARGUS_OIDC_DEFAULT_ROLE:-none}
     volumes:
       - argus-data:/app/data                     # evidence files and local state
     read_only: true
