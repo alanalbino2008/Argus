@@ -33,6 +33,15 @@ services:
       ARGUS_SMTP_PASSWORD: ${ARGUS_SMTP_PASSWORD:-}
       ARGUS_SMTP_FROM: ${ARGUS_SMTP_FROM:-argus@localhost}
       ARGUS_METRICS_TOKEN: ${ARGUS_METRICS_TOKEN:-}
+      # Optional sources: each one is off until its key is set (in Coolify's Environment Variables tab).
+      ARGUS_WEB_SEARCH_API_KEY: ${ARGUS_WEB_SEARCH_API_KEY:-}     # Brave Search: a person's name, email, phone on the web
+      ARGUS_SOCIALFETCH_API_KEY: ${ARGUS_SOCIALFETCH_API_KEY:-}   # LinkedIn, X, Facebook, Instagram profiles behind a sign-in wall
+      ARGUS_GITHUB_TOKEN: ${ARGUS_GITHUB_TOKEN:-}                 # free: GitHub accounts, commit emails, code leaks
+      ARGUS_HIBP_API_KEY: ${ARGUS_HIBP_API_KEY:-}                 # Have I Been Pwned: breaches of an email address
+      ARGUS_TINEYE_API_KEY: ${ARGUS_TINEYE_API_KEY:-}             # where a profile photo appears elsewhere
+      ARGUS_ANTHROPIC_API_KEY: ${ARGUS_ANTHROPIC_API_KEY:-}       # the AI analyst's draft dossier
+      ARGUS_SHODAN_API_KEY: ${ARGUS_SHODAN_API_KEY:-}             # infrastructure scans: full Shodan host data
+      ARGUS_VIRUSTOTAL_API_KEY: ${ARGUS_VIRUSTOTAL_API_KEY:-}     # infrastructure scans: domain and IP reputation
       # Optional: "Continue with Google" (or any OpenID Connect provider) instead of pasting an API key.
       # Guide: docs/hosting/oracle-coolify.md, "Sign in with Google". The default role "none" refuses
       # everyone not listed in ARGUS_OIDC_ADMIN_EMAILS: keep it, or any Google user could get in.
