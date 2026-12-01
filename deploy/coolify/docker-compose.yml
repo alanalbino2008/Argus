@@ -33,6 +33,8 @@ services:
       ARGUS_SMTP_PASSWORD: ${ARGUS_SMTP_PASSWORD:-}
       ARGUS_SMTP_FROM: ${ARGUS_SMTP_FROM:-argus@localhost}
       ARGUS_METRICS_TOKEN: ${ARGUS_METRICS_TOKEN:-}
+      # The owner console (/admin): only this email can set it up and sign in (password + authenticator app).
+      ARGUS_OWNER_EMAIL: ${ARGUS_OWNER_EMAIL:-}
       # Optional sources: each one is off until its key is set (in Coolify's Environment Variables tab).
       ARGUS_WEB_SEARCH_API_KEY: ${ARGUS_WEB_SEARCH_API_KEY:-}     # Brave Search: a person's name, email, phone on the web
       ARGUS_SOCIALFETCH_API_KEY: ${ARGUS_SOCIALFETCH_API_KEY:-}   # LinkedIn, X, Facebook, Instagram profiles behind a sign-in wall
