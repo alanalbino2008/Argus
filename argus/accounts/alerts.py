@@ -129,7 +129,7 @@ class OwnerAlerts:
         return emails
 
     def _console(self) -> str:
-        return f"{(self.settings.public_url or '').rstrip('/')}/admin"
+        return f"{(self.settings.public_url or '').rstrip('/')}/owner"
 
     # ------------------------------------------------------------------ business events
     async def _events(self, state: dict[str, Any], now: datetime) -> list[tuple[str, list[str]]]:

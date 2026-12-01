@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.129.0] — One New button, a hidden owner console, removable demo
+
+### Added
+- **One New button** (top right) for everything that starts work: investigate a domain or IP, investigate
+  a person, new case, watch a term on the dark web, watch a domain for exposure.
+- **Account menu** (your name, top right): Settings, Owner console (platform admins), keyboard shortcuts,
+  Sign out. It used to sign you out on a single click.
+- The top bar shows **your first name** when single sign-on provides it. The owner's session shows the
+  owner's email instead of "owner".
+- **Remove demo data.** A banner marks the fictional demo wherever it shows. Admins can remove it: its
+  investigations, ratings and made-up exposure go, and real data is untouched (`GET`/`DELETE /api/demo`).
+- **Delete case**, in the case page's new **More** menu.
+- The owner console's Data sources take the **GitHub token** and **Have I Been Pwned** key.
+
+### Changed
+- **The owner console is hidden.**
+  - `/admin` redirects to the home page.
+  - `/owner` opens only from the account menu, for a signed-in platform administrator, through a
+    15-minute signed cookie. Anyone else is redirected home.
+  - Every `/api/owner/...` call answers 404 without that cookie or an owner session.
+  - Password and authenticator code are still required.
+- **Case pages:** three everyday actions plus **More**, instead of nine buttons. The Cases page's own
+  "Investigate a person" and "New case" buttons appear only while there are no cases.
+- The accessibility audit (axe, WCAG 2.1 AA) also checks the New and account menus.
+
+### Fixed
+- Deleting an investigation left its security rating behind: the scan still showed under Security ratings.
+- **The infrastructure scanner accepted profile links**, scanned them as usernames and gave them a
+  security rating. It now:
+  - scans a website's address as its domain;
+  - refuses page and profile links, pointing to Investigate a person;
+  - rates domains and IPs only.
+
 ## [1.128.1] — Fonts in the installed app
 
 ### Fixed

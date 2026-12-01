@@ -32,6 +32,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import re
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -40,13 +41,14 @@ from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import aiohttp
 import anyio
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
@@ -103,6 +105,8 @@ from argus.api.openapi import build_openapi
 from argus.api.opsec_routes import route_for
 from argus.api.opsec_routes import router as opsec_router
 from argus.api.owner_console_routes import router as owner_console_router
+from argus.api.owner_routes import console_door
+from argus.api.owner_routes import gate_router as owner_gate_router
 from argus.api.owner_routes import router as owner_router
 from argus.api.people_routes import auto_import
 from argus.api.people_routes import router as people_router
@@ -138,7 +142,7 @@ from argus.core.events import Event, EventType, event_bus
 from argus.core.graph import IntelligenceGraph
 from argus.core.models import EntityType, Investigation, InvestigationStatus, ScanConfig
 from argus.core.settings import EgressRoute, Settings, get_settings
-from argus.demo import DEMO_TARGET, load_demo
+from argus.demo import DEMO_TARGET, demo_ids, load_demo
 from argus.intel import brand_watch as brand
 from argus.intel import fingerprint_watch as fp_watch
 from argus.intel import hunt as hunting
@@ -753,6 +757,7 @@ app.include_router(business_router)
 app.include_router(team_router)
 app.include_router(research_router)
 app.include_router(owner_router)
+app.include_router(owner_gate_router)
 app.include_router(owner_console_router)
 app.include_router(connect_router)
 app.include_router(personal_router)
@@ -1435,6 +1440,31 @@ async def load_demo_investigation(request: Request, ws: WorkspaceContext = ADMIN
     return {"investigation_id": inv_id}
 
 
+@app.get("/api/demo")
+async def demo_status(request: Request, ws: WorkspaceContext = VIEWER):
+    """Whether this workspace holds the fictional demo data (the app offers to remove it)."""
+    latest, _previous = demo_ids(ws.id)
+    loaded = await get_repo(request).get_investigation(latest) is not None
+    exposure = [w for w in await request.app.state.exposure.list_watches(workspace_id=ws.id) if w.get("demo")]
+    return {"loaded": loaded or bool(exposure), "target": DEMO_TARGET}
+
+
+@app.delete("/api/demo", status_code=204)
+async def remove_demo(request: Request, ws: WorkspaceContext = ADMIN):
+    """Remove the fictional demo organisation from this workspace: its investigations, their ratings, and its
+    made-up breach and dark-web exposure. Real data is never touched (the demo has its own ids)."""
+    repo = get_repo(request)
+    for inv_id in demo_ids(ws.id):
+        await repo.delete_investigation(inv_id)
+        await request.app.state.ratings.delete(inv_id, workspace_id=ws.id)
+    exposure = request.app.state.exposure
+    for watch in await exposure.list_watches(workspace_id=ws.id):
+        if watch.get("demo"):
+            await exposure.delete_watch(watch["id"], workspace_id=ws.id)
+    await audit(request, ws.principal, "demo.remove", DEMO_TARGET)
+    return Response(status_code=204)
+
+
 @app.get("/api/investigations")
 async def list_investigations(
     request: Request,
@@ -1457,6 +1487,20 @@ async def list_investigations(
     return rows
 
 
+def _scan_target_from_link(target: str) -> str:
+    """A website's address is scanned as its domain ("https://acme.com/" -> "acme.com"). A link to a page or a
+    profile is refused: it names a person or an account, not an attack surface, and was otherwise scanned as a
+    "username" called "https://..." and given a security rating."""
+    if "://" not in target and not re.match(r"^[^\s/]+\.[a-z]{2,}/", target, re.I):
+        return target
+    parts = urlsplit(target if "://" in target else f"https://{target}")
+    if parts.scheme in ("http", "https") and parts.hostname and parts.path in ("", "/") and not parts.query:
+        return parts.hostname
+    raise HTTPException(status_code=422, detail="That is a link to a page or a profile, not a domain. To research "
+                        "the person behind it, use New → Investigate a person. To scan the website, enter just its "
+                        "domain, such as linkedin.com.")  # fmt: skip
+
+
 @app.post("/api/scan")
 async def start_scan(req: StartScanRequest, request: Request, ws: WorkspaceContext = ANALYST):
     """Initiate a new reconnaissance scan in the background."""
@@ -1467,6 +1511,7 @@ async def start_scan(req: StartScanRequest, request: Request, ws: WorkspaceConte
     target = req.target.strip()
     if not target:
         raise HTTPException(status_code=422, detail="Target must not be blank")
+    target = _scan_target_from_link(target)
     if not req.authorized:
         await audit(request, principal, "scan.start", target, "denied", {"reason": "authorisation not confirmed"})
         raise HTTPException(status_code=422, detail="You must confirm you are authorised to investigate this target")
@@ -1611,6 +1656,7 @@ async def delete_investigation(inv_id: str, request: Request, ws: WorkspaceConte
         raise HTTPException(status_code=409, detail="Investigation is running; cancel it first")
     if not await get_repo(request).delete_investigation(inv_id):
         raise HTTPException(status_code=404, detail="Investigation not found")
+    await request.app.state.ratings.delete(inv_id, workspace_id=ws.id)
     await audit(request, principal, "investigation.delete", inv_id)
     return Response(status_code=204)
 
@@ -2141,11 +2187,19 @@ if WEB_DIR.exists():
             return HTMLResponse(content=index_file.read_text(encoding="utf-8"))
         return HTMLResponse("<h3>Argus Web UI Loading...</h3>")
 
-    @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/admin", include_in_schema=False)
+    async def old_owner_console_path():
+        """The console moved to /owner and is hidden; this old, well-known path just goes home."""
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/owner", response_class=HTMLResponse, include_in_schema=False)
     async def serve_owner_console(request: Request):
-        """The owner console (not on Argus Personal)."""
-        if request.app.state.settings.edition == "personal":
-            raise HTTPException(status_code=404, detail="Not found")
+        """The owner console, for a browser that opened it from Argus (gate cookie) or is signed in to it.
+        Anyone else is sent to the home page: nothing says a console exists."""
+        try:
+            await console_door(request)
+        except HTTPException:
+            return RedirectResponse("/", status_code=303)
         return HTMLResponse(content=(WEB_DIR / "admin.html").read_text(encoding="utf-8"),
                             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
                                      "X-Robots-Tag": "noindex, nofollow"})  # fmt: skip

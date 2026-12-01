@@ -10,18 +10,33 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from argus.accounts import owner as owner_mod
 from argus.accounts.passwords import DUMMY_HASH, hash_password, verify_password, weakness
-from argus.api.deps import _same_origin, audit, client_ip, public_base_url
-from argus.security import totp
+from argus.api.deps import _same_origin, audit, client_ip, get_principal, public_base_url
+from argus.security import owner_gate, totp
 from argus.security.auth import Principal, Role
 from argus.security.ratelimit import SlidingWindowLimiter
 
-router = APIRouter(prefix="/api/owner", tags=["owner"])
 COOKIE = "argus_owner"
+
+
+async def console_door(request: Request) -> None:
+    """The owner console does not exist for anyone without the gate cookie or an owner session: every
+    call answers 404, exactly like a path that was never there (see argus.security.owner_gate)."""
+    if request.app.state.settings.edition == "personal":
+        raise HTTPException(status_code=404, detail="Not found")
+    if request.cookies.get(COOKIE) and (await owner_session(request) or await owner_session(request, stage="code")):
+        return
+    if await owner_gate.valid(request.app, request.cookies.get(owner_gate.COOKIE)):
+        return
+    raise HTTPException(status_code=404, detail="Not found")
+
+
+router = APIRouter(prefix="/api/owner", tags=["owner"], dependencies=[Depends(console_door)])
+gate_router = APIRouter(tags=["owner"])
 CODE_STAGE_TTL = timedelta(minutes=5)  # between the password and the code
 SETUP_TTL = timedelta(minutes=15)
 LOCK_AFTER, LOCK_FOR = 5, timedelta(minutes=15)
@@ -388,3 +403,16 @@ async def owner_authenticator_finish(body: Code, request: Request):
     await owner_mod.alert(request.app, owner.get("email", ""), "Owner authenticator changed",
                           ["The authenticator app for the owner console was replaced."])  # fmt: skip
     return {"changed": True}
+
+
+@gate_router.post("/api/owner-gate", include_in_schema=False)
+async def open_console_gate(request: Request, response: Response, principal: Principal = Depends(get_principal)):
+    """Let a signed-in platform administrator reach /owner for 15 minutes (the console still asks for the
+    owner's password and authenticator code). Anyone else: 404, as if there were no console."""
+    if request.app.state.settings.edition == "personal" or not principal.platform_admin:
+        raise HTTPException(status_code=404, detail="Not found")
+    value, ttl = await owner_gate.issue(request.app)
+    response.set_cookie(owner_gate.COOKIE, value, max_age=ttl, httponly=True, samesite="strict", path="/",
+                        secure=public_base_url(request).startswith("https://"))  # fmt: skip
+    await audit(request, principal, "owner.console_opened", "owner")
+    return {"url": "/owner"}

@@ -59,7 +59,11 @@ def runtime_config_box(c):
 
 
 def anonymous(c):
-    """The same browser without the admin API key the test client normally carries."""
+    """The same browser without the admin API key the test client normally carries, after opening the
+    owner console from Argus's account menu (which needs that key, and leaves the gate cookie)."""
+    if "Authorization" in c.headers:
+        c.headers.setdefault("Origin", "http://testserver")
+        assert c.post("/api/owner-gate").status_code == 200
     c.headers.pop("Authorization", None)
     return c
 
@@ -221,7 +225,9 @@ def test_health_and_the_main_app(console, clock):
     assert names["Email"]["status"] == "ok" and names["Background: Customer emails"]["status"] == "ok"
     assert overview["business"]["customers"]["accounts"] == 0
     # the owner's session opens the main app as its administrator, with no API key
-    assert c.get("/api/accounts").status_code == 200 and c.get("/api/me").json()["name"] == "owner"
+    assert (
+        c.get("/api/accounts").status_code == 200 and c.get("/api/me").json()["name"] == OWNER
+    )  # named after the owner, not "owner"
     # "only me": API keys can no longer administer
     c.put("/api/owner/console/config", json={"values": {"admin_keys_allowed": False}})
     with_key = c.get("/api/accounts", headers={"Authorization": f"Bearer {ADMIN_KEY}"})  # a key wins over the cookie
@@ -281,3 +287,48 @@ def runtime_config_box_for(settings):
     from argus.accounts.owner import box
 
     return box(settings)
+
+
+# ------------------------------------------------------------------ the console is hidden
+def test_the_console_is_invisible_without_the_gate(console):
+    from starlette.testclient import TestClient
+
+    stranger = TestClient(console.app, follow_redirects=False)
+    stranger.portal = console.portal
+    for path in ("/owner", "/admin"):
+        r = stranger.get(path)
+        assert r.status_code == 303 and r.headers["location"] == "/"
+    assert stranger.get("/api/owner/state").status_code == 404
+    assert stranger.post("/api/owner/login", json={"email": OWNER, "password": PASSWORD}).status_code == 404
+    assert stranger.get("/api/owner/console/overview").status_code == 404
+    assert stranger.post("/api/owner-gate").status_code == 401  # signed in to Argus first
+
+
+def test_only_platform_admins_get_the_gate(console):
+    from starlette.testclient import TestClient
+
+    viewer_key = console.post("/api/keys", json={"name": "viewer", "role": "viewer"}).json()["key"]
+    viewer = TestClient(console.app, follow_redirects=False, headers={"Authorization": f"Bearer {viewer_key}"})
+    viewer.portal = console.portal
+    assert viewer.post("/api/owner-gate").status_code == 404
+    assert viewer.get("/owner").status_code == 303
+
+    opened = console.post("/api/owner-gate")
+    assert opened.status_code == 200 and opened.json() == {"url": "/owner"}
+    assert "argus_owner_gate" in console.cookies
+    page = console.get("/owner", follow_redirects=False)
+    assert page.status_code == 200 and "owner" in page.text.lower()
+    assert console.get("/api/owner/state").status_code == 200
+
+
+def test_a_forged_or_expired_gate_is_refused(console):
+    import time
+
+    from argus.security import owner_gate
+
+    portal = console.portal
+    assert not portal.call(owner_gate.valid, console.app, "9999999999.deadbeef")
+    value, _ = portal.call(owner_gate.issue, console.app, time.time() - 3600)  # issued an hour ago
+    assert not portal.call(owner_gate.valid, console.app, value)
+    fresh, _ = portal.call(owner_gate.issue, console.app)
+    assert portal.call(owner_gate.valid, console.app, fresh)

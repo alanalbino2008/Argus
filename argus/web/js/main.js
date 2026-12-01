@@ -27,6 +27,8 @@ import { initSettings, refresh as refreshSettings } from "./views/settings.js";
 import { initBusiness, refreshBusiness } from "./views/business.js";
 import { initVault, refreshVault } from "./vault.js";
 import { SHORTCUT, initPalette, openPalette } from "./palette.js";
+import { attachMenu } from "./menu.js";
+import { openDialog as openCaseDialog } from "./views/cases.js";
 
 const VIEWS = ["executive", "cases", "overview", "graph", "paths", "people", "monitoring", "suppliers", "exposure", "ransomware", "remediation", "compliance", "ratings", "history", "business", "settings"];
 let currentView = null;
@@ -99,6 +101,7 @@ const actions = {
       const { investigation_id: id } = await api.post("/api/demo");
       toast("Demo loaded: a fictional company with a realistic attack surface", "success");
       emit("history-changed");
+      emit("demo-loaded");
       await actions.open(id);
     } catch (err) {
       toast(err.status === 403 ? "Only administrators can load the demo" : err.message, "error");
@@ -238,6 +241,15 @@ const SSO_ERRORS = {
 
 let personalMode = null; // the personal edition's status, or null on a server
 
+// The fictional demo organisation stays until removed; say so wherever it shows, and offer to remove it.
+async function refreshDemoBanner() {
+  const demo = await api.get("/api/demo").catch(() => null);
+  $("#demo-banner").hidden = !demo?.loaded;
+  if (!demo?.loaded) return;
+  $("#demo-target").textContent = demo.target;
+  $("#demo-remove").hidden = state.workspace?.role !== "admin";
+}
+
 function showReadOnly(text) {
   $("#readonly-text").textContent = text;
   $("#readonly-banner").hidden = !text;
@@ -361,12 +373,15 @@ async function enterApp(me) {
   emit("onboarding-changed"); // signed in: load this workspace's getting-started progress
   $("#signin").hidden = true;
   $(".nav-item[data-view=\"business\"]").hidden = !(accountService && me.platform_admin);
-  $("#user-name").textContent = `${me.name}`;
+  const shown = me.display_name || me.name;
+  $("#user-name").textContent = shown;
+  $("#user-initial").textContent = (shown || "?").trim().charAt(0).toUpperCase();
   await refreshVault();
-  $("#btn-user").title = `Signed in as ${me.name} (${me.role}) — click to sign out`;
+  $("#btn-user").title = `Signed in as ${me.name} (${me.role})`;
   if (personalMode?.terms?.required) askToAcceptTerms(personalMode.terms);
   if (personalMode) remindAboutBackups();
   if (personalMode?.update) toast(`Argus ${personalMode.update.version} is available: Settings → Argus on this computer`, "info", 8000);
+  refreshDemoBanner();
   refreshMonitoring();
   clearInterval(pollTimer);
   pollTimer = setInterval(refreshMonitoring, 60000);
@@ -415,7 +430,23 @@ function setupAuth() {
     $("#signin-key").value = "";
     await enterApp(me);
   });
-  $("#btn-user").addEventListener("click", async () => {
+  attachMenu($("#btn-user"), () => [
+    { header: state.me?.display_name || state.me?.name || "Signed in", sub: [state.me?.name !== state.me?.display_name ? state.me?.name : "", state.workspace?.role || state.me?.role].filter(Boolean).join(" · ") },
+    { label: "Settings", icon: "settings", run: () => go("settings") },
+    { label: "Owner console", icon: "shield", hint: "Your server's owner settings", hidden: !(state.me?.platform_admin && !personalMode), run: openOwnerConsole },
+    { label: "Keyboard shortcuts", icon: "keyboard", kbd: "?", run: () => openModal("shortcuts-modal") },
+    { separator: true },
+    { label: "Sign out", icon: "logout", run: signOut },
+  ], { label: "Your account" });
+  async function openOwnerConsole() {
+    try {
+      const { url } = await api.post("/api/owner-gate");
+      location.href = url;
+    } catch (err) {
+      toast(err.message || "The owner console could not be opened", "error");
+    }
+  }
+  async function signOut() {
     const viaSession = state.me?.auth === "session";
     clearKey();
     clearInterval(pollTimer);
@@ -435,7 +466,7 @@ function setupAuth() {
       }
     }
     showSignIn("You've been signed out.");
-  });
+  }
   window.addEventListener("argus:read-only", (e) => showReadOnly(e.detail));
   $("#readonly-check").addEventListener("click", async (e) => {
     e.preventDefault();
@@ -484,10 +515,37 @@ async function boot() {
   initBusiness($("#view-business"));
 
   $$(".nav-item").forEach((el) => el.addEventListener("click", () => go(el.dataset.view)));
-  $("#btn-new").addEventListener("click", () => actions.newInvestigation());
+  const editor = () => ["analyst", "admin"].includes(state.workspace?.role);
+  const openForm = (formId) => {
+    const form = document.getElementById(formId);
+    form.reset();
+    const error = form.querySelector(".error-text");
+    if (error) error.textContent = "";
+    openModal(form.closest(".modal-root").id);
+  };
+  attachMenu($("#btn-new"), () => editor() ? [
+    { label: "Investigate a domain or IP", hint: "Map an organisation's attack surface", icon: "domain", kbd: "N", run: () => actions.newInvestigation() },
+    { label: "Investigate a person", hint: "From a name, username, email, phone or profile link", icon: "person", run: () => openForm("investigate-form") },
+    { label: "New case", hint: "An empty case to collect evidence in", icon: "report", run: async () => { go("cases"); await openCaseDialog("new-case"); } },
+    { separator: true },
+    { label: "Watch a term on the dark web", hint: "A brand, codename, email or username", icon: "eye", run: () => openForm("selector-form") },
+    { label: "Watch a domain for exposure", hint: "Breaches, infostealers, ransomware leak sites", icon: "shield", run: () => openForm("exposure-form") },
+  ] : [{ header: "You can view, not create", sub: "Ask an admin for the analyst role" }], { label: "New" });
   $("#workspace-select").addEventListener("change", (e) => switchWorkspace(e.target.value));
   on("workspaces-changed", async () => { const me = await whoAmI(); if (me) { state.me = me; chooseWorkspace(me); } });
   $("#btn-stop").addEventListener("click", stopScan);
+  $("#demo-remove").addEventListener("click", async () => {
+    if (!(await confirmDialog({ title: "Remove the demo data?", message: "The fictional organisation and its made-up findings are removed from this workspace. Your own investigations, cases and watches are not touched.", confirm: "Remove demo data", danger: true }))) return;
+    try {
+      await api.del("/api/demo");
+      toast("Demo data removed", "success");
+      if (state.investigation?.id?.startsWith("inv_demo")) closeInvestigation();
+      await refreshDemoBanner();
+      emit("onboarding-changed");
+      route();
+    } catch (err) { toast(err.message, "error"); }
+  });
+  on("demo-loaded", refreshDemoBanner);
   $("#btn-theme").addEventListener("click", () => window.argusTheme.toggle());
   $("#btn-shortcuts").addEventListener("click", () => openModal("shortcuts-modal"));
   window.addEventListener("hashchange", route);

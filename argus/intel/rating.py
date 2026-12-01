@@ -23,6 +23,7 @@ under an older methodology are recomputed rather than compared with newer ones.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -228,6 +229,23 @@ def _score(
             score = min(score, cap)
             break
     return round(score, 1), critical
+
+
+_HOST = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
+
+
+def rateable(target: str) -> bool:
+    """Only an organisation's internet presence gets a security rating: a domain or an IP address.
+    A username, an email, a phone number or a link to a profile is a person or an account, not an
+    attack surface, and a grade for it would be meaningless."""
+    import ipaddress
+
+    value = (target or "").strip().lower().rstrip(".")
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return bool(_HOST.match(value)) and not value.replace(".", "").isdigit()
 
 
 def compute_rating(graph: IntelligenceGraph, paths: list[dict[str, Any]]) -> dict[str, Any]:

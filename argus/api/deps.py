@@ -226,7 +226,8 @@ async def _owner_principal(request: Request, token: str) -> Principal | None:
         metrics.AUTH_FAILURES.labels("csrf").inc()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request refused")
     request.state.auth_method = "owner"
-    return OWNER_PRINCIPAL
+    # Named after the owner (shown in the app's top bar), not the word "owner".
+    return Principal(key_id=OWNER_PRINCIPAL.key_id, name=settings.owner_email or OWNER_PRINCIPAL.name, role=Role.ADMIN)
 
 
 async def _session_principal(request: Request, token: str) -> Principal:

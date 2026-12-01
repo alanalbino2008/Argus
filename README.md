@@ -555,8 +555,8 @@ the addresses published on a website) and it follows the money.
   Internet Archive (capture any as evidence), and where else a picture appears (TinEye in
   Argus; Google Lens, Bing and Yandex one click away)
   ([`docs/explained/54-page-history-and-images.md`](docs/explained/54-page-history-and-images.md)).
-- **Owner console** at `/admin`: only you (your email, password and authenticator code) can
-  open it. Health checks, payments, email, plans, data-source keys, security and the activity
+- **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
+  you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
   ([`docs/explained/52-owner-console.md`](docs/explained/52-owner-console.md)).
 - **Four plans**: Bring your own keys, Personal, Professional and Business (per seat, with an
@@ -632,8 +632,9 @@ Then visit **`http://127.0.0.1:8000`** in your browser.
 
 > **First start:** Argus is secure by default. If no admin key exists, one is generated and printed **once** in the server log — paste it into the sign-in screen, then create personal keys (`POST /api/keys`) and revoke the bootstrap key. Lost every admin key? `python -m argus.cli.console --create-api-key recovery --role admin`.
 
-* **New investigation** (`N`): enter a domain, IP, username, email or phone, choose the hop depth (1–3) and whether to stay **passive only**, state the purpose and confirm you are authorised (recorded in the audit log). The graph builds live as findings stream in.
-* **Investigate a person**: type one thing you know about someone. Argus opens a case and scores every lead for you to confirm.
+* Everything new starts from the **New** button (top right). **Investigate a domain or IP** (`N`): enter a domain, IP, username, email or phone, choose the hop depth (1–3) and whether to stay **passive only**, state the purpose and confirm you are authorised (recorded in the audit log). The graph builds live as findings stream in.
+* **New → Investigate a person**: type one thing you know about someone, including a profile link. Argus opens a case and scores every lead for you to confirm. **New** also opens an empty case and sets up dark-web and exposure watches.
+* **Try the demo** loads a fictional company; a banner marks it, and **Remove demo data** takes it out again.
 * Click any node to inspect its confidence, its sources and where it was found. Switch to **Attack paths**, **People**, **Exposure**, **Ransomware** or **Ratings** for the analysis, or export to JSON, Maltego CSV, STIX 2.1 or a signed PDF.
 * **Ctrl K** (⌘K) opens the command palette: any page, recent investigation, case, setting or action. `?` lists every shortcut.
 

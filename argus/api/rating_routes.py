@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Request
 from argus.api.deps import WorkspaceContext, in_workspace
 from argus.core.models import Investigation, InvestigationStatus
 from argus.intel.paths import find_attack_paths
-from argus.intel.rating import compute_rating
+from argus.intel.rating import compute_rating, rateable
 from argus.security.auth import Role
 from argus.storage.rating_repo import RatingRepository
 
@@ -71,7 +71,8 @@ async def ensure_history(app: Any, workspace_id: str, target: str | None = None)
         rows = [r for r in rows if r["target"].lower() == target.lower()]
     per_target: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
-        per_target.setdefault(row["target"].lower(), []).append(row)
+        if rateable(row["target"]):  # people, accounts and links are not rated: see rateable()
+            per_target.setdefault(row["target"].lower(), []).append(row)
     budget = MAX_COMPUTE_PER_REQUEST
     ratings: RatingRepository = app.state.ratings
     for items in per_target.values():

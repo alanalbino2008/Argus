@@ -1,5 +1,5 @@
 // Accessibility audit: axe-core (WCAG 2.1 A + AA) over every page of a running Argus — desktop in light and
-// dark, a phone, the command palette and the phone's "More" sheet. Prints every violation and exits 1 if
+// dark, a phone, the command palette, the New and account menus, and the phone's "More" sheet. Prints every violation and exits 1 if
 // there is any. Driven by tests/test_accessibility.py; CI runs it in the "Accessibility" job.
 //
 //   node tests/a11y/axe_audit.mjs <base-url> <api-key>
@@ -59,6 +59,12 @@ try {
       await page.waitForTimeout(400);
       results[`${label}:command-palette`] = await audit(page);
       await page.keyboard.press("Escape");
+      for (const [button, name] of [["#btn-new", "new-menu"], ["#btn-user", "account-menu"]]) {
+        await page.click(button);
+        await page.waitForSelector(".menu[role=menu]");
+        results[`${label}:${name}`] = await audit(page);
+        await page.keyboard.press("Escape");
+      }
     }
     if (label === "phone") {
       await page.tap("#nav-more");

@@ -12,6 +12,7 @@ import { initChart, renderChart } from "./casechart.js";
 import { openProfile } from "./profile.js";
 import { openImageSearch, openPageHistory } from "./research.js";
 import { empty, ico } from "../components.js";
+import { attachMenu } from "../menu.js";
 import { $, closeModal, confirmDialog, formatDate, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
 import { on as onState, state } from "../state.js";
 import { loadRoutes, routeOptions, routeWarning } from "../opsec.js";
@@ -53,10 +54,11 @@ function renderList() {
     <div class="page-head">
       <div><h1>Cases</h1><p>One place per story or inquiry: notes, people and how they connect, a timeline, scans, and web pages preserved as evidence with fingerprints and a chain of custody.</p></div>
       <div class="page-actions"><button class="btn" data-act="verify-report" title="Check that a case report is genuine and unaltered">${ico("check")}Verify a report</button>
-      ${canEdit() ? html`<span style="display:flex;gap:8px"><button class="btn primary" data-act="investigate">${ico("search")}Investigate a person</button><button class="btn" data-act="new-case">${ico("plus")}New case</button></span>` : ""}</div>
+</div>
     </div>
     ${cases.some((c) => c.review_due) ? html`<div class="callout warn" style="margin-bottom:12px">${ico("history")}<span><b>${cases.filter((c) => c.review_due).length} case(s) haven't been touched in a long time.</b> Data protection law expects you to keep personal information only while you need it: close, export or delete the ones you've finished with.</span></div>` : ""}
-    ${!cases.length ? html`<div class="card">${empty("report", "No cases yet", "Open a case for each investigation. Capture pages before they change or disappear, and export a bundle anyone can verify.")}</div>`
+    ${!cases.length ? html`<div class="card">${empty("report", "No cases yet", "Open a case for each investigation. Capture pages before they change or disappear, and export a bundle anyone can verify.",
+        canEdit() ? html`<button class="btn primary" data-act="investigate">${ico("person")}Investigate a person</button><button class="btn" data-act="new-case">${ico("plus")}New case</button>` : "")}</div>`
       : html`<div class="case-grid">${cases.map((c) => html`<button class="card card-pad case-card" data-open-case="${c.id}">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${c.title}</b>
           <span>${c.restricted ? html`<span class="pill" title="Only the owner and members can open it">${ico("shield")}Restricted</span>` : ""} ${anonymous(c) ? html`<span class="pill ok">Anonymous</span>` : ""} ${c.review_due ? html`<span class="pill warn" title="Untouched for a long time: keep it only if you still need it">Review</span>` : ""} <span class="pill ${c.status === "open" ? "accent" : ""}">${c.status}</span></span></div>
@@ -138,6 +140,31 @@ function watchRow(w) {
   </div>`;
 }
 
+// The less frequent case actions, in one "More" menu. Each runs the same action as the old button did.
+function runAct(act) {
+  const b = document.createElement("button");
+  b.hidden = true;
+  b.dataset.act = act;
+  root.appendChild(b);
+  b.click();
+  b.parentNode?.removeChild(b);
+}
+
+function caseMenu() {
+  const c = current;
+  const admin = state.workspace?.role === "admin";
+  return [
+    { label: "Scan for this case", hint: "A domain or IP, linked to this case", icon: "search", run: () => runAct("case-scan") },
+    { label: "Page history", hint: "Every archived version of a web page", icon: "history", run: () => runAct("page-history") },
+    { label: "Reverse image search", hint: "Where else a picture appears", icon: "search", run: () => runAct("image-search") },
+    { label: "Safety", hint: "How this case reaches the internet", icon: "shield", run: () => runAct("safety") },
+    { label: "Evidence bundle", hint: "Everything, verifiable, in one zip", icon: "download", run: () => runAct("export") },
+    { separator: true, hidden: !admin && !canEdit() },
+    { label: c.legal_hold ? "Release legal hold" : "Legal hold", hint: c.legal_hold ? "Allow deleting again" : "Protect from deletion", icon: "shield", hidden: !admin, run: () => runAct("legal-hold") },
+    { label: "Delete case", icon: "trash", danger: true, hidden: !canEdit() || c.legal_hold, run: () => runAct("delete-case") },
+  ];
+}
+
 function renderCase() {
   const c = current;
   const notes = c.items.filter((i) => i.kind === "note");
@@ -153,13 +180,8 @@ function renderCase() {
       <div class="page-actions">
         ${canEdit() ? html`<button class="btn sm primary" data-act="capture">${ico("eye")}Capture a page</button>
           <button class="btn sm" data-act="upload">${ico("plus")}Add evidence file</button>
-          <button class="btn sm" data-act="page-history" title="Every version of a web page in the Internet Archive">${ico("history")}Page history</button>
-          <button class="btn sm" data-act="image-search" title="Where else a picture appears on the web">${ico("search")}Reverse image search</button>
-          <button class="btn sm" data-act="case-scan">${ico("search")}Scan for this case</button>
-          <button class="btn sm" data-act="safety">${ico("shield")}Safety</button>
           <button class="btn sm" data-act="case-report" title="The whole case in one HTML file that opens offline in any browser">${ico("report")}Case report</button>
-          <button class="btn sm" data-act="export">${ico("download")}Evidence bundle</button>
-          ${state.workspace?.role === "admin" ? html`<button class="btn sm" data-act="legal-hold" title="${c.legal_hold ? "Allow this case to be deleted again" : "Protect this case from deletion, by hand or by retention"}">${ico("shield")}${c.legal_hold ? "Release hold" : "Legal hold"}</button>` : ""}
+          <button class="btn sm" id="case-more" type="button">More${ico("chevron")}</button>
           <select class="select" data-act-select="status" aria-label="Case status" style="max-width:130px">${["open", "closed", "archived"].map((s) => html`<option value="${s}" ${c.status === s ? "selected" : ""}>${s}</option>`)}</select>` : ""}
       </div>
     </div>
@@ -183,6 +205,8 @@ function renderCase() {
       </div>
     </div>`}
   </div>`);
+  const more = $("#case-more");
+  if (more) attachMenu(more, caseMenu, { label: "More case actions" });
   if (caseTab === "overview") { teardownMap(); loadThumbs(); return; }
   const view = $("#case-view");
   if (caseTab !== "map") teardownMap();
@@ -391,7 +415,7 @@ const FORMS = {
   },
 };
 
-async function openDialog(act) {
+export async function openDialog(act) {
   const ids = { watch: "watch-modal", safety: "safety-modal", capture: "capture-modal", upload: "upload-modal", entity: "entity-modal", link: "link-modal", event: "event-modal", note: "note-modal", scan: "scan-modal", "new-case": "case-modal", investigate: "investigate-modal" };
   const modal = ids[act];
   const form = $(`#${modal} form`);
@@ -544,6 +568,13 @@ export function initCases(el, actions) {
     const { act, id } = btn.dataset;
     try {
       if (act === "back") { current = null; return refresh(); }
+      if (act === "delete-case") {
+        if (!(await confirmDialog({ title: `Delete “${current.title}”?`, message: "Its notes, people, timeline and evidence files are deleted for good. This is recorded in the audit log.", confirm: "Delete case", danger: true }))) return;
+        await api.del(`/api/cases/${enc(current.id)}`);
+        toast("Case deleted", "success");
+        current = null;
+        return refresh();
+      }
       if (act === "watch-history") return showHistory(id);
       if (act === "inspect") return openInspector(current, id, btn.dataset.file);
       if (act === "profile") return openProfile(current, id);

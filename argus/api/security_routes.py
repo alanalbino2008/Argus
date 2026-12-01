@@ -78,12 +78,24 @@ async def visible_workspaces(request: Request, principal: Principal) -> list[dic
     return []
 
 
+async def display_name(request: Request, principal: Principal) -> str:
+    """What the top bar calls the person: their first name when Argus knows it (from single sign-on),
+    else their email or the key's name."""
+    if principal.user_id:
+        user = await request.app.state.users.get(principal.user_id)
+        full = ((user or {}).get("name") or "").strip()
+        if full:
+            return full.split()[0][:40]
+    return principal.name
+
+
 @router.get("/me")
 async def whoami(request: Request, principal: Principal = Depends(get_principal)):
     """Identity, how the caller signed in, and the workspaces they can open."""
     return {
         "key_id": principal.key_id,
         "name": principal.name,
+        "display_name": await display_name(request, principal),
         "role": principal.role.value,
         "auth": getattr(request.state, "auth_method", "api_key"),
         "platform_admin": principal.platform_admin,

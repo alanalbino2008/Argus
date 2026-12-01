@@ -1116,3 +1116,30 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
   .settings-index-label { width: 100%; margin: 0; }
   .settings-index a { border: 1px solid var(--border); padding: 4px 10px; font-size: 12.5px; }
 }
+
+/* ---------------------------------------------------------------- drop-down menus (New, account) */
+.menu { position: fixed; z-index: 60; min-width: 250px; max-width: min(340px, calc(100vw - 16px)); padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.menu-item svg { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); outline: none; }
+.menu-item:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.menu-item .kbd { margin-left: auto; }
+.menu-text { display: flex; flex-direction: column; min-width: 0; }
+.menu-hint { font-size: 12px; color: var(--text-3); }
+.menu-header { display: flex; flex-direction: column; padding: 8px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.menu-header span { font-size: 12px; color: var(--text-3); }
+.menu-sep { height: 1px; background: var(--border); margin: 4px 0; }
+.menu-item.danger, .menu-item.danger svg { color: var(--crit-text, #b42318); }
+.user-chip { gap: 8px; }
+.user-chip .avatar { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; }
+
+.demo-banner { position: fixed; z-index: 55; left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  width: max-content; max-width: min(760px, calc(100vw - 32px)); padding: 10px 10px 10px 14px; border-radius: var(--radius);
+  font-size: 13px; box-shadow: var(--shadow-lg); background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
+@media (max-width: 760px) { .demo-banner { bottom: calc(var(--mobile-nav-height, 64px) + 12px); } }
+.demo-banner[hidden] { display: none; }

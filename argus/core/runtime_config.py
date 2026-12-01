@@ -184,6 +184,23 @@ FIELDS: list[Setting] = [
         "secret",
         pattern=r"^\S{8,256}$",
     ),
+    Setting(
+        "github_token",
+        "sources",
+        "GitHub token",
+        "Free (github.com → Settings → Developer settings → Personal access tokens, no scopes needed): GitHub "
+        "accounts and commit emails, public code leaks, and a much higher request limit.",
+        "secret",
+        pattern=r"^\S{20,256}$",
+    ),
+    Setting(
+        "hibp_api_key",
+        "sources",
+        "Have I Been Pwned API key",
+        "Which public data breaches include an email address.",
+        "secret",
+        pattern=r"^\S{16,256}$",
+    ),
     Setting("legal_company_name", "legal", "Business legal name", "As registered, e.g. Argus Intelligence Ltd."),
     Setting("legal_company_number", "legal", "Company number", "If registered (e.g. at Companies House)."),
     Setting("legal_company_address", "legal", "Registered address", "One line."),

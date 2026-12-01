@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from argus.intel.rating import METHODOLOGY_VERSION
 from argus.storage.db import Database, RatingRow
@@ -44,6 +44,12 @@ class RatingRepository:
             row.confidence, row.data, row.assessed_at = rating["confidence"], rating, assessed_at
             s.add(row)
 
+    async def delete(self, investigation_id: str, *, workspace_id: str) -> None:
+        """Forget a deleted investigation's rating, so the scan no longer shows on the ratings page."""
+        async with self.db.session() as s, s.begin():
+            await s.execute(delete(RatingRow).where(RatingRow.investigation_id == investigation_id,
+                                                    RatingRow.workspace_id == workspace_id))  # fmt: skip
+
     async def history(self, target: str, *, workspace_id: str, limit: int = 12) -> list[dict[str, Any]]:
         """Oldest first: score and grade over time for one target."""
         async with self.db.session() as s:
@@ -71,7 +77,10 @@ class RatingRepository:
                     .order_by(RatingRow.assessed_at.desc())
                 )
             ).all()
+        from argus.intel.rating import rateable
+
         latest: dict[str, RatingRow] = {}
         for row in rows:
-            latest.setdefault(row.target, row)
+            if rateable(row.target):  # ratings stored before this rule for a username or link are left out
+                latest.setdefault(row.target, row)
         return [_row(r) for r in latest.values()]

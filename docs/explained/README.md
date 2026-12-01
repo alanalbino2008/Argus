@@ -129,3 +129,4 @@ designed that way, and how it was tested. Newest last.
 | 127 | [Command palette, WCAG 2.1 AA, and a navigable Settings page](127-command-palette-accessibility-settings.md) |
 | 128 | [Security audit: what was tested, what was fixed](128-security-audit.md) |
 | 129 | [Production readiness](129-production-readiness.md) |
+| 130 | [Fewer buttons, a hidden owner console, and the demo that leaves](130-simpler-and-hidden.md) |

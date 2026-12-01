@@ -59,14 +59,18 @@
         <button id="btn-vault-lock" class="btn ghost icon" hidden title="Lock the case vault now" aria-label="Lock the case vault"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><use href="#i-shield"/></svg></button>
         <button id="btn-theme" class="btn ghost icon" title="Toggle light / dark theme" aria-label="Toggle theme"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><use href="#i-moon"/></svg></button>
         <button id="btn-shortcuts" class="btn ghost icon hide-sm" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><use href="#i-keyboard"/></svg></button>
-        <button id="btn-new" class="btn primary" aria-label="New investigation" title="New investigation (N)"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-plus"/></svg><span class="hide-sm">New investigation</span></button>
-        <button id="btn-user" class="btn ghost hide-sm" title="Sign out"><span id="user-name"></span><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><use href="#i-logout"/></svg></button>
+        <button id="btn-new" class="btn primary" aria-label="New" title="Start something new: an investigation, a person, a case, a watch"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-plus"/></svg><span class="hide-sm">New</span><svg class="hide-sm" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="#i-chevron"/></svg></button>
+        <button id="btn-user" class="btn ghost user-chip" aria-label="Your account"><span class="avatar" id="user-initial" aria-hidden="true"></span><span id="user-name" class="hide-sm"></span><svg class="hide-sm" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><use href="#i-chevron"/></svg></button>
       </div>
       <div id="scan-progress" class="scan-progress" hidden></div>
     </header>
 
     <!-- ================================================================ views -->
     <main class="main">
+      <div id="demo-banner" class="demo-banner" role="status" hidden>
+        <span><b>Demo data is shown.</b> <span id="demo-target"></span> is a fictional organisation, not part of your results.</span>
+        <button type="button" class="btn sm" id="demo-remove">Remove demo data</button>
+      </div>
       <section id="view-overview" class="view" aria-label="Overview"></section>
 
       <section id="view-graph" class="view" aria-label="Graph">

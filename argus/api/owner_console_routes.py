@@ -15,7 +15,7 @@ from email.message import EmailMessage
 from email.utils import formatdate
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -25,11 +25,11 @@ from argus.accounts import stripe_billing as stripe
 from argus.accounts.owner import alert as owner_alert
 from argus.accounts.owner import box as owner_box
 from argus.api.deps import audit
-from argus.api.owner_routes import OWNER, require_owner
+from argus.api.owner_routes import OWNER, console_door, require_owner
 from argus.core import runtime_config
 from argus.storage import backup as backup_files
 
-router = APIRouter(prefix="/api/owner/console", tags=["owner"])
+router = APIRouter(prefix="/api/owner/console", tags=["owner"], dependencies=[Depends(console_door)])
 BACKGROUND = {"account-emails": "Customer emails", "owner-config-sync": "Settings sync",
               "notification-dispatcher": "Notifications", "monitor-scheduler": "Scheduled scans"}  # fmt: skip
 
