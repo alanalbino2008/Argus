@@ -332,3 +332,16 @@ def test_a_forged_or_expired_gate_is_refused(console):
     assert not portal.call(owner_gate.valid, console.app, value)
     fresh, _ = portal.call(owner_gate.issue, console.app)
     assert portal.call(owner_gate.valid, console.app, fresh)
+
+
+def test_a_server_without_the_account_service_hides_the_desktop_apps_settings():
+    """Bring-your-own-keys, credit packs, licences and the desktop installer belong to Argus Personal's account
+    service: a server that doesn't run it doesn't show them (1.134.0)."""
+    from argus.core.settings import Settings
+
+    hosted = {row["name"] for row in runtime_config.describe(Settings(account_service_enabled=False), None)}
+    service = {row["name"] for row in runtime_config.describe(Settings(account_service_enabled=True), None)}
+    assert service >= runtime_config.ACCOUNT_SERVICE_ONLY and not runtime_config.ACCOUNT_SERVICE_ONLY & hosted
+    assert {"stripe_secret_key", "hosted_plans", "shodan_api_key", "home_page"} <= hosted
+    assert [p["plan"] for p in runtime_config.plans_view(False)] == ["personal", "professional", "business"]
+    assert {"trial", "byok"} <= {p["plan"] for p in runtime_config.plans_view(True)}

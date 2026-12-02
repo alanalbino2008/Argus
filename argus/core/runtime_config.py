@@ -517,12 +517,21 @@ def version() -> str:
     return _version
 
 
+# Only for the Argus Personal account service (desktop app licences, bring-your-own-keys, credit packs): not
+# shown in the console of a server that doesn't run it.
+ACCOUNT_SERVICE_ONLY = frozenset({"stripe_price_byok", "stripe_credit_packs", "account_signup_enabled",
+                                  "licence_offline_days", "desktop_latest_version", "desktop_download_url"})  # fmt: skip
+ACCOUNT_SERVICE_PLANS = frozenset({"trial", "byok"})
+
+
 def describe(settings: Settings, stored: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Every setting for the console: current value (never a secret's), and where it comes from."""
     stored = stored or {}
     console = set((stored.get("values") or {}).keys()) | set(stored.get("secret_names") or [])
     out = []
     for spec in FIELDS:
+        if spec.name in ACCOUNT_SERVICE_ONLY and not settings.account_service_enabled:
+            continue
         value = _raw(getattr(settings, spec.name))
         row: dict[str, Any] = {"name": spec.name, "section": spec.section, "label": spec.label, "help": spec.help,
                                "kind": spec.kind, "choices": list(spec.choices), "placeholder": spec.placeholder,
@@ -536,11 +545,13 @@ def describe(settings: Settings, stored: dict[str, Any] | None) -> list[dict[str
     return out
 
 
-def plans_view() -> list[dict[str, Any]]:
+def plans_view(account_service: bool = True) -> list[dict[str, Any]]:
+    """The plans for the console (without the desktop app's trial and bring-your-own-keys when that isn't run)."""
     return [{"plan": p, "label": v["label"], "monthly_credits": int(v.get("monthly_credits", 0)),
              "max_devices": int(v.get("max_devices", 1)), "per_seat": bool(v.get("per_seat")),
              "price_monthly": int(v.get("price_monthly", 0)),
-             "features": list(v.get("features", []))} for p, v in PLANS.items()]  # fmt: skip
+             "features": list(v.get("features", []))} for p, v in PLANS.items()
+            if account_service or p not in ACCOUNT_SERVICE_PLANS]  # fmt: skip
 
 
 def updated(stored: dict[str, Any] | None, changes: dict[str, Any], box: Any) -> dict[str, Any]:

@@ -240,7 +240,7 @@ async def console_config(request: Request):
     await require_owner(request)
     s = request.app.state.settings
     return {"sections": runtime_config.SECTIONS, "settings": runtime_config.describe(s, await _stored(request)),
-            "encryption": owner_box(s).available}  # fmt: skip
+            "encryption": owner_box(s).available, "account_service": bool(s.account_service_enabled)}  # fmt: skip
 
 
 @router.put("/config")
@@ -265,7 +265,7 @@ async def console_config_save(body: ConfigChange, request: Request):
 @router.get("/plans")
 async def console_plans(request: Request):
     await require_owner(request)
-    return {"plans": runtime_config.plans_view()}
+    return {"plans": runtime_config.plans_view(request.app.state.settings.account_service_enabled)}
 
 
 @router.put("/plans")
@@ -280,7 +280,7 @@ async def console_plans_save(body: PlansChange, request: Request):
     await request.app.state.app_state.set(runtime_config.STATE_KEY, stored)
     runtime_config.apply(s, stored, owner_box(s))
     await audit(request, OWNER, "owner.plans", "plans", details={"plans": body.plans})
-    return {"plans": runtime_config.plans_view()}
+    return {"plans": runtime_config.plans_view(request.app.state.settings.account_service_enabled)}
 
 
 # ---------------------------------------------------------------------------- admin keys and the log

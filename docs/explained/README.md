@@ -132,4 +132,4 @@ designed that way, and how it was tested. Newest last.
 | 130 | [Fewer buttons, a hidden owner console, and the demo that leaves](130-simpler-and-hidden.md) |
 | 131 | [Argus accounts: password, Google or Microsoft, and an authenticator app](131-accounts-and-sign-in.md) |
 | 132 | [Plans and billing: Argus as a service](132-plans-and-billing.md) |
-| 133 | [A public home page, and every setting in the owner console](133-home-page-and-console-settings.md) |
+| 133 | [A public home page, every setting in the owner console, and simpler Settings](133-home-page-and-console-settings.md) |

@@ -37,3 +37,15 @@ How secrets are kept:
 
 Environment variables still work, for those who prefer them; a value saved in the console wins, and
 clearing it goes back to the environment's.
+
+## Simpler Settings (1.134.0)
+
+Settings is grouped into pages, shown one at a time from the side list: **Your account** (profile,
+password, authenticator, sign-in methods, sessions, appearance), **Plan and billing**, **Workspace**
+(people, safety, approvals, branding, usage), **Data and evidence** (backups, vault, retention,
+integrity, verifying a report) and **Access and integrations** (API keys, SCIM, network routes, audit
+log, plugins). Each person sees only the groups and sections their role allows. *Find a setting*
+searches all of them at once.
+
+The owner console shows only what applies to the server: the desktop app's settings (its installer,
+bring-your-own-keys, credit packs, licences) appear only where Argus Personal's account service runs.

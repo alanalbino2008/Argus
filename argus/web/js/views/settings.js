@@ -1323,16 +1323,16 @@ function render() {
   const platform = !!state.me?.platform_admin;
   const h = data.health;
   setHTML(root, html`<div class="page" style="max-width:1040px">
-    <div class="page-head"><div><h1>Settings</h1><p>Appearance, access and accountability.</p></div></div>
+    <div class="page-head"><div><h1>Settings</h1><p>Your account, your plan, and your workspace.</p></div></div>
     <div class="grid two">
       <div class="card card-pad"><div class="card-head"><h2>Appearance</h2></div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>Theme</span>${themeChooser()}</div>
         <p class="muted small" style="margin-top:10px">“System” follows your device's light / dark setting. Shortcut: <span class="kbd">T</span></p>
       </div>
       <div class="card card-pad"><div class="card-head"><h2>Your access</h2></div>
-        <dl class="kv"><dt>Signed in as</dt><dd>${state.me?.name || "—"}</dd><dt>Role</dt><dd>${state.me?.role || "—"}</dd>
+        <dl class="kv"><dt>Signed in as</dt><dd>${state.me?.name || "—"}</dd><dt>Role here</dt><dd>${{ admin: "Administrator", analyst: "Analyst", viewer: "Viewer" }[state.workspace?.role] || state.me?.role || "—"}</dd>
           <dt>Method</dt><dd>${state.me?.auth === "session" ? (data.account?.sign_in === "password" ? "Argus account" : "Single sign-on") : state.me?.auth === "owner" ? "Owner console" : "API key"}</dd>
-          <dt>Version</dt><dd>${h ? `Argus ${h.version}` : "—"}</dd><dt>Database</dt><dd>${h ? `${h.database.backend} · ${h.database.reachable ? "reachable" : "unreachable"}` : "—"}</dd></dl>
+          ${platform ? html`<dt>Version</dt><dd>${h ? `Argus ${h.version}` : "—"}</dd><dt>Database</dt><dd>${h ? `${h.database.backend} · ${h.database.reachable ? "reachable" : "unreachable"}` : "—"}</dd>` : ""}</dl>
       </div>
     </div>
     ${appCard()}

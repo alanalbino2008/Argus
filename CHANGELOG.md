@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.134.0] — Simpler Settings and owner console
+
+### Changed
+- **Settings shows one group at a time**: Your account, Plan and billing, Workspace, Data and evidence,
+  Access and integrations, chosen from the side list (buttons on phones). "Find a setting" still
+  searches every group. Links into Settings (the command palette, "Settings → Plan and billing")
+  open the right group.
+- *Your access* shows the role in this workspace in words; the server version and database are only
+  shown to server administrators.
+- **The owner console hides what only Argus Personal's account service uses** (desktop app installer,
+  bring-your-own-keys price, credit packs, licence offline days, the "Computers" column, the trial and
+  bring-your-own-keys rows in Plans) on servers that don't run it. Nothing is removed: turning on
+  `ARGUS_ACCOUNT_SERVICE_ENABLED` shows them again.
+
 ## [1.133.0] — A public home page; settings in the owner console; adding people
 
 ### Added

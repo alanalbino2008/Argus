@@ -1,14 +1,16 @@
-// Settings is seventeen sections long (about six screens). This adds, after it renders, a sticky
-// "On this page" index grouped by what the sections are for, a "Find a setting" filter, and scroll-spy
-// that highlights the section you are reading. The section cards themselves are untouched.
+// Settings has many sections. This adds, after it renders, a sticky side list of groups (Your account,
+// Plan and billing, Workspace, Data and evidence, Access and integrations); one group is shown at a time,
+// "Find a setting" searches every group, and scroll-spy highlights the section you are reading. The section
+// cards themselves are untouched.
 
 import { html, setHTML } from "./dom.js";
 
 export const SETTINGS_GROUPS = [
-  ["You", ["Appearance", "Your access", "Plan and billing", "Your account", "Your sessions", "Argus on this computer", "Your Argus subscription", "Your own API keys"]],
+  ["Your account", ["Your account", "Appearance", "Your access", "Your sessions", "Argus on this computer", "Your Argus subscription", "Your own API keys"]],
+  ["Plan and billing", ["Plan and billing"]],
   ["Workspace", ["Workspace", "Workspace usage", "People with access", "Investigator safety", "Two-person approval", "Report branding"]],
-  ["Data & evidence", ["Backups", "Case vault", "Data retention", "Integrity", "Verify a report"]],
-  ["Access & integrations", ["API & integrations", "API keys", "Provisioning (SCIM)", "Network access", "Audit log", "Plugins"]],
+  ["Data and evidence", ["Backups", "Case vault", "Data retention", "Integrity", "Verify a report"]],
+  ["Access and integrations", ["API & integrations", "API keys", "Provisioning (SCIM)", "Network access", "Audit log", "Plugins"]],
 ];
 
 /** "Workspace: Red Team" is the workspace section whatever the workspace is called. */
@@ -16,6 +18,7 @@ export const canonical = (title) => (title.startsWith("Workspace:") ? "Workspace
 export const sectionId = (title) => `settings-${canonical(title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
 
 let query = "";
+let group = ""; // the group of settings shown (kept while Settings re-renders)
 let observer = null;
 
 export function buildSettingsIndex(root) {
@@ -48,22 +51,38 @@ export function buildSettingsIndex(root) {
   const known = new Set(SETTINGS_GROUPS.flatMap(([, titles]) => titles));
   const groups = [...SETTINGS_GROUPS.map(([label, titles]) => [label, sections.filter((s) => titles.includes(canonical(s.title)))]),
     ["More", sections.filter((s) => !known.has(canonical(s.title)))]].filter(([, items]) => items.length);
+  for (const [label, items] of groups) for (const s of items) s.group = label;
+  // cards without a heading (e.g. "administration is for administrators") go with the last group
+  const loose = [...content.querySelectorAll(".card")].filter((c) => !sections.some((s) => s.card === c));
+  if (!groups.some(([label]) => label === group)) group = groups[0]?.[0] || "";
   setHTML(nav, html`<label class="sr-only" for="settings-filter">Find a setting</label>
     <input id="settings-filter" class="input sm" type="search" placeholder="Find a setting…" value="${query}" autocomplete="off">
-    ${groups.map(([label, items]) => html`<div class="settings-index-group"><div class="settings-index-label">${label}</div>
-      ${items.map((s) => html`<a href="#${s.card.id}" data-section="${s.card.id}">${canonical(s.title)}</a>`)}</div>`)}
+    ${groups.map(([label, items]) => html`<div class="settings-index-group" data-group="${label}">
+      <button type="button" class="settings-group-btn" data-group="${label}" aria-expanded="false">${label}</button>
+      <div class="settings-group-items">${items.map((s) => html`<a href="#${s.card.id}" data-section="${s.card.id}">${canonical(s.title)}</a>`)}</div></div>`)}
     <p class="muted small settings-none" hidden>No setting matches.</p>`);
 
+  const show = () => applyFilter(nav, sections, loose, groups);
   nav.addEventListener("click", (e) => {
+    const button = e.target.closest("button[data-group]");
+    if (button) {
+      group = button.dataset.group;
+      query = "";
+      nav.querySelector("#settings-filter").value = "";
+      show();
+      root.closest(".view")?.scrollTo?.({ top: 0 });
+      return;
+    }
     const link = e.target.closest("a[data-section]");
     if (!link) return;
     e.preventDefault(); // keep the hash route on #/settings
-    const target = document.getElementById(link.dataset.section);
-    jump(target);
+    const target = sections.find((s) => s.card.id === link.dataset.section);
+    if (target && !query) { group = target.group; show(); }
+    jump(target?.card);
   });
   const filter = nav.querySelector("#settings-filter");
-  filter.addEventListener("input", () => { query = filter.value; applyFilter(nav, sections); });
-  applyFilter(nav, sections);
+  filter.addEventListener("input", () => { query = filter.value; show(); });
+  show();
 
   // scroll-spy: the section nearest the top of the view is the current one
   observer = new IntersectionObserver((entries) => {
@@ -78,16 +97,30 @@ export function buildSettingsIndex(root) {
   sections.forEach((s) => observer.observe(s.card));
 }
 
-function applyFilter(nav, sections) {
+/** One group at a time; a search looks through every group. */
+function applyFilter(nav, sections, loose, groups) {
   const q = query.trim().toLowerCase();
   let shown = 0;
   for (const s of sections) {
-    const match = !q || s.card.textContent.toLowerCase().includes(q);
+    const match = q ? s.card.textContent.toLowerCase().includes(q) : s.group === group;
     s.card.hidden = !match;
-    nav.querySelector(`a[data-section="${s.card.id}"]`)?.toggleAttribute("hidden", !match);
+    nav.querySelector(`a[data-section="${s.card.id}"]`)?.toggleAttribute("hidden", Boolean(q) && !match);
     shown += match;
   }
-  nav.querySelectorAll(".settings-index-group").forEach((g) => { g.hidden = !g.querySelector("a:not([hidden])"); });
+  const last = groups[groups.length - 1]?.[0];
+  for (const card of loose) card.hidden = Boolean(q) || group !== last;
+  // a row of cards (e.g. Appearance beside Your access) disappears with its cards
+  nav.closest(".settings-layout")?.querySelectorAll(".settings-content > .grid").forEach((row) => {
+    row.hidden = ![...row.children].some((c) => !c.hidden);
+  });
+  nav.querySelectorAll(".settings-index-group").forEach((g) => {
+    const open = q ? Boolean(g.querySelector("a:not([hidden])")) : g.dataset.group === group;
+    g.classList.toggle("open", open);
+    g.hidden = Boolean(q) && !open;
+    const button = g.querySelector("button[data-group]");
+    button.setAttribute("aria-expanded", String(open));
+    if (!q && open) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
+  });
   nav.querySelector(".settings-none").hidden = shown > 0;
 }
 
@@ -102,6 +135,7 @@ export function jump(card) {
 /** From elsewhere (the command palette): open Settings at a section once it has rendered. */
 export function openSection(go, title) {
   query = "";
+  group = SETTINGS_GROUPS.find(([, titles]) => titles.includes(canonical(title)))?.[0] || group;
   go("settings");
   const id = sectionId(title);
   const started = Date.now();
