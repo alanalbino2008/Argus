@@ -240,11 +240,12 @@ async function viewSecurity() {
   const [sec, keys] = await Promise.all([call("GET", "/api/owner/security"), call("GET", "/api/owner/console/keys")]);
   shell(html`<div class="owner-grid">
     <div class="card card-pad"><h2>You</h2><dl class="kv"><dt>Email</dt><dd>${sec.email}</dd><dt>Owner since</dt><dd>${formatDate(sec.created_at)}</dd><dt>Recovery codes left</dt><dd>${sec.recovery_left}</dd></dl>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm" data-act="new-codes">New recovery codes</button><button class="btn sm" data-act="new-phone">Move to a new phone</button></div>
+      ${sec.account ? html`<p class="muted small" style="margin-top:10px">Your password, authenticator app and recovery codes are those of your Argus account: change them in Argus under Settings → Your account.</p>`
+        : html`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm" data-act="new-codes">New recovery codes</button><button class="btn sm" data-act="new-phone">Move to a new phone</button></div>
       <form id="password-form" style="display:grid;gap:8px;margin-top:14px;max-width:360px"><b class="small">Change password</b>
         <input class="input" type="password" id="p-current" placeholder="Current password" autocomplete="current-password" required>
         <input class="input" type="password" id="p-new" placeholder="New password (12+ characters)" autocomplete="new-password" minlength="12" required>
-        <button class="btn sm" type="submit">Change password</button></form></div>
+        <button class="btn sm" type="submit">Change password</button></form>`}</div>
     <div class="card card-pad"><h2>Signed-in sessions</h2><table class="table"><tbody>${sec.sessions.map((x) => html`<tr>
       <td>${x.ip}<div class="muted small">${(x.user_agent || "").slice(0, 60)}</div></td><td class="small">active ${timeAgo(x.last_seen_at)}</td>
       <td class="actions">${x.current ? html`<span class="pill accent">this one</span>` : html`<button class="btn sm ghost danger" data-act="end-session" data-id="${x.id}">Sign out</button>`}</td></tr>`)}</tbody></table>
@@ -294,8 +295,9 @@ async function start() {
   if (state.error) return frame(html`<h1>Not available</h1><p>${state.error}</p>`);
   if (reveal?.codes) return screenRecoveryCodes();
   if (!state.configured) return screenNotConfigured();
-  if (!state.owner_exists) return screenSetup();
   if (state.stage === "full") return show(tab);
+  if (state.account) { location.href = "/"; return; } // the owner's account opens the console: sign in there
+  if (!state.owner_exists) return screenSetup();
   if (state.stage === "code") return screenCode();
   return screenLogin();
 }

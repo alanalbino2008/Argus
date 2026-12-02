@@ -71,6 +71,13 @@ export async function request(path, { method = "GET", body, raw = false } = {}) 
   const isForm = typeof FormData !== "undefined" && body instanceof FormData; // file uploads
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   const res = await fetch(path, { method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) });
+  if (res.status === 401 && res.headers.get("X-Argus-Confirm")) {
+    // Still signed in: a sensitive change wants a fresh code from the authenticator app first.
+    const info = await res.json().catch(() => null);
+    const error = new ApiError(401, info?.detail || "Enter a code from your authenticator app to confirm");
+    error.confirm = true;
+    throw error;
+  }
   if (res.status === 401) {
     window.dispatchEvent(new CustomEvent("argus:auth-required"));
     throw new ApiError(401, "Please sign in");

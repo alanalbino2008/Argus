@@ -124,7 +124,19 @@ FIELDS: list[Setting] = [
     Setting("support_email", "email", "Support address", "Shown in customer emails; replies go here.", "email"),
     Setting("account_emails_enabled", "email", "Send customer emails", "Welcome, payments, reminders, resets.", "bool"),
     Setting(
-        "account_signup_enabled", "accounts", "Anyone can create an account", "Off: only accounts you create.", "bool"
+        "public_signup",
+        "accounts",
+        "Anyone can create an Argus account",
+        "On this server, with their own workspace and an authenticator app. Needs Email set up (sign-ups confirm "
+        "their address with a code). Off: only you and people invited to a workspace.",
+        "bool",
+    ),
+    Setting(
+        "account_signup_enabled",
+        "accounts",
+        "Anyone can create an Argus Personal account",
+        "Accounts for the downloadable desktop app (the account service). Off: only accounts you create.",
+        "bool",
     ),
     Setting("trial_days", "accounts", "Free trial length (days)", "", "int", low=0, high=90),
     Setting("licence_offline_days", "accounts", "Days Argus Personal works offline", "", "int", low=1, high=90),
@@ -263,6 +275,14 @@ FIELDS: list[Setting] = [
         "url",
         pattern=r"^(https://\S+)?$",
         placeholder="https://…",
+    ),
+    Setting(
+        "mfa_for_single_sign_on",
+        "security",
+        "Single sign-on also asks for an Argus authenticator code",
+        "On: everyone, however they sign in, gives a code from an authenticator app. Turn off only if your "
+        "identity provider already enforces multi-factor authentication.",
+        "bool",
     ),
     Setting(
         "admin_keys_allowed",

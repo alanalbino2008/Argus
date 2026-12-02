@@ -357,6 +357,19 @@ class UserRow(Base):
     disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Argus's own accounts (issuer "local"): a password. Accounts from Google or an identity provider have none.
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    preferred_name: Mapped[str | None] = mapped_column(String(80), nullable=True)  # what Argus calls them
+    # Every account signs in with an authenticator app as well (whatever the first factor).
+    totp_sealed: Mapped[str | None] = mapped_column(Text, nullable=True)  # the secret, encrypted
+    totp_last_counter: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")  # never twice
+    recovery_hashes: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)  # one-time codes, hashed
+    mfa_enrolled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Phase 94: provisioned by the identity provider over SCIM (issuer "scim" until the first sign-in links it).
     scim_managed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -402,6 +415,11 @@ class SessionRow(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # "full": signed in. Before that a browser can only finish signing in: "verify" (the emailed code),
+    # "enrol" (set up the authenticator app), "mfa" (enter a code from it).
+    stage: Mapped[str] = mapped_column(String(16), default="full", server_default="full")
+    mfa_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # last code given
+    pending_sealed: Mapped[str | None] = mapped_column(Text, nullable=True)  # an authenticator being set up
 
 
 class OidcLoginRow(Base):

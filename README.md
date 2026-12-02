@@ -171,7 +171,7 @@ Argus ingests attacker-controlled data and makes outbound connections on a user'
 
 | Control | Implementation |
 |---|---|
-| **Authentication** | API keys (`Authorization: Bearer`), 256-bit random, stored only as SHA-256 hashes; revocable |
+| **Authentication** | People: Argus accounts (email + scrypt-hashed password) or single sign-on, **always with an authenticator app code** (TOTP, single-use, recovery codes), lock-out after 5 wrong passwords. Automation: API keys (`Authorization: Bearer`), 256-bit random, stored only as SHA-256 hashes; revocable |
 | **Authorisation (RBAC)** | `viewer` (read) · `analyst` (+ scan/cancel) · `admin` (+ delete, keys, audit) |
 | **Rules of engagement** | Every scan requires a stated purpose and explicit confirmation of authorisation |
 | **SSRF / egress guard** | Private, loopback, link-local (cloud metadata), CGNAT and internal hostnames blocked at seed validation *and* at connection time after DNS resolution (defeats DNS rebinding); opt-in `ARGUS_ALLOW_PRIVATE_TARGETS` for authorised internal tests |
@@ -260,6 +260,8 @@ metadata endpoint. Replicas coordinate through PostgreSQL — scan ownership wit
 cancellation from any replica, live streaming of scans running elsewhere, shared WebSocket
 tickets, exactly-once scheduling and a concurrency-safe audit chain — so no sticky sessions or
 message broker are needed. Every push installs the chart on a real Kubernetes cluster in CI.
+**Argus accounts**: people sign up and sign in with an email, a password and an authenticator app (required for every account), set their name and preferred name, and get their own workspace ([`docs/explained/131-accounts-and-sign-in.md`](docs/explained/131-accounts-and-sign-in.md)).
+
 **Single sign-on**: people sign in with the organisation's identity provider — Google Workspace,
 Microsoft Entra ID, Okta, Keycloak or any OpenID Connect provider — with roles mapped from its groups,
 an email-domain allow-list, secure server-side sessions and user management; API keys remain for

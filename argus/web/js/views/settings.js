@@ -243,6 +243,22 @@ export function initSettings(el) {
       } else if (act === "scim-unmap") {
         await api.put("/api/scim/group-roles", { group: btn.dataset.group, workspace_id: btn.dataset.ws, role: null });
         toast("Mapping removed: its members lose that access", "success");
+      } else if (act === "profile-save") {
+        const r = await api.patch("/api/account", { first_name: $("#acct-p-first").value, last_name: $("#acct-p-last").value, preferred_name: $("#acct-p-preferred").value });
+        toast("Saved", "success");
+        const name = $("#user-name");
+        if (name) name.textContent = r.display_name;
+        const initial = $("#user-initial");
+        if (initial) initial.textContent = (r.display_name || "?").charAt(0).toUpperCase();
+        if (state.me) state.me.display_name = r.display_name;
+      } else if (act === "password-change") {
+        await withFreshCode(() => api.post("/api/account/password", { current_password: $("#acct-p-current").value, new_password: $("#acct-p-new").value }));
+        toast("Password changed: your other browsers were signed out", "success");
+      } else if (act === "recovery-new") {
+        if (!(await confirmDialog({ title: "Make new recovery codes?", message: "Your old recovery codes stop working.", confirm: "Make new codes" }))) return;
+        const { recovery_codes: codes } = await withFreshCode(() => api.post("/api/account/recovery-codes"));
+        showRecoveryCodes(codes);
+        return;
       } else if (act === "session-end") {
         await api.del(`/api/auth/sessions/${enc(id)}`);
         toast("Signed out of that browser", "success");
@@ -462,15 +478,16 @@ export async function refresh() {
     platform ? api.get("/api/scim/group-roles").catch(() => null) : null,
     platform ? api.get("/api/integrity").catch(() => null) : null,
     state.workspace ? api.get("/api/quota").catch(() => null) : null,
+    state.me?.auth === "session" ? api.get("/api/account").catch(() => null) : null,
   ];
-  const [health, keys, audit, plugins, users, members, branding, opsec, personal, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota] = await Promise.all(tasks);
+  const [health, keys, audit, plugins, users, members, branding, opsec, personal, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account] = await Promise.all(tasks);
   const [credits, billing, team, ownKeys] = personal?.signed_in ? await Promise.all([
     api.get("/api/personal/credits").catch(() => null),
     api.get("/api/personal/billing").catch(() => null),
     api.get("/api/personal/team").catch(() => null),
     api.get("/api/personal/keys").catch(() => null),
   ]) : [null, null, null, null];
-  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, personal, credits, billing, team, ownKeys, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota };
+  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, personal, credits, billing, team, ownKeys, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account };
   if (logoUrl) URL.revokeObjectURL(logoUrl);
   logoUrl = null;
   if (branding?.has_logo) {
@@ -540,6 +557,51 @@ function quotaCard() {
 }
 
 // Phase 93: where this person is signed in.
+// A sensitive change needs a code from the authenticator in the last 10 minutes: ask for one, then retry.
+async function withFreshCode(run) {
+  try {
+    return await run();
+  } catch (err) {
+    if (!err.confirm) throw err;
+    const code = ($("#acct-p-code")?.value || "").trim();
+    if (!code) throw new Error("Enter a code from your authenticator app (under Security), then try again");
+    await api.post("/api/account/confirm", { code });
+    $("#acct-p-code").value = "";
+    return run();
+  }
+}
+
+function showRecoveryCodes(codes) {
+  const card = $("#acct-codes");
+  if (!card) return;
+  card.hidden = false;
+  setHTML(card, html`<p class="small"><b>Your new recovery codes.</b> Each works once; save them now, they won't be shown again.</p>
+    <ul class="recovery-codes mono">${codes.map((c) => html`<li>${c}</li>`)}</ul>`);
+}
+
+function accountCard() {
+  const a = data.account;
+  if (!a) return "";
+  return html`<div class="card card-pad" style="margin-top:16px">
+    <div class="card-head"><div><h2>Your account</h2><p class="muted small">${a.email} · signs in with ${a.sign_in === "password" ? "a password" : "single sign-on"} and an authenticator app${a.owner ? " · the owner of this server" : ""}.</p></div></div>
+    <div class="grid two">
+      <div><h3 class="small">Profile</h3>
+        <div class="field-row"><div class="field"><label class="label" for="acct-p-first">First name</label><input id="acct-p-first" class="input" maxlength="80" autocomplete="given-name" value="${a.first_name || ""}"></div>
+          <div class="field"><label class="label" for="acct-p-last">Last name</label><input id="acct-p-last" class="input" maxlength="80" autocomplete="family-name" value="${a.last_name || ""}"></div></div>
+        <div class="field"><label class="label" for="acct-p-preferred">Preferred name <span class="muted small">what Argus calls you</span></label><input id="acct-p-preferred" class="input" maxlength="80" autocomplete="nickname" value="${a.preferred_name || ""}"></div>
+        <button class="btn sm" data-act="profile-save">Save profile</button></div>
+      <div><h3 class="small">Security</h3>
+        <dl class="kv"><dt>Authenticator app</dt><dd>${a.mfa_enrolled ? "On" : "Not set up"}</dd><dt>Recovery codes left</dt><dd>${a.recovery_left ?? "—"}</dd></dl>
+        <div class="field"><label class="label" for="acct-p-code">Authenticator code <span class="muted small">needed for the changes below</span></label><input id="acct-p-code" class="input mono" inputmode="numeric" autocomplete="one-time-code" maxlength="32"></div>
+        ${a.has_password ? html`<div class="field-row"><div class="field"><label class="label" for="acct-p-current">Current password</label><input id="acct-p-current" class="input" type="password" autocomplete="current-password" maxlength="256"></div>
+          <div class="field"><label class="label" for="acct-p-new">New password</label><input id="acct-p-new" class="input" type="password" autocomplete="new-password" maxlength="256"></div></div>
+          <button class="btn sm" data-act="password-change">Change password</button>` : ""}
+        <button class="btn sm ghost" data-act="recovery-new">New recovery codes</button>
+        <div id="acct-codes" hidden></div></div>
+    </div>
+  </div>`;
+}
+
 function sessionsCard() {
   const sessions = data.mySessions;
   if (!sessions) return "";
@@ -1145,7 +1207,7 @@ function render() {
       </div>
       <div class="card card-pad"><div class="card-head"><h2>Your access</h2></div>
         <dl class="kv"><dt>Signed in as</dt><dd>${state.me?.name || "—"}</dd><dt>Role</dt><dd>${state.me?.role || "—"}</dd>
-          <dt>Method</dt><dd>${state.me?.auth === "session" ? "Single sign-on" : "API key"}</dd>
+          <dt>Method</dt><dd>${state.me?.auth === "session" ? (data.account?.sign_in === "password" ? "Argus account" : "Single sign-on") : state.me?.auth === "owner" ? "Owner console" : "API key"}</dd>
           <dt>Version</dt><dd>${h ? `Argus ${h.version}` : "—"}</dd><dt>Database</dt><dd>${h ? `${h.database.backend} · ${h.database.reachable ? "reachable" : "unreachable"}` : "—"}</dd></dl>
       </div>
     </div>
@@ -1155,6 +1217,7 @@ function render() {
     ${backupsCard()}
     ${vaultCard()}
     ${data.personal ? "" : workspacesCard()}
+    ${accountCard()}
     ${sessionsCard()}
     ${quotaCard()}
     ${safetyCard()}

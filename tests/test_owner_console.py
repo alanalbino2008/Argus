@@ -96,8 +96,8 @@ def test_authenticator_codes(clock):
 
 def test_setting_up_the_owner(console, clock):
     c = anonymous(console)
-    assert c.get("/api/owner/state").json() == {"configured": True, "owner_exists": False, "stage": None,
-                                                "encryption": True, "email": None}  # fmt: skip
+    assert c.get("/api/owner/state").json() == {"configured": True, "owner_exists": False, "account": False,
+                                                "stage": None, "encryption": True, "email": None}  # fmt: skip
     bad = [{"email": "someone@else.test", "setup_key": ADMIN_KEY}, {"email": OWNER, "setup_key": "argus_wrong"}]
     for body in bad:
         assert c.post("/api/owner/setup/start", json=body).status_code == 403

@@ -82,8 +82,11 @@ async def display_name(request: Request, principal: Principal) -> str:
     """What the top bar calls the person: their first name when Argus knows it (from single sign-on),
     else their email or the key's name."""
     if principal.user_id:
-        user = await request.app.state.users.get(principal.user_id)
-        full = ((user or {}).get("name") or "").strip()
+        user = await request.app.state.users.get(principal.user_id) or {}
+        chosen = (user.get("preferred_name") or user.get("first_name") or "").strip()
+        if chosen:
+            return chosen[:40]
+        full = (user.get("name") or "").strip()
         if full:
             return full.split()[0][:40]
     return principal.name

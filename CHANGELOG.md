@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.130.0] — Argus accounts with an authenticator app
+
+### Added
+- **Argus accounts.** Sign in with an email, a password and a 6-digit code from an authenticator app.
+  The authenticator is **required for every account**. Sign-up shows the QR code and ten recovery codes
+  (copy or download; they must be confirmed as saved).
+- **Sign-up** (`ARGUS_PUBLIC_SIGNUP`, off by default; also in the owner console): first and last name,
+  email confirmed with an emailed code (needs `ARGUS_SMTP_HOST`), and a workspace of their own.
+- **The owner's account.** "Owner? Create your account" on the sign-in page, with an administrator key of
+  the server as proof, once. An authenticator and recovery codes set up for the old owner-console
+  sign-in carry over.
+- **Settings → Your account:** first, last and preferred name; change password; new recovery codes and
+  how many are left. The top bar shows the preferred or first name.
+- **Forgot your password?**: a link by email, valid one hour; it ends every session and keeps the
+  authenticator.
+- `argus --reset-authenticator EMAIL` for a lost phone and lost recovery codes.
+
+### Changed
+- **The owner console opens from the owner's account with no second sign-in.** Changing a setting still
+  asks for a fresh code.
+- **Single sign-on also asks for the authenticator code** (`ARGUS_MFA_FOR_SINGLE_SIGN_ON`, default `true`).
+- **Browsers no longer sign in with API keys** once accounts are on (owner email set, or public sign-up).
+  API keys remain for automation. Without an owner email the sign-in page is unchanged.
+
+### Security
+- Five wrong passwords lock an account for 15 minutes and email its holder; per-address rate limits on
+  sign-in, sign-up and emails; the same answer and timing for unknown emails.
+- Codes are single-use; recovery codes work once and their use is emailed.
+- A half-finished sign-in can only take the next step; everything else answers 401.
+- Changing the password or making new recovery codes asks for a fresh code.
+- Authenticator secrets are encrypted with the server's encryption key; passwords are hashed with scrypt.
+
+### Upgrade notes
+- Database migration `0045` adds account columns (run `migrate` as usual).
+- Set `ARGUS_OWNER_EMAIL`, then claim the owner's account on the sign-in page with your admin API key.
+
 ## [1.129.0] — One New button, a hidden owner console, removable demo
 
 ### Added

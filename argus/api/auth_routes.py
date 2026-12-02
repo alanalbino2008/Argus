@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
+from argus.api.account_auth_routes import public_signup
 from argus.api.deps import SESSION_COOKIE, audit, client_ip, public_base_url, require_platform_admin
 from argus.observability import metrics
 from argus.security.auth import Principal, Role
@@ -57,9 +58,25 @@ async def auth_config(request: Request):
     """Public: which sign-in methods the web app should offer."""
     provider = getattr(request.app.state, "oidc", None)
     personal = request.app.state.settings.edition == "personal"
+    settings = request.app.state.settings
+    accounts = not personal and bool(settings.owner_email or settings.public_signup)
+    owner_claimed = False
+    if accounts and settings.owner_email:
+        found = await request.app.state.users.find_local(settings.owner_email)
+        owner_claimed = found is not None
     return {
         "sso": {"enabled": provider is not None and not personal, "name": request.app.state.settings.oidc_display_name},
-        "api_keys": not personal,
+        # Argus accounts (email and password, an authenticator for everyone): the sign-in page offers these
+        # instead of an API key. Keys stay for programs (Authorization: Bearer), never for the browser.
+        "accounts": {
+            "enabled": accounts,
+            "signup": public_signup(request) if accounts else False,
+            "owner_unclaimed": bool(settings.owner_email) and not owner_claimed,
+            "password_reset": bool(settings.smtp_host),
+        }
+        if accounts
+        else {"enabled": False},
+        "api_keys": not personal and not accounts,
         "personal": request.app.state.personal.status() if personal else None,
         "account_service": bool(request.app.state.settings.account_service_enabled),
     }
@@ -134,10 +151,18 @@ async def oidc_callback(
         return _fail("disabled")
 
     ttl = timedelta(hours=settings.session_ttl_hours)
-    token = await users.create_session(user["id"], ttl, client_ip(request), request.headers.get("user-agent"))
-    await audit(request, who, "auth.login", user["id"], details={"method": "oidc", "role": user["role"]})
+    # Everyone signs in with an authenticator app too (unless the owner leaves that to the identity provider):
+    # the provider's sign-in is the first factor, then Argus asks for the code (or sets the app up).
+    stage = "full"
+    if settings.mfa_for_single_sign_on:
+        stage = "mfa" if user["mfa_enrolled"] else "enrol"
+        ttl = timedelta(minutes=15)
+    token = await users.create_session(user["id"], ttl, client_ip(request), request.headers.get("user-agent"),
+                                       stage=stage)  # fmt: skip
+    await audit(request, who, "auth.login" if stage == "full" else "auth.first_factor", user["id"],
+                details={"method": "oidc", "role": user["role"]})  # fmt: skip
     metrics.SSO_LOGINS.labels("success").inc()
-    response = RedirectResponse(login["return_to"], status_code=303)
+    response = RedirectResponse(login["return_to"] if stage == "full" else "/", status_code=303)
     response.set_cookie(
         SESSION_COOKIE,
         token,

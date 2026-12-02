@@ -85,6 +85,9 @@ def sso(make_client):
     idp = FakeIdP()
 
     def make(**env):
+        # These tests are about the provider handshake; the Argus authenticator step after it (on by default)
+        # is covered in tests/test_accounts_signin.py.
+        env.setdefault("mfa_for_single_sign_on", "false")
         client = make_client(
             oidc_issuer=ISSUER, oidc_client_id=CLIENT_ID, oidc_client_secret=SECRET, monitors_enabled="false", **env
         )

@@ -212,6 +212,31 @@ async def load_demo_cli() -> None:
     console.print(f"[dim]Open the web UI → History, or visit /?inv={inv_id}[/dim]")
 
 
+async def reset_authenticator_cli(email: str) -> int:
+    """Clear an account's authenticator app and recovery codes; its next sign-in sets them up again."""
+    from argus.core.settings import get_settings
+    from argus.security.auth import SYSTEM
+    from argus.storage.db import Database
+    from argus.storage.security_repo import AuditLog
+    from argus.storage.user_repo import UserRepository
+
+    db = Database(get_settings().database_url)
+    try:
+        users = UserRepository(db)
+        user = await users.find_by_email(email.strip().lower())
+        if user is None:
+            console.print(f"[red]No account with the email {email}[/red]")
+            return 1
+        await users.reset_authenticator(user["id"])
+        await AuditLog(db).record(SYSTEM, "account.mfa_reset", user["id"], details={"via": "cli"})
+        console.print(
+            f"[green]{email}: signed out everywhere; the next sign-in sets up the authenticator again.[/green]"
+        )
+        return 0
+    finally:
+        await db.dispose()
+
+
 async def create_api_key_cli(name: str, role: str) -> None:
     """Out-of-band key creation (first setup, or recovery if every admin key is lost)."""
     from argus.core.settings import get_settings
@@ -566,6 +591,11 @@ def cli_entrypoint():
         "--create-api-key", metavar="NAME", help="Create an API key in the configured database and print it once"
     )
     parser.add_argument(
+        "--reset-authenticator", metavar="EMAIL",
+        help="Break-glass: the account with this email sets up its authenticator app again at the next sign-in "
+             "(signs it out everywhere). For a lost phone AND lost recovery codes, after checking who is asking.",
+    )  # fmt: skip
+    parser.add_argument(
         "--load-demo",
         action="store_true",
         help="Load the built-in fictional demo investigation into the database",
@@ -663,6 +693,9 @@ def cli_entrypoint():
         if not args.on:
             parser.error("--query needs --on <investigation id or exported JSON file>")
         raise SystemExit(asyncio.run(query_cli(args.query, args.on, args.query_json)))
+
+    if args.reset_authenticator:
+        raise SystemExit(asyncio.run(reset_authenticator_cli(args.reset_authenticator)))
 
     if args.create_api_key:
         asyncio.run(create_api_key_cli(args.create_api_key, args.role))

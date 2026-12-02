@@ -60,6 +60,7 @@ from argus.accounts.mailer import AccountMailer
 from argus.accounts.owner import box as owner_box
 from argus.accounts.personal import PersonalLicence
 from argus.api import remediation_hooks
+from argus.api.account_auth_routes import router as account_auth_router
 from argus.api.account_routes import router as account_router
 from argus.api.analyst_routes import router as analyst_router
 from argus.api.annotation_routes import router as annotation_router
@@ -734,6 +735,7 @@ if _cors_origins:
     )
 app.include_router(security_router)
 app.include_router(auth_router)
+app.include_router(account_auth_router)
 app.include_router(workspace_router)
 app.include_router(monitor_router)
 app.include_router(notification_router)

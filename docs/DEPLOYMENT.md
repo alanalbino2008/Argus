@@ -278,27 +278,50 @@ other websites the site links to.
 renews on the 1st; purchased credits never expire. A payment provider's webhook handler adds
 purchased credits with `POST /api/accounts/{id}/credits` (`kind: purchase`).
 
+### Signing in: Argus accounts
+
+With **`ARGUS_OWNER_EMAIL`** set (Helm: `config.ownerEmail`), browsers sign in with an **Argus
+account**: email, password (at least 12 characters, checked against common passwords) and an
+**authenticator app code, required for every account**. API keys stay for automation (`Authorization:
+Bearer`) but are no longer accepted on the sign-in page.
+
+1. **Claim the owner's account.** On the sign-in page choose **Owner? Create your account** and enter
+   your name, the owner email, a password and an administrator key of this server
+   (`ARGUS_BOOTSTRAP_ADMIN_KEY`, the one printed in the log at first start, or one made with
+   `argus --create-api-key NAME --role admin`). The key proves you control the server and is needed
+   only this once. If you had set up the old owner-console sign-in, its authenticator entry and
+   recovery codes carry over.
+2. Scan the QR code, type the code, save the ten recovery codes.
+3. **Other people:** invite them (workspace invitations), or let anyone sign up with
+   `ARGUS_PUBLIC_SIGNUP=true`. Public sign-up needs email (`ARGUS_SMTP_HOST`): each address is
+   confirmed with a 6-digit code, and each new person gets their own workspace.
+
+Protection: five wrong passwords lock an account for 15 minutes (its holder is emailed); a code is
+never accepted twice; each recovery code works once and its use is emailed; changing the password or
+making new recovery codes asks for a fresh code; a password reset by email ends every session but
+keeps the authenticator. Single sign-on also asks for the authenticator code
+(`ARGUS_MFA_FOR_SINGLE_SIGN_ON`, default `true`; turn it off only if your identity provider already
+enforces MFA).
+
+Lost phone and recovery codes: `argus --reset-authenticator EMAIL` on the server.
+
+Without `ARGUS_OWNER_EMAIL` (and without public sign-up) the sign-in page keeps offering API keys
+and single sign-on, as before.
+
 ### The owner console (`/owner`)
 
 Your own control panel for the server: health, payments, email, plans, data-source keys,
 security and the activity log, changed from the browser instead of configuration files.
 
-1. Set **`ARGUS_OWNER_EMAIL`** to your email (Helm: `config.ownerEmail`). This is the only
-   address that can ever be the owner.
-2. Sign in to Argus as a platform administrator. Open the account menu (your name, top right) and
-   choose **Owner console**. The console is hidden from everyone else: `/owner` sends anyone who did
-   not open it from that menu to the home page, and `/admin` always does. Enter your email and an
-   administrator key of this server (`ARGUS_BOOTSTRAP_ADMIN_KEY`, the one printed in the log at
-   first start, or one made with `argus --create-api-key NAME --role admin`). This proves you
-   control the server.
-3. Scan the QR code with an authenticator app, choose a password, and save the ten recovery
-   codes.
+Sign in with the owner's account, open the account menu (your name, top right) and choose **Owner
+console**. No second sign-in: your account's password and authenticator protect it, and changing a
+setting asks for a fresh code. The console is hidden from everyone else: `/owner` sends anyone who did
+not open it from that menu to the home page, `/admin` always does, and `/api/owner/...` answers 404.
 
-From then on you sign in with your password plus the 6-digit code. After that, everything in
-the sections below (Stripe keys and prices, email server, sign-ups and trials, data-source keys,
-plan allowances) can be set in the console instead; console values win over these settings and
-apply at once. The server needs an encryption key to store secrets (Helm creates one; otherwise
-set `ARGUS_ENCRYPTION_KEY`).
+Everything in the sections below (Stripe keys and prices, email server, sign-ups and trials,
+data-source keys, plan allowances) can be set in the console instead; console values win over these
+settings and apply at once. The server needs an encryption key to store secrets (Helm creates one;
+otherwise set `ARGUS_ENCRYPTION_KEY`).
 
 ### Argus accounts and Argus Personal
 

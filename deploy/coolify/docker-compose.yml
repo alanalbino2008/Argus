@@ -12,7 +12,7 @@
 
 services:
   argus:
-    image: ghcr.io/alanalbino2008/argus:1.129.0   # pin a release; change the tag to upgrade
+    image: ghcr.io/alanalbino2008/argus:1.130.0   # pin a release; change the tag to upgrade
     restart: unless-stopped
     depends_on:
       migrate:
@@ -33,8 +33,10 @@ services:
       ARGUS_SMTP_PASSWORD: ${ARGUS_SMTP_PASSWORD:-}
       ARGUS_SMTP_FROM: ${ARGUS_SMTP_FROM:-argus@localhost}
       ARGUS_METRICS_TOKEN: ${ARGUS_METRICS_TOKEN:-}
-      # The owner console (account menu → Owner console): only this email can set it up and sign in (password + authenticator app).
+      # Your email: you create the owner's account with it (email, password, authenticator app) on the sign-in page.
       ARGUS_OWNER_EMAIL: ${ARGUS_OWNER_EMAIL:-}
+      # true: anyone can create an account (needs ARGUS_SMTP_HOST, to confirm their email). false: invitation only.
+      ARGUS_PUBLIC_SIGNUP: ${ARGUS_PUBLIC_SIGNUP:-false}
       # Optional sources: each one is off until its key is set (in Coolify's Environment Variables tab).
       ARGUS_WEB_SEARCH_API_KEY: ${ARGUS_WEB_SEARCH_API_KEY:-}     # Brave Search: a person's name, email, phone on the web
       ARGUS_SOCIALFETCH_API_KEY: ${ARGUS_SOCIALFETCH_API_KEY:-}   # LinkedIn, X, Facebook, Instagram profiles behind a sign-in wall
@@ -69,7 +71,7 @@ services:
 
   # Brings the database schema up to date before Argus starts, then exits.
   migrate:
-    image: ghcr.io/alanalbino2008/argus:1.129.0   # keep the same tag as "argus"
+    image: ghcr.io/alanalbino2008/argus:1.130.0   # keep the same tag as "argus"
     restart: "no"
     command: ["argus", "--migrate"]
     depends_on:

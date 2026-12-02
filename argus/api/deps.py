@@ -123,13 +123,17 @@ async def get_principal(request: Request) -> Principal:
         return ANONYMOUS_ADMIN
     key = _extract_key(request)
     owner = request.cookies.get(OWNER_COOKIE)
+    cookie = request.cookies.get(SESSION_COOKIE)
+    if not key and cookie:  # someone's own account comes first, even if they also opened the owner console
+        try:
+            return await _session_principal(request, cookie)
+        except HTTPException:
+            if not owner:
+                raise
     if not key and owner:  # the owner, signed in to the owner console, may also use the app as its administrator
         principal = await _owner_principal(request, owner)
         if principal is not None:
             return principal
-    cookie = request.cookies.get(SESSION_COOKIE)
-    if not key and cookie:
-        return await _session_principal(request, cookie)
     keys: ApiKeyRepository = request.app.state.keys
     ip = client_ip(request)
     if key and _key_failures.remaining(ip or "unknown") <= 0:
@@ -244,6 +248,12 @@ async def _session_principal(request: Request, token: str) -> Principal:
             detail="Your session has ended - please sign in again",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if user.get("stage", "full") != "full":
+        # Half signed in (password given, code not yet; or the authenticator not set up): nothing but the
+        # sign-in steps themselves (argus.api.account_auth_routes) accepts this session.
+        metrics.AUTH_FAILURES.labels("sign_in_unfinished").inc()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Finish signing in first",
+                            headers={"WWW-Authenticate": "Bearer"})  # fmt: skip
     if request.method in UNSAFE_METHODS and not _same_origin(request):
         metrics.AUTH_FAILURES.labels("csrf").inc()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request refused")

@@ -23,6 +23,18 @@ from argus.security.ratelimit import SlidingWindowLimiter
 COOKIE = "argus_owner"
 
 
+async def owner_account(request: Request) -> dict[str, Any] | None:
+    """The owner's own Argus account (email = ARGUS_OWNER_EMAIL, a platform administrator with an authenticator),
+    if they have one. Then the console needs no sign-in of its own: it opens from that account."""
+    email = (request.app.state.settings.owner_email or "").strip().lower()
+    if not email:
+        return None
+    user = await request.app.state.users.find_by_email(email)
+    if user and user["role"] == "admin" and user["mfa_enrolled"] and not user["disabled"]:
+        return user
+    return None
+
+
 async def console_door(request: Request) -> None:
     """The owner console does not exist for anyone without the gate cookie or an owner session: every
     call answers 404, exactly like a path that was never there (see argus.security.owner_gate)."""
@@ -166,9 +178,11 @@ async def owner_state(request: Request):
     settings = _enabled(request)
     owner = await request.app.state.owner.get()
     stage = "full" if await owner_session(request) else "code" if await owner_session(request, stage="code") else None
-    return {"configured": bool(settings.owner_email), "owner_exists": owner is not None, "stage": stage,
+    account = await owner_account(request)
+    return {"configured": bool(settings.owner_email), "owner_exists": owner is not None or account is not None,
+            "account": account is not None, "stage": stage,
             "encryption": owner_mod.box(settings).available,
-            "email": owner["email"] if owner and stage == "full" else None}  # fmt: skip
+            "email": (account or owner or {}).get("email") if stage == "full" else None}  # fmt: skip
 
 
 async def _setup_checks(request: Request, body: SetupStart) -> str:
@@ -290,6 +304,14 @@ async def owner_confirm(body: Code, request: Request):
     """A fresh code before a sensitive change (keys, passwords, payments)."""
     await require_owner(request)
     await _guard(request)
+    account = await owner_account(request)
+    if account is not None:  # the same authenticator as the owner's Argus account
+        from argus.api.account_auth_routes import check_code
+
+        if await check_code(request, account["id"], body.code) is None:
+            raise HTTPException(status_code=401, detail="Wrong code")
+        await request.app.state.owner.confirm(request.cookies.get(COOKIE, ""))
+        return {"confirmed": True, "for_minutes": int(CONFIRM_FOR.total_seconds() // 60)}
     owner = await _locked(request)
     if owner is None or await _check_code(request, owner, body.code) is None:
         raise await _wrong(request, owner, "code")
@@ -319,6 +341,10 @@ async def owner_security(request: Request):
     sessions = [
         {**s, "current": token_hash(current).startswith(s["id"])} for s in await request.app.state.owner.sessions()
     ]
+    account = await owner_account(request)
+    if account is not None:  # password, authenticator and recovery codes live in the Argus account
+        return {"email": account["email"], "account": True, "recovery_left": account["recovery_left"],
+                "sessions": sessions, "created_at": account["created_at"], "last_login_at": account["last_login_at"]}  # fmt: skip
     return {"email": owner.get("email"), "recovery_left": owner.get("recovery_left"), "sessions": sessions,
             "created_at": owner.get("created_at"), "last_login_at": owner.get("last_login_at")}  # fmt: skip
 
@@ -412,7 +438,17 @@ async def open_console_gate(request: Request, response: Response, principal: Pri
     if request.app.state.settings.edition == "personal" or not principal.platform_admin:
         raise HTTPException(status_code=404, detail="Not found")
     value, ttl = await owner_gate.issue(request.app)
+    secure = public_base_url(request).startswith("https://")
     response.set_cookie(owner_gate.COOKIE, value, max_age=ttl, httponly=True, samesite="strict", path="/",
-                        secure=public_base_url(request).startswith("https://"))  # fmt: skip
+                        secure=secure)  # fmt: skip
+    account = await owner_account(request)
+    if account is not None and principal.user_id == account["id"]:
+        # The owner, signed in to Argus with their password and authenticator: no second sign-in.
+        settings = request.app.state.settings
+        session_ttl = timedelta(hours=settings.owner_session_hours)
+        ip, agent = _who(request)
+        token = await request.app.state.owner.new_session("full", session_ttl, ip, agent)
+        _set_cookie(request, response, token, session_ttl)
+        await request.app.state.owner.confirm(token)  # they just gave a code to sign in
     await audit(request, principal, "owner.console_opened", "owner")
     return {"url": "/owner"}

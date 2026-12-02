@@ -28,6 +28,7 @@ import { initBusiness, refreshBusiness } from "./views/business.js";
 import { initVault, refreshVault } from "./vault.js";
 import { SHORTCUT, initPalette, openPalette } from "./palette.js";
 import { attachMenu } from "./menu.js";
+import { hideAccountSignIn, startAccountSignIn } from "./signin.js";
 import { openDialog as openCaseDialog } from "./views/cases.js";
 
 const VIEWS = ["executive", "cases", "overview", "graph", "paths", "people", "monitoring", "suppliers", "exposure", "ransomware", "remediation", "compliance", "ratings", "history", "business", "settings"];
@@ -210,11 +211,11 @@ function setupShortcuts() {
       return;
     }
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
-      if ($("#signin").hidden) { e.preventDefault(); openPalette(); }
+      if (!signingIn()) { e.preventDefault(); openPalette(); }
       return;
     }
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
-    if (typing || e.metaKey || e.ctrlKey || e.altKey || !$("#signin").hidden || $(".modal-root.open")) return;
+    if (typing || e.metaKey || e.ctrlKey || e.altKey || signingIn() || $(".modal-root.open")) return;
     const map = { x: "executive", k: "cases", o: "overview", g: "graph", p: "paths", u: "people", m: "monitoring", s: "suppliers", e: "exposure", a: "ransomware", w: "remediation", c: "compliance", r: "ratings", h: "history" };
     if (map[e.key]) go(map[e.key]);
     else if (e.key === "n") { e.preventDefault(); actions.newInvestigation(); }
@@ -256,10 +257,15 @@ function showReadOnly(text) {
 }
 
 let accountService = false;
+let accountConfig = null; // set when the server signs people in with Argus accounts (no API key in the browser)
 
 async function setupSignInOptions() {
   const config = await authConfig();
   accountService = !!config.account_service;
+  if (config.accounts?.enabled) {
+    accountConfig = config;
+    return;
+  }
   if (config.personal) {
     personalMode = config.personal;
     $("#signin-account").hidden = false;
@@ -290,7 +296,19 @@ function takeSsoError() {
   return SSO_ERRORS[code] || "Single sign-on failed. Please try again.";
 }
 
-function showSignIn(message = "") {
+let signInReady = null; // which sign-in this server uses, asked once; a 401 during start-up waits for it
+
+function signingIn() {
+  return !$("#signin").hidden || !$("#account-signin").hidden;
+}
+
+async function showSignIn(message = "") {
+  signInReady ||= setupSignInOptions();
+  await signInReady;
+  if (accountConfig) {
+    startAccountSignIn(accountConfig, signedIn, message);
+    return;
+  }
   $("#signin").hidden = false;
   $("#signin-error").textContent = message;
   setTimeout(() => (personalMode ? $("#signin-email") : $("#signin-sso").hidden ? $("#signin-key") : $("#signin-sso-link")).focus(), 50);
@@ -363,6 +381,18 @@ async function remindAboutBackups() {
   if (Date.now() - last < 7 * 86400e3) return;
   try { localStorage.setItem("argus.backupReminder", String(Date.now())); } catch { /* private window */ }
   toast("Backups are off: if this computer is lost or breaks, your cases go with it. Settings → Backups", "info", 10000);
+}
+
+// An account finished signing in (password or single sign-on, then the authenticator): into the app.
+async function signedIn() {
+  const me = await whoAmI();
+  if (!me) return showSignIn("Signing in didn't finish. Please try again.");
+  hideAccountSignIn();
+  if (sessionStorage.getItem("argus.recoveryUsed")) {
+    sessionStorage.removeItem("argus.recoveryUsed");
+    toast("You signed in with a recovery code. Make new ones in Settings → Your account if you're running low.", "info", 9000);
+  }
+  await enterApp(me);
 }
 
 async function enterApp(me) {
@@ -448,6 +478,7 @@ function setupAuth() {
   }
   async function signOut() {
     const viaSession = state.me?.auth === "session";
+    state.me = null;
     clearKey();
     clearInterval(pollTimer);
     closeInvestigation();
@@ -475,7 +506,12 @@ function setupAuth() {
     toast(status?.access === "full" ? "Your subscription is active again" : status?.reason || "Could not check right now", status?.access === "full" ? "success" : "error", 6000);
   });
   window.addEventListener("argus:auth-required", () => {
+    // Only someone who was signed in can have their session end. Before that (the page still loading, or
+    // the sign-in screen already up), background requests answered 401 are expected: say nothing.
+    if (!state.me) return;
+    state.me = null;
     clearKey();
+    clearInterval(pollTimer);
     showSignIn("Your session ended or the key was revoked. Please sign in again.");
   });
 }
@@ -558,7 +594,8 @@ async function boot() {
   renderContext();
 
   const ssoError = takeSsoError();
-  await setupSignInOptions();
+  signInReady ||= setupSignInOptions();
+  await signInReady;
   const me = await whoAmI();
   if (me) {
     await enterApp(me);

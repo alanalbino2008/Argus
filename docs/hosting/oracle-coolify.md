@@ -107,11 +107,28 @@ Do **not** add a `ports:` section. Only Coolify's proxy should reach Argus.
 
 ## 7. First sign-in
 
-1. In Coolify, open the **argus** service's **Logs**. Find the box that says *"No admin API key existed,
-   so one was generated"* and copy the key. It's shown only once.
-2. Open `https://argus.yourdomain.com` and sign in with that key.
-3. Create your personal admin key (*Settings → API keys*) or set up single sign-on. Sign in with that,
-   then **revoke the `bootstrap-admin` key**.
+1. In Coolify, set **`ARGUS_OWNER_EMAIL`** to your email and redeploy.
+2. In Coolify, open the **argus** service's **Logs**. Find the box that says *"No admin API key existed,
+   so one was generated"* and copy the key. It's shown only once. (Already made your own admin key? Use
+   that one.)
+3. Open `https://argus.yourdomain.com` and choose **Owner? Create your account**. Enter your name, your
+   email, a password (at least 12 characters) and the admin key. The key proves you control the server;
+   you need it only this once.
+4. Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, Authy,
+   1Password), type its 6-digit code, and **save the ten recovery codes**.
+
+From then on you sign in with your email, your password and a code from the app. The owner console is in
+the account menu (your name, top right) and needs no second sign-in. Keep the admin key in your password
+manager for automation only; browsers no longer sign in with it.
+
+Lost your phone and your recovery codes? In Coolify's **Terminal** for the argus service:
+
+```bash
+argus --reset-authenticator you@example.com
+```
+
+The next sign-in asks you to set up the authenticator again.
+
 4. Check the configuration. In Coolify, open the argus service's **Terminal** and run:
 
    ```bash
@@ -130,7 +147,7 @@ Do **not** add a `ports:` section. Only Coolify's proxy should reach Argus.
     Backups*). The free tier includes a few.
   - Run a restore drill once (see [`docs/PRODUCTION.md`](../PRODUCTION.md)).
 - **Updates:**
-  - Argus: change the image tag in both `argus` and `migrate` (e.g. `1.128.0` → `1.129.0`), then
+  - Argus: change the image tag in both `argus` and `migrate` (e.g. `1.129.0` → `1.130.0`), then
     **Redeploy**.
   - The server: `sudo apt update && sudo apt upgrade` now and then, or enable unattended upgrades.
 - **Email** (password resets, alerts): set `ARGUS_SMTP_HOST`, `ARGUS_SMTP_USERNAME`,
@@ -138,8 +155,8 @@ Do **not** add a `ports:` section. Only Coolify's proxy should reach Argus.
 
 ## Sign in with Google (optional)
 
-Signing in with an API key lasts only while that browser tab is open. For a normal "Continue with Google"
-button and an 8-hour session (ending after 60 minutes unused):
+For a "Continue with Google" button on the sign-in page (the authenticator code is still asked after
+Google):
 
 1. Go to **console.cloud.google.com** and create a project.
 2. In **APIs & Services → OAuth consent screen**:
@@ -164,7 +181,7 @@ button and an 8-hour session (ending after 60 minutes unused):
    account in.
 5. **Save → Redeploy.** The sign-in page now has **Continue with Google**.
 
-Keep your API key in your password manager for automation, and as a way in if Google sign-in ever fails.
+Your email and password keep working as a way in if Google sign-in ever fails.
 
 ## Free domains and HTTPS certificates
 

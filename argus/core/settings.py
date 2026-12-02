@@ -537,6 +537,16 @@ class Settings(BaseSettings):
         description='IdP group -> workspace slug, e.g. {"red-team": "red-team"}. Memberships of mapped '
         "workspaces follow the provider at every sign-in.",
     )
+    public_signup: bool = Field(
+        default=False,
+        description="Anyone may create an Argus account (with their own workspace); needs email (SMTP) to "
+        "confirm addresses. Off: only the owner and people invited to a workspace",
+    )
+    mfa_for_single_sign_on: bool = Field(
+        default=True,
+        description="People who sign in with single sign-on also give a code from an Argus authenticator app. "
+        "Turn off only if your identity provider already enforces multi-factor authentication",
+    )
     session_ttl_hours: float = Field(default=8.0, gt=0, le=24 * 30, description="Lifetime of a browser session")
     session_idle_minutes: float = Field(
         default=60.0,
