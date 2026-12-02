@@ -285,7 +285,7 @@ account**: email, password (at least 12 characters, checked against common passw
 **authenticator app code, required for every account**. API keys stay for automation (`Authorization:
 Bearer`) but are no longer accepted on the sign-in page.
 
-1. **Claim the owner's account.** On the sign-in page choose **Owner? Create your account** and enter
+1. **Claim the owner's account.** Open `https://<your host>/?setup` (it is not linked from the sign-in page) and enter
    your name, the owner email, a password and an administrator key of this server
    (`ARGUS_BOOTSTRAP_ADMIN_KEY`, the one printed in the log at first start, or one made with
    `argus --create-api-key NAME --role admin`). The key proves you control the server and is needed

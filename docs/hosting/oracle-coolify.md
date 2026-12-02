@@ -111,7 +111,7 @@ Do **not** add a `ports:` section. Only Coolify's proxy should reach Argus.
 2. In Coolify, open the **argus** service's **Logs**. Find the box that says *"No admin API key existed,
    so one was generated"* and copy the key. It's shown only once. (Already made your own admin key? Use
    that one.)
-3. Open `https://argus.yourdomain.com` and choose **Owner? Create your account**. Enter your name, your
+3. Open `https://argus.yourdomain.com/?setup` (with `?setup`: the sign-in page doesn't link to it). Enter your name, your
    email, a password (at least 12 characters) and the admin key. The key proves you control the server;
    you need it only this once.
 4. Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, Authy,

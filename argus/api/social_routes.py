@@ -207,7 +207,7 @@ async def _sign_up(request: Request, name: str, subject: str, email: str | None,
     if await users.find_local(address):
         return _fail("account_exists")  # verified addresses were linked above; an unverified one never takes over
     if address == _owner_email(request):
-        return _fail("owner_unclaimed")  # the owner claims the account with the server's key first
+        return _fail("account_exists")  # the owner claims it at /?setup with the server's key; never say so here
     if not settings.public_signup:
         return _fail("signup_closed")
     if not email and not settings.smtp_host:

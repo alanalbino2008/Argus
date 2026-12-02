@@ -246,7 +246,7 @@ def test_the_last_way_in_cannot_be_removed_and_a_password_can_be_added(server, c
 def test_the_owners_email_is_claimed_with_the_key_not_a_button(server):
     server.app.state.settings.public_signup = True
     back = press(server, browser(server), "google", **google_claims(email=OWNER))
-    assert back.headers["location"] == "/?sso_error=owner_unclaimed"
+    assert back.headers["location"] == "/?sso_error=account_exists"  # nothing hints at an owner
     assert ADMIN_KEY and PASSWORD and ORIGIN and account_auth_routes  # imported for the shared fixtures
 
 

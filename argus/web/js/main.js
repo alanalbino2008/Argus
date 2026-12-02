@@ -240,7 +240,6 @@ const SSO_ERRORS = {
   provider_misconfigured: "Single sign-on is misconfigured. Contact your administrator.",
   signup_closed: "There's no Argus account for that sign-in, and sign-up is by invitation on this server.",
   account_exists: "An Argus account already uses that email. Sign in with your password, then link this sign-in in Settings → Your account.",
-  owner_unclaimed: "That's the owner's email: create the owner's account first (with the server's administrator key).",
   no_email: "That sign-in didn't share an email address, so no account could be found or made.",
   use_single_sign_on: "This account signs in with your organisation's single sign-on.",
   already_linked: "That sign-in is already linked to another Argus account.",

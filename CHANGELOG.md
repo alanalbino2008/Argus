@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.131.1] — The sign-in page no longer mentions an owner
+
+### Fixed
+- **The sign-in page showed "Create the owner's account" to every visitor** until the owner claimed it,
+  telling them this server has an owner and an owner console.
+  - The form is now only at `/?setup`, which the sign-in page doesn't link to.
+  - `/api/auth/config` no longer says whether the owner's account exists.
+  - Signing up with the owner's email (form or Google/Microsoft) gets the same answer as any email that
+    already has an account.
+
 ## [1.131.0] — Continue with Google and Microsoft
 
 ### Added

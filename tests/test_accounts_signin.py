@@ -221,6 +221,16 @@ def test_the_sign_in_page_offers_accounts_not_api_keys(server, make_client):
     config = browser(server).get("/api/auth/config").json()
     assert config["accounts"]["enabled"] is True and config["api_keys"] is False
     assert config["accounts"]["password_reset"] is True
+    assert "owner" not in str(config)  # nothing on the sign-in page says this server has an owner
+
+
+def test_the_owners_email_looks_like_any_taken_email(server, clock):
+    server.app.state.settings.public_signup = True
+    body = {"email": OWNER, "password": PASSWORD, "first_name": "Alex"}
+    unclaimed = browser(server).post("/api/signup", json=body)
+    assert unclaimed.status_code == 409 and "owner" not in unclaimed.text.lower()
+    claim_owner(server, clock)
+    assert browser(server).post("/api/signup", json=body).json() == unclaimed.json()
 
 
 def test_single_sign_on_also_asks_for_an_authenticator_code(sso, clock):  # noqa: F811

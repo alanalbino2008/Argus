@@ -60,10 +60,6 @@ async def auth_config(request: Request):
     personal = request.app.state.settings.edition == "personal"
     settings = request.app.state.settings
     accounts = not personal and bool(settings.owner_email or settings.public_signup)
-    owner_claimed = False
-    if accounts and settings.owner_email:
-        found = await request.app.state.users.find_local(settings.owner_email)
-        owner_claimed = found is not None
     return {
         "sso": {"enabled": provider is not None and not personal, "name": request.app.state.settings.oidc_display_name},
         # Argus accounts (email and password, an authenticator for everyone): the sign-in page offers these
@@ -71,7 +67,6 @@ async def auth_config(request: Request):
         "accounts": {
             "enabled": accounts,
             "signup": public_signup(request) if accounts else False,
-            "owner_unclaimed": bool(settings.owner_email) and not owner_claimed,
             "password_reset": bool(settings.smtp_host),
             "providers": enabled_providers(request),  # Continue with Google / Microsoft
             # Google or Microsoft sign-ups need no email server when the provider vouches for the address

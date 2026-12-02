@@ -49,6 +49,8 @@ CONFIRM_FOR = timedelta(minutes=10)  # a code is fresh enough for a sensitive ch
 EMAIL_CODE_TRIES = 5
 RESET_TTL = timedelta(hours=1)
 TOTP_CONTEXT = "account-totp"
+ACCOUNT_EXISTS = "There is already an account with this email: sign in instead"
+INVITATION_ONLY = "Sign-up is by invitation only on this server"
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
 _signin_limiter = SlidingWindowLimiter(limit=20, window=60, name="account_sign_in")  # per address
@@ -291,10 +293,12 @@ async def sign_up(body: SignUp, request: Request, response: Response):
         if principal is None or not principal.platform_admin:
             await audit(request, Principal(key_id="unauthenticated", name="unauthenticated", role=Role.VIEWER),
                         "account.owner_claim_refused", None, "denied", {"ip": client_ip(request)})  # fmt: skip
-            raise HTTPException(status_code=403, detail="This is the owner's email: enter an administrator API key "
-                                                        "of this server to prove it's you")  # fmt: skip
+            # The same answer as an email that already has an account: nothing tells a visitor which address is
+            # the owner's, or that this server has an owner at all. The owner claims it at /?setup.
+            raise HTTPException(status_code=409 if public_signup(request) else 403,
+                                detail=ACCOUNT_EXISTS if public_signup(request) else INVITATION_ONLY)  # fmt: skip
     elif not public_signup(request):
-        raise HTTPException(status_code=403, detail="Sign-up is by invitation only on this server")
+        raise HTTPException(status_code=403, detail=INVITATION_ONLY)
     problem = weakness(body.password, email)
     if problem:
         raise HTTPException(status_code=422, detail=problem)
@@ -304,7 +308,7 @@ async def sign_up(body: SignUp, request: Request, response: Response):
                                     last_name=body.last_name.strip(), role="admin" if owner else "analyst",
                                     verified=owner)  # fmt: skip
     if user is None:
-        raise HTTPException(status_code=409, detail="There is already an account with this email: sign in instead")
+        raise HTTPException(status_code=409, detail=ACCOUNT_EXISTS)
     if not owner:  # a place of their own to work in
         ws = await request.app.state.workspaces.create(f"{body.first_name.strip()}'s workspace", created_by=email)
         await request.app.state.workspaces.set_member(ws["id"], user["id"], "admin", "sign-up")

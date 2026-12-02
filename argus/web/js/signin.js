@@ -80,14 +80,13 @@ function signIn() {
     </form>
     <p class="small muted signin-links">${acc.password_reset ? html`<a href="#" id="acct-forgot">Forgot your password?</a>` : ""}
       ${acc.signup ? html`<span>New to Argus? <a href="#" id="acct-signup">Create an account</a></span>` : acc.provider_signup && acc.providers?.length ? html`<span>New to Argus? Continue with ${acc.providers.map((p) => p.name).join(" or ")} to create your account.</span>` : ""}
-      ${acc.owner_unclaimed ? html`<span>Setting up this server? <a href="#" id="acct-owner">Create the owner's account</a></span>` : ""}</p>`, "#acct-email");
+</p>`, "#acct-email");
   onSubmit(async () => {
     const r = await send("/api/signin", { email: $("#acct-email").value.trim(), password: $("#acct-password").value });
     await step(r.stage);
   });
   link("acct-forgot", forgot);
   link("acct-signup", () => signUp(false));
-  link("acct-owner", () => signUp(true));
 }
 
 function signUp(owner) {
@@ -219,6 +218,11 @@ export async function startAccountSignIn(config, onSignedIn, notice = "") {
   message = notice;
   $("#account-signin").hidden = false;
   const url = new URL(location.href);
+  if (url.searchParams.has("setup")) { // the owner's first visit (from the set-up guide); never linked from here
+    url.searchParams.delete("setup");
+    history.replaceState(null, "", url);
+    return signUp(true);
+  }
   const reset = url.searchParams.get("reset");
   if (reset) {
     url.searchParams.delete("reset");

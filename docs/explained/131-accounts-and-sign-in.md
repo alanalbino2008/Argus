@@ -41,9 +41,13 @@ endpoint are checked against their own tenant: the issuer must be Microsoft's te
 
 ## The owner's account
 
-The owner is whoever `ARGUS_OWNER_EMAIL` names. To create that account, the sign-in page's **Owner?
-Create your account** asks for an administrator API key of the server as well: an email address alone
-proves nothing, and anyone could otherwise get there first. After that the key is not needed again.
+The owner is whoever `ARGUS_OWNER_EMAIL` names. To create that account, open **`/?setup`** (for example
+`https://argus.example.com/?setup`): a form that also asks for an administrator API key of the server. An
+email address alone proves nothing, and anyone could otherwise get there first. After that the key is not
+needed again.
+
+Nothing on the sign-in page mentions an owner (1.131.1). The set-up form is only at `/?setup`, and signing up
+with the owner's email anywhere else gets the same answer as any email that already has an account.
 
 The owner console opens from the account menu with **no second sign-in**. Changing a console setting
 still asks for a fresh authenticator code, as before. If the owner had set up the old console sign-in,
