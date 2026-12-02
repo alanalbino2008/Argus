@@ -117,8 +117,9 @@ export function wirePlanButtons(root, workspace, onError) {
     b.disabled = true;
     try {
       const seats = Number($(`#seats-${b.dataset.plan}`)?.value || 2);
-      const { url } = await call("POST", "/api/plan/checkout", { plan: b.dataset.plan, seats }, workspace);
-      location.href = url;
+      const r = await call("POST", "/api/plan/checkout", { plan: b.dataset.plan, seats }, workspace);
+      if (r.url) { location.href = r.url; return; }
+      window.dispatchEvent(new CustomEvent("argus:billing-updated", { detail: r })); // changed in place
     } catch (err) { b.disabled = false; onError(err); }
   }));
 }

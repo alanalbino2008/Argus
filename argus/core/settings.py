@@ -542,6 +542,12 @@ class Settings(BaseSettings):
         description="Anyone may create an Argus account (with their own workspace); needs email (SMTP) to "
         "confirm addresses. Off: only the owner and people invited to a workspace",
     )
+    home_page: bool = Field(
+        default=True,
+        description="Show visitors who aren't signed in a public home page (features and prices) at /, when "
+        "sign-up is open or plans are charged",
+    )
+    home_tagline: str = Field(default="", max_length=200, description="The home page's headline (empty: Argus's own)")
     hosted_plans: bool = Field(
         default=False,
         description="Charge for Argus on this server: each new account's workspace chooses a plan (a free trial, "

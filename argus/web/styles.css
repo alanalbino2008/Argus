@@ -1173,6 +1173,8 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
 .plan-card .seats { align-items: center; gap: 8px; }
 .plan-card .seats .label { margin: 0; }
 .plan-card .seats .input { width: 90px; }
+.seats-change { align-items: end; gap: 8px; margin-top: 10px; }
+.seats-change .field { max-width: 320px; margin: 0; }
 .plan-details summary { cursor: pointer; padding: 6px 0; }
 .plan-details[open] summary { margin-bottom: 8px; }
 @media (max-width: 560px) { .plan-cards { grid-template-columns: 1fr; } .signin { padding: 22px 16px; } }

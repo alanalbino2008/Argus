@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Argus · Investigations you can stand behind</title>
+  <meta name="description" content="Argus: investigate people, companies, domains and infrastructure from open sources, keep the evidence, and report on it.">
+  <link rel="preload" href="/static/vendor/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/vendor/fonts/fonts.css">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/home.css">
+  <script src="/static/js/theme.js"></script>
+</head>
+<body class="home">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="home-nav">
+    <div class="home-wrap home-nav-row">
+      <a class="home-brand" href="/" aria-label="Argus home"><span class="brand" aria-hidden="true"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-logo"/></svg></span>Argus</a>
+      <nav aria-label="Home page">
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#pricing" id="nav-pricing" hidden>Pricing</a>
+        <a href="#faq">Questions</a>
+      </nav>
+      <div class="home-nav-actions">
+        <a class="btn ghost" href="/?signin">Sign in</a>
+        <a class="btn primary" href="/?signup=1" data-signup>Get started</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="home-hero">
+      <div class="home-wrap">
+        <p class="home-eyebrow">Open-source intelligence, done properly</p>
+        <h1 id="tagline">Investigate people, companies and infrastructure. Keep the evidence.</h1>
+        <p class="home-lead">Argus finds what the open web, company registers, certificate logs and threat-intelligence sources know about a target, links it on one graph, and turns it into cases, evidence and signed reports, with a record of who did what and why.</p>
+        <div class="home-cta">
+          <a class="btn primary lg" href="/?signup=1" data-signup id="hero-start">Get started</a>
+          <a class="btn lg" href="#features">See what it does</a>
+        </div>
+        <p class="home-note muted small" id="hero-note"></p>
+        <div class="home-shot" aria-hidden="true">
+          <div class="shot-bar"><span></span><span></span><span></span></div>
+          <svg class="shot-graph" viewBox="0 0 640 260" role="presentation">
+            <g class="edges">
+              <line x1="320" y1="130" x2="170" y2="70"/><line x1="320" y1="130" x2="150" y2="190"/>
+              <line x1="320" y1="130" x2="470" y2="60"/><line x1="320" y1="130" x2="500" y2="170"/>
+              <line x1="470" y1="60" x2="590" y2="110"/><line x1="500" y1="170" x2="600" y2="220"/>
+              <line x1="170" y1="70" x2="60" y2="40"/><line x1="150" y1="190" x2="50" y2="220"/>
+              <line x1="500" y1="170" x2="390" y2="230"/>
+            </g>
+            <g class="nodes">
+              <circle cx="320" cy="130" r="18" class="n-main"/>
+              <circle cx="170" cy="70" r="11" class="n-a"/><circle cx="150" cy="190" r="11" class="n-b"/>
+              <circle cx="470" cy="60" r="11" class="n-c"/><circle cx="500" cy="170" r="11" class="n-d"/>
+              <circle cx="590" cy="110" r="8" class="n-c"/><circle cx="600" cy="220" r="8" class="n-e"/>
+              <circle cx="60" cy="40" r="8" class="n-a"/><circle cx="50" cy="220" r="8" class="n-b"/>
+              <circle cx="390" cy="230" r="8" class="n-d"/>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section" id="features" aria-labelledby="features-title">
+      <div class="home-wrap">
+        <h2 id="features-title">Everything an investigation needs, in one place</h2>
+        <p class="home-sub">From the first lookup to the report you hand over.</p>
+        <div class="feature-grid" id="feature-grid"></div>
+      </div>
+    </section>
+
+    <section class="home-section alt" id="how" aria-labelledby="how-title">
+      <div class="home-wrap">
+        <h2 id="how-title">How it works</h2>
+        <ol class="steps">
+          <li><b>Start with what you know.</b> A name, an email, a company, a domain or an IP address, and why you are looking: Argus records the purpose with every investigation.</li>
+          <li><b>Argus does the legwork.</b> It asks dozens of sources at once, follows the links it finds and draws everything on one graph you can explore.</li>
+          <li><b>Keep what matters.</b> Pin findings to a case as evidence, with their source and time, then export a signed report, STIX or a full evidence bundle.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="home-section" id="pricing" aria-labelledby="pricing-title" hidden>
+      <div class="home-wrap">
+        <h2 id="pricing-title">Simple pricing</h2>
+        <p class="home-sub" id="pricing-sub">Monthly, change or cancel any time.</p>
+        <div class="trial-box home-trial" id="pricing-trial" hidden></div>
+        <div class="plan-cards" id="pricing-cards"></div>
+      </div>
+    </section>
+
+    <section class="home-section alt" id="faq" aria-labelledby="faq-title">
+      <div class="home-wrap narrow">
+        <h2 id="faq-title">Questions</h2>
+        <details><summary>Is it legal to use?</summary><p>Argus only uses open and licensed sources, and asks why you are investigating before it starts. You are responsible for having a lawful reason, as the <a href="/legal/acceptable-use">acceptable use policy</a> explains. Every action is in an audit log.</p></details>
+        <details><summary>How is my data protected?</summary><p>Every account has an authenticator app as a second step. Stored secrets are encrypted, evidence is fingerprinted so tampering shows, and each workspace is separate. See the <a href="/legal/privacy">privacy policy</a>.</p></details>
+        <details><summary>Can my team use it?</summary><p>Yes: invite people to your workspace with a role (viewer, analyst or administrator). Changes can need a second person's approval.</p></details>
+        <details id="faq-plans" hidden><summary>Can I change plan, or add people later?</summary><p>Any time, from Settings → Plan and billing. Adding people to the Business plan is charged for the rest of the month; removing them is credited. When a plan ends your data stays readable, and you can always export or delete it.</p></details>
+        <details><summary>Can I take my data with me?</summary><p>Always: cases, evidence and reports export as files, whatever your plan.</p></details>
+      </div>
+    </section>
+
+    <section class="home-section home-final">
+      <div class="home-wrap narrow center">
+        <h2>Ready to start?</h2>
+        <p class="home-sub" id="final-note">Create an account in a minute.</p>
+        <a class="btn primary lg" href="/?signup=1" data-signup>Get started</a>
+        <p class="small"><a href="/?signin">I already have an account</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="home-footer">
+    <div class="home-wrap home-footer-row">
+      <span class="muted small">© <span id="year"></span> Argus</span>
+      <nav aria-label="Legal" class="small">
+        <a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a><a href="/legal/acceptable-use">Acceptable use</a><a href="/legal/refunds" id="legal-refunds" hidden>Refunds</a>
+        <button type="button" class="linklike" id="theme-toggle">Dark mode</button>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="/static/js/home.js"></script>
+</body>
+</html>

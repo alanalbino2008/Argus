@@ -271,7 +271,7 @@ const VIEWS = {
   payments: viewPayments,
   email: () => viewSection("email", "Email", "The mail server Argus sends customer emails and your security alerts through. Ask your email provider for these details.", html`<button class="btn" type="button" data-act="test-email">Send test email</button>`),
   accounts: viewAccounts,
-  sources: () => viewSection("sources", "Paid data sources", "Your keys for the paid sources customers use through Argus Connect, paid for with their credits. Customers on Bring-your-own-keys use their own."),
+  sources: () => viewSection("sources", "Data sources (API keys)", "The API keys of the data sources this server's scans use (and, for Argus Connect, the ones customers pay for with their credits). Each source is off until its key is set; a new key applies from the next scan. Keys are encrypted and never shown again."),
   legal: () => viewSection("legal", "Legal documents", "Your Terms of Service, Privacy Policy, Acceptable Use Policy, Refunds, Data Processing Agreement and Subprocessors, written for how Argus works and filled in with your details. They're a starting point, not legal advice: have a lawyer review them before you rely on them. Publish them by setting a version date; change the date whenever they change, and customers are asked to accept again.",
     html`<div class="small" style="display:flex;gap:10px;flex-wrap:wrap">${["terms", "privacy", "acceptable-use", "refunds", "dpa", "subprocessors"].map((d) => html`<a href="/legal/${d}" target="_blank" rel="noopener">${d.replace("-", " ")} ↗</a>`)}</div>`),
   alerts: viewAlerts,

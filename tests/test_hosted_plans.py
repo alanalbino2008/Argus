@@ -203,3 +203,84 @@ def test_one_person_plans_have_no_seats_to_give(server, clock):  # noqa: F811
     refused = b.post(f"/api/workspaces/{ws}/members", json={"email": "jo@example.test", "role": "analyst"})
     assert refused.status_code == 402 and "Business" in refused.json()["detail"]
     assert OWNER  # (shared fixtures)
+
+
+def _pay(server, b, plan, price, seats=None):
+    """Checkout, then Stripe's webhook for the new subscription."""
+    b.post("/api/plan/checkout", json={"plan": plan, **({"seats": seats} if seats else {})})
+    form = [f for m, p, f, _ in server.stripe.calls if p == "/v1/checkout/sessions"][-1]
+    sub = subscription(account_id=form["metadata[account_id]"], price=price)
+    if seats:
+        sub["items"]["data"][0]["quantity"] = seats
+    server.stripe.subscriptions["sub_1"] = sub
+    assert deliver(server, event("customer.subscription.created", sub)).json()["applied"] is True
+    hosted.forget()
+
+
+def test_a_business_adds_people_later(server, clock):  # noqa: F811
+    charging(server)
+    owner = sign_up(server, clock)
+    ws = owner.get("/api/me").json()["workspaces"][0]["id"]
+    _pay(server, owner, "business", "price_business", seats=2)
+    assert owner.get("/api/plan").json()["seats"] == 2
+    add = lambda email: owner.post(f"/api/workspaces/{ws}/members", json={"email": email, "role": "analyst"})  # noqa: E731
+    assert add("kim@example.test").status_code == 202
+    sign_up(server, clock, email="kim@example.test", first="Kim")
+    full = add("jo@example.test")
+    assert full.status_code == 402 and "2 seats are taken" in full.json()["detail"]
+    assert owner.post("/api/plan/seats", json={"seats": 1}).status_code == 409  # two people are in it
+    more = owner.post("/api/plan/seats", json={"seats": 3})
+    assert more.status_code == 200 and more.json()["seats"] == 3
+    change = [f for m, p, f, _ in server.stripe.calls if m == "POST" and p == "/v1/subscriptions/sub_1"][-1]
+    assert change["items[0][quantity]"] == "3" and change["proration_behavior"] == "always_invoice"
+    assert change["payment_behavior"] == "error_if_incomplete"  # no seats unless paid for
+    assert add("jo@example.test").status_code == 202
+
+
+def test_an_invitation_waits_for_a_free_seat(server, clock):  # noqa: F811
+    charging(server)
+    owner = sign_up(server, clock)
+    ws = owner.get("/api/me").json()["workspaces"][0]["id"]
+    _pay(server, owner, "business", "price_business", seats=2)
+    for email in ("a@example.test", "b@example.test"):  # two invitations out for one free seat
+        assert owner.post(f"/api/workspaces/{ws}/members", json={"email": email, "role": "analyst"}).status_code == 202
+    first = sign_up(server, clock, email="a@example.test", first="A")
+    second = sign_up(server, clock, email="b@example.test", first="B")
+    assert [w["id"] for w in first.get("/api/me").json()["workspaces"]] == [ws]
+    assert ws not in [w["id"] for w in second.get("/api/me").json()["workspaces"]]
+
+
+def test_changing_plan_changes_the_subscription_not_a_second_one(server, clock):  # noqa: F811
+    charging(server)
+    b = sign_up(server, clock)
+    _pay(server, b, "personal", "price_personal")
+    sessions = sum(1 for m, p, f, _ in server.stripe.calls if p == "/v1/checkout/sessions")
+    changed = b.post("/api/plan/checkout", json={"plan": "professional"})
+    assert changed.status_code == 200 and changed.json()["changed"] and changed.json()["plan"] == "professional"
+    assert sum(1 for m, p, f, _ in server.stripe.calls if p == "/v1/checkout/sessions") == sessions
+    assert b.post("/api/monitors", json=MON).status_code in (200, 201)  # Professional's features, at once
+    assert b.post("/api/plan/seats", json={"seats": 3}).status_code == 409  # seats are a Business thing
+
+
+def test_the_public_home_page(server, clock):  # noqa: F811
+    settings = server.app.state.settings
+    visitor = browser(server)
+    page = visitor.get("/")
+    assert page.status_code == 200 and "home.js" in page.text  # sign-up is open: the home page
+    assert "home.js" not in visitor.get("/?signin").text and "home.js" not in visitor.get("/?signup=1").text
+    info = visitor.get("/api/pricing").json()
+    assert info["home_page"] and info["signup"] and info["charging"] is False and info["plans"] == []
+    charging(server)
+    from argus.api import plan_routes
+
+    plan_routes._public.clear()
+    info = visitor.get("/api/pricing").json()
+    assert [p["plan"] for p in info["plans"]] == ["personal", "professional", "business"]
+    assert "secret" not in str(info).lower() and "price_" not in str([p["price"] for p in info["plans"]])
+    member = sign_up(server, clock)  # signed in: straight to the app
+    assert "home.js" not in member.get("/").text
+    settings.home_page = False
+    assert "home.js" not in browser(server).get("/").text
+    settings.home_page, settings.public_signup = True, False
+    charging(server, False)
+    assert "home.js" not in browser(server).get("/").text  # a private server: just the sign-in page

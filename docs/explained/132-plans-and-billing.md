@@ -39,6 +39,17 @@ plans to change to, *Invoices and payment method* (Stripe's customer portal: car
 cancel) and the billing details (personal or business, name, address, tax number). Only the person who
 set up the workspace can change the plan; other members see it read-only.
 
+## Adding and removing people (Business)
+
+The business chooses how many people it pays for at checkout, and changes it any time in Settings →
+Plan and billing (*People paid for*). Adding people is invoiced at once for the rest of the month; if
+that payment fails, nothing changes. Removing people is credited to the next invoice; you can't pay for
+fewer people than are in the workspace. Changing plan (say Personal to Professional) changes the
+existing subscription instead of starting a second one. (1.133.0)
+
+Invitations count too: when several invitations are out and the seats fill up, later ones can't join
+until a seat is added.
+
 ## How it works
 
 - Each signed-up workspace has a `workspace_billing` record (who set it up, personal or business,

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
@@ -24,7 +25,8 @@ from pydantic import BaseModel, Field
 from argus.accounts import hosted
 from argus.accounts import stripe_billing as stripe
 from argus.accounts.licence import PLANS
-from argus.api.billing_routes import _price, create_checkout, create_portal
+from argus.api.account_auth_routes import enabled_providers
+from argus.api.billing_routes import _error, _price, _subscription, create_checkout, create_portal
 from argus.api.deps import WorkspaceContext, audit, get_principal, in_workspace, public_base_url
 from argus.security.auth import Principal, Role
 from argus.storage.user_repo import LOCAL
@@ -57,6 +59,10 @@ class Details(BaseModel):
 class Choice(BaseModel):
     plan: Literal["personal", "professional", "business"]
     seats: int = Field(default=2, ge=2, le=100)
+
+
+class Seats(BaseModel):
+    seats: int = Field(ge=1, le=100, description="People the Business plan pays for")
 
 
 # ---------------------------------------------------------------------------- whose workspace
@@ -161,6 +167,37 @@ async def _catalogue(request: Request) -> list[dict[str, Any]]:
     return out
 
 
+_public: dict[str, Any] = {}
+
+
+def home_page_on(request: Request) -> bool:
+    """The public home page is shown at / (to visitors who aren't signed in)."""
+    s = request.app.state.settings
+    return bool(s.home_page) and s.edition != "personal" and (bool(s.public_signup) or hosted.charging(request))
+
+
+@router.get("/api/pricing")
+async def public_pricing(request: Request):
+    """Public: what the home page shows (plans and prices, whether people can sign up). Cached for a minute."""
+    s = request.app.state.settings
+    key = f"{s.public_signup}{hosted.charging(request)}{s.home_tagline}{s.trial_days}{s.price_currency}"
+    cached = _public.get("v")
+    if cached and cached[0] == key and time.monotonic() - cached[1] < 60:
+        return cached[2]
+    charging = hosted.charging(request)
+    result = {
+        "home_page": home_page_on(request),
+        "signup": bool(s.public_signup),
+        "charging": charging,
+        "trial_days": int(s.trial_days),
+        "tagline": s.home_tagline,
+        "plans": await _catalogue(request) if charging else [],
+        "providers": [p["id"] for p in enabled_providers(request)],
+    }
+    _public["v"] = (key, time.monotonic(), result)
+    return result
+
+
 @router.get("/api/plan")
 async def my_plan(request: Request, ws: WorkspaceContext = Depends(in_workspace(Role.VIEWER))):
     """This workspace's plan, and the plans it could have."""
@@ -247,6 +284,16 @@ async def plan_checkout(body: Choice, request: Request, ws: WorkspaceContext = D
         account, _ = await _billing_account(request, ws, billing, trial=False)
     if account["status"] == "suspended":
         raise HTTPException(status_code=403, detail="This account is on hold: contact support")
+    live = await _live_subscription(request, account)
+    if live is not None:  # already paying: change that subscription, never start a second one
+        members = len(await request.app.state.workspaces.members(ws.id))
+        seats = max(body.seats, members) if body.plan == "business" else 1
+        if body.plan != "business" and members > 1:
+            raise HTTPException(status_code=409, detail=f"{PLANS[body.plan]['label']} is for one person: remove the "
+                                f"other {members - 1} from this workspace first")  # fmt: skip
+        changed = await _change(request, account, live, plan=body.plan, seats=seats)
+        await audit(request, ws.principal, "plan.changed", ws.id, details={"plan": body.plan, "seats": seats})
+        return {"changed": True, **hosted.describe(changed)}
     back = f"{public_base_url(request)}/?plan=1"  # Stripe adds &billing=done or &billing=cancelled
     page = await create_checkout(request, account, f"plan:{body.plan}", body.seats, back,
                                  metadata={"workspace_id": ws.id})  # fmt: skip
@@ -261,6 +308,65 @@ async def plan_portal(request: Request, ws: WorkspaceContext = Depends(in_worksp
     if account is None:
         raise HTTPException(status_code=404, detail="Nothing has been bought for this workspace yet")
     return await create_portal(request, account, f"{public_base_url(request)}/#/settings")
+
+
+@router.post("/api/plan/seats")
+async def change_seats(body: Seats, request: Request, ws: WorkspaceContext = Depends(in_workspace(Role.ADMIN))):
+    """Business: pay for more (or fewer) people. Charged or credited at once, for the rest of the month."""
+    _billing, account = await _customer(request, ws)
+    if account is None or account.get("plan") != "business":
+        raise HTTPException(status_code=409, detail="People are added on the Business plan: choose it first")
+    members = len(await request.app.state.workspaces.members(ws.id))
+    if body.seats < members:
+        raise HTTPException(status_code=409, detail=f"{members} people are in this workspace: remove someone "
+                            f"before paying for fewer than {members}")  # fmt: skip
+    live = await _live_subscription(request, account)
+    if live is None:
+        raise HTTPException(status_code=409, detail="No active Business subscription was found: see Invoices "
+                            "and payment method")  # fmt: skip
+    changed = await _change(request, account, live, plan="business", seats=body.seats)
+    await audit(request, ws.principal, "plan.seats", ws.id, details={"seats": body.seats})
+    return {"changed": True, **hosted.describe(changed)}
+
+
+async def _live_subscription(request: Request, account: dict[str, Any]) -> dict[str, Any] | None:
+    """The account's current Stripe subscription to a plan, if it has one."""
+    customer = str(account.get("billing_reference") or "")
+    settings = request.app.state.settings
+    if not customer.startswith("cus_") or not stripe.enabled(settings):
+        return None
+    prices = set(stripe.plan_prices(settings).values())
+    try:
+        found = await stripe.call(settings, "GET", "/v1/subscriptions", {"customer": customer, "status": "all",
+                                                                         "limit": 10})  # fmt: skip
+    except stripe.BillingError as exc:
+        raise _error(exc) from exc
+    for sub in found.get("data") or []:
+        if sub.get("status") in ("active", "trialing", "past_due") and stripe.subscription_price(sub) in prices:
+            return sub
+    return None
+
+
+async def _change(request: Request, account: dict[str, Any], sub: dict[str, Any], *, plan: str,
+                  seats: int) -> dict[str, Any]:  # fmt: skip
+    """Change a subscription's plan or seats in place; the difference is invoiced (or credited) at once. A
+    payment that fails leaves the subscription as it was."""
+    settings = request.app.state.settings
+    price = stripe.plan_prices(settings).get(plan)
+    if not price:
+        raise HTTPException(status_code=409, detail=f"{PLANS[plan]['label']} isn't on sale on this server")
+    items = (sub.get("items") or {}).get("data") or []
+    if not items or not items[0].get("id"):
+        raise HTTPException(status_code=502, detail="Stripe's subscription couldn't be read; try again")
+    data = {"items": [{"id": items[0]["id"], "price": price, "quantity": seats}],
+            "proration_behavior": "always_invoice", "payment_behavior": "error_if_incomplete"}  # fmt: skip
+    try:
+        updated = await stripe.call(settings, "POST", f"/v1/subscriptions/{sub['id']}", data)
+    except stripe.BillingError as exc:
+        raise _error(exc) from exc
+    await _subscription(request, account, updated, {"id": f"change:{sub['id']}", "type": "plan.changed"})
+    hosted.forget()
+    return await request.app.state.subscribers.get(account["id"]) or account
 
 
 # ---------------------------------------------------------------------------- invitations
@@ -304,12 +410,22 @@ async def accept_invites(request: Request, user: dict[str, Any]) -> int:
     """A new account joins the workspaces it was invited to (instead of getting one of its own)."""
     email = (user.get("email") or "").lower()
     invites = await pending_invites(request, email) if email else []
+    joined = 0
     for i in invites:
-        if await request.app.state.workspaces.get(i["workspace_id"]):
-            await request.app.state.workspaces.set_member(i["workspace_id"], user["id"], i["role"], i["by"])
+        workspaces = request.app.state.workspaces
+        if not await workspaces.get(i["workspace_id"]):
+            continue
+        try:  # several invitations can be out at once: the plan's seats are counted again on joining
+            await hosted.check_seat(request, i["workspace_id"], len(await workspaces.members(i["workspace_id"])))
+        except HTTPException:
+            logger.info("An invitation to %s wasn't used: its plan has no free seat", i["workspace_id"])
+            continue
+        await workspaces.set_member(i["workspace_id"], user["id"], i["role"], i["by"])
+        hosted.forget(i["workspace_id"])
+        joined += 1
     if invites:
         await request.app.state.app_state.set(_invite_key(email), {"invites": []})
-    return len(invites)
+    return joined
 
 
 __all__ = ["accept_invites", "invite", "onboarding", "own_workspace", "pending_invites", "router"]

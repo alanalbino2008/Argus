@@ -2189,7 +2189,20 @@ if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    async def serve_index():
+    async def serve_index(request: Request):
+        """The app; or, for a visitor who isn't signed in, the public home page (when it is on). Any query
+        (``?signin``, ``?signup=1``, ``?setup``, returns from Stripe or Google) always opens the app."""
+        from argus.api.deps import SESSION_COOKIE
+        from argus.api.plan_routes import home_page_on
+
+        home = WEB_DIR / "home.html"
+        if (
+            not request.url.query
+            and not request.cookies.get(SESSION_COOKIE)
+            and home.exists()
+            and home_page_on(request)
+        ):
+            return HTMLResponse(content=home.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
         index_file = WEB_DIR / "index.html"
         if index_file.exists():
             return HTMLResponse(content=index_file.read_text(encoding="utf-8"))

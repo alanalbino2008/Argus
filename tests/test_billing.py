@@ -74,6 +74,16 @@ class StripeHandler(BaseHTTPRequestHandler):
             return self._send(200, {"id": "cs_test_1", "url": "https://checkout.stripe.com/c/pay/cs_test_1"})
         if self.path == "/v1/billing_portal/sessions":
             return self._send(200, {"url": "https://billing.stripe.com/p/session/test_1"})
+        if self.path.startswith("/v1/subscriptions/"):  # change a plan or its seats in place
+            sub = self.server.subscriptions.get(self.path.rsplit("/", 1)[1])
+            if sub is None:
+                return self._send(404, {"error": {"message": "No such subscription"}})
+            item = sub["items"]["data"][0]
+            if form.get("items[0][id]") != item["id"]:
+                return self._send(400, {"error": {"message": "No such subscription item"}})
+            item["price"] = {"id": form.get("items[0][price]", item["price"]["id"])}
+            item["quantity"] = int(form.get("items[0][quantity]", item.get("quantity", 1)))
+            return self._send(200, sub)
         return self._send(404, {"error": {"message": "nope"}})
 
     def do_DELETE(self):
@@ -130,7 +140,8 @@ def deliver(c, evt, *, secret=SECRET, stamp=None):
 def subscription(sid="sub_1", status="active", price="price_personal", customer="cus_1", account_id=None, **extra):
     return {"id": sid, "object": "subscription", "status": status, "customer": customer,
             "metadata": {"account_id": account_id} if account_id else {},
-            "items": {"data": [{"price": {"id": price}, "current_period_end": PERIOD_END}]}, **extra}  # fmt: skip
+            "items": {"data": [{"id": f"si_{sid}", "price": {"id": price}, "current_period_end": PERIOD_END}]},
+            **extra}  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- the pieces

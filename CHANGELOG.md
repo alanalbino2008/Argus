@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.133.0] — A public home page; settings in the owner console; adding people
+
+### Added
+- **Public home page** at `/` for visitors who aren't signed in, when sign-up is open or plans are
+  charged: what Argus does, how it works, prices (live from the plans and Stripe), the free trial,
+  questions, Sign in and Get started. Light and dark, phone-friendly, no third-party scripts. Owner
+  console → Accounts and trials: turn it off or change its headline. Public data: `GET /api/pricing`.
+- **Business: add or remove people any time** (Settings → Plan and billing → *People paid for*).
+  Added people are invoiced at once for the rest of the month (nothing changes if the payment fails);
+  removed ones are credited. `POST /api/plan/seats`.
+- **Owner console → Data sources (API keys)** now also takes Shodan, VirusTotal, Censys (token and
+  organisation), Cert Spotter, HackerTarget, OpenCelliD and the breach, dark-web and paste providers'
+  keys. Used from the next scan, no restart.
+
+### Changed
+- The Coolify compose file keeps only what's needed to start (database, address, encryption key,
+  owner email, admin key, metrics token). Everything else is set in the owner console, encrypted.
+- Changing plan while subscribed changes the existing Stripe subscription instead of opening a new
+  checkout, so nobody is billed twice.
+
+### Fixed
+- Several invitations out at once could fill a workspace past its paid seats: seats are now counted
+  again when an invitation is accepted.
+
+### Upgrade notes
+- **Coolify:** if you set email, sign-up, Google/Microsoft, Stripe or data-source variables in
+  Coolify, enter them in the owner console before or right after upgrading (the new compose file no
+  longer passes them to Argus), or add them back to its `environment:` list.
+
 ## [1.132.0] — Your details, plans and billing
 
 ### Added

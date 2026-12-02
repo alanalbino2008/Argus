@@ -156,6 +156,22 @@ export function initSettings(el) {
         } finally { btn.disabled = false; }
         return;
       }
+      if (act === "plan-seats") {
+        const seats = Number($("#plan-seats")?.value);
+        if (!Number.isInteger(seats) || seats < 1) { toast("Enter a number of people", "error"); return; }
+        if (seats === data.plan?.seats) return;
+        const ok = await confirmDialog({ title: `Pay for ${seats} people?`, message: seats > data.plan.seats
+          ? `${seats - data.plan.seats} more on the Business plan, charged now for the rest of this month.`
+          : `${data.plan.seats - seats} fewer; the difference is credited to your next invoice.`, confirm: "Update" });
+        if (!ok) return;
+        btn.disabled = true;
+        try {
+          await api.post("/api/plan/seats", { seats });
+          toast(`Your plan now pays for ${seats} people`);
+          refresh();
+        } finally { btn.disabled = false; }
+        return;
+      }
       if (act === "plan-portal") {
         btn.disabled = true;
         try {
@@ -669,6 +685,11 @@ function workspacePlanCard() {
     <dl class="kv"><dt>Plan</dt><dd><b>${p.label}</b> ${status}</dd>
       ${until ? html`<dt>${p.status === "trialing" ? "Trial ends" : p.active ? "Renews or ends" : "Ended"}</dt><dd>${until}</dd>` : ""}
       ${p.chosen ? html`<dt>People</dt><dd>${p.members} of ${p.plan === "business" ? p.seats : p.plan === "trial" ? 3 : 1}</dd>` : ""}</dl>
+    ${p.can_manage && p.plan === "business" && p.active && p.has_billing ? html`<div class="field-row seats-change">
+      <div class="field"><label class="label" for="plan-seats">People paid for <span class="muted small">at least the ${p.members} in this workspace</span></label>
+        <input id="plan-seats" class="input" type="number" min="${Math.max(1, p.members)}" max="100" value="${p.seats}"></div>
+      <button class="btn sm" data-act="plan-seats">Update</button></div>
+      <p class="muted small">Adding people is charged now for the rest of the month; removing them is credited to your next invoice.</p>` : ""}
     ${!p.chosen || !p.active ? html`<div class="callout warn" style="margin:10px 0">${ico("alert")}<span>${!p.chosen ? "Choose a plan to start working in this workspace." : "This workspace is read-only until a plan is chosen. You can still export and delete your data."}</span></div>` : ""}
     ${p.can_manage ? html`
       ${p.trial_available ? html`<div class="trial-box"><div><b>Try everything free for ${p.trial_days} days</b><div class="muted small">Every Professional feature. No card needed.</div></div><button class="btn primary" data-act="plan-trial">Start free trial</button></div>` : ""}

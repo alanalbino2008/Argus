@@ -121,6 +121,28 @@ From then on you sign in with your email, your password and a code from the app.
 the account menu (your name, top right) and needs no second sign-in. Keep the admin key in your password
 manager for automation only; browsers no longer sign in with it.
 
+### Everything else is in the owner console
+
+The compose file only holds what the server needs to start (database, address, encryption key, your
+email). Everything else is set in the **owner console** (your name, top right → Owner console):
+email (SMTP), who can sign up, Continue with Google / Microsoft, Stripe and plans, prices, the home
+page, and every data source's API key. Changes apply at once, without a redeploy.
+
+Is it safe? Secrets saved there are encrypted with the server's encryption key (kept by Coolify, not
+in the database), are never shown again (only their last four characters), and saving any setting
+needs a fresh authenticator code. Each change is in the audit log. Back up the encryption key: without
+it, saved secrets can't be read (Argus then falls back to environment variables).
+
+Upgrading from 1.132 or earlier and had set any of those in Coolify's environment variables? Enter
+them in the owner console, then remove them from Coolify. Until you do, add them back to the compose
+file's `environment:` list, or they stop reaching Argus.
+
+### The public home page
+
+With sign-up open (or plans charged), visitors who aren't signed in see a home page at your domain:
+what Argus does, how it works, prices, Sign in and Get started. Signed-in people go straight to the
+app. Turn it off, or change its headline, in **owner console → Accounts and trials**.
+
 Lost your phone and your recovery codes? In Coolify's **Terminal** for the argus service:
 
 ```bash
@@ -157,7 +179,7 @@ The next sign-in asks you to set up the authenticator again.
 
 The sign-in page can show **Continue with Google** and **Continue with Microsoft**. They sign people in to
 their Argus account; the authenticator code is still asked for afterwards. You can set them in the
-**owner console → Accounts and trials** (no redeploy), or as environment variables in Coolify.
+**owner console → Accounts and trials** (no redeploy).
 
 ### Google
 
@@ -168,8 +190,7 @@ their Argus account; the authenticator code is still asked for afterwards. You c
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
    - **Web application**;
    - **Authorized redirect URIs**: `https://<your-domain>/auth/google/callback`.
-4. Copy the **Client ID** and **Client secret** into the owner console (or set `ARGUS_GOOGLE_CLIENT_ID`
-   and `ARGUS_GOOGLE_CLIENT_SECRET`).
+4. Copy the **Client ID** and **Client secret** into the owner console.
 
 ### Microsoft (personal, work and school accounts)
 
@@ -211,14 +232,14 @@ paid through Stripe. Your own account and workspaces are never charged.
      `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`. Copy its signing
      secret (`whsec_...`).
    - Settings → Billing → Customer portal: turn it on, and allow changing quantity (seats) and plan.
-3. **Coolify → Environment Variables:** `ARGUS_STRIPE_SECRET_KEY`, `ARGUS_STRIPE_WEBHOOK_SECRET`,
-   `ARGUS_STRIPE_PRICE_PERSONAL`, `ARGUS_STRIPE_PRICE_PROFESSIONAL`, `ARGUS_STRIPE_PRICE_BUSINESS`,
-   then `ARGUS_HOSTED_PLANS=true` (also in the owner console: **Charge for Argus on this server**).
-   Redeploy.
+3. **Owner console → Payments (Stripe):** paste the secret key, the webhook signing secret and the
+   three price ids, then turn on **Charge for Argus on this server**. It applies at once.
 
 What each plan allows: Personal is one person with investigations, cases, evidence and reports;
 Professional adds monitoring and watches, branded reports and playbooks; Business adds a team, paid
-per person. Without a plan a workspace can be read but nothing new started; when a plan ends it is
+per person: the business chooses how many people when it pays, and can add or remove people any time
+in Settings → Plan and billing (added people are charged for the rest of the month, removed ones
+credited). Changing plan changes the same subscription; nobody is billed twice. Without a plan a workspace can be read but nothing new started; when a plan ends it is
 read-only, but people can always export and delete their data. Plans without a Stripe price show as
 not on sale, so you can start with the free trial only.
 

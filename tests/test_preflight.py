@@ -164,6 +164,11 @@ def test_coolify_deployment_is_safe_and_current():
     )  # required, not defaulted to http
     # Optional Google sign-in must default to refusing everyone not listed as an admin.
     assert services["argus"]["environment"]["ARGUS_OIDC_DEFAULT_ROLE"] == "${ARGUS_OIDC_DEFAULT_ROLE:-none}"
+    # Kept short: what the owner console can set (encrypted, applied at once) isn't repeated here.
+    from argus.core.runtime_config import FIELDS
+
+    in_console = {f"ARGUS_{f.name.upper()}" for f in FIELDS}
+    assert not in_console & set(env), sorted(in_console & set(env))
 
 
 def test_releases_and_ci_build_arm64():
