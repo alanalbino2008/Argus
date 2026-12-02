@@ -132,6 +132,31 @@ FIELDS: list[Setting] = [
         "bool",
     ),
     Setting(
+        "google_client_id",
+        "accounts",
+        "Google sign-in: client ID",
+        "Shows 'Continue with Google'. console.cloud.google.com → APIs & Services → Credentials → OAuth client ID "
+        "(Web application), redirect URI https://<your domain>/auth/google/callback.",
+        pattern=r"^[A-Za-z0-9.\-_]{0,255}$",
+    ),
+    Setting("google_client_secret", "accounts", "Google sign-in: client secret", "", "secret", pattern=r"^\S{8,256}$"),
+    Setting(
+        "microsoft_client_id",
+        "accounts",
+        "Microsoft sign-in: application (client) ID",
+        "Shows 'Continue with Microsoft'. entra.microsoft.com → App registrations → New registration, for "
+        "personal and work or school accounts, web redirect URI https://<your domain>/auth/microsoft/callback.",
+        pattern=r"^([0-9a-fA-F-]{36})?$",
+    ),
+    Setting(
+        "microsoft_client_secret",
+        "accounts",
+        "Microsoft sign-in: client secret value",
+        "",
+        "secret",
+        pattern=r"^\S{8,256}$",
+    ),
+    Setting(
         "account_signup_enabled",
         "accounts",
         "Anyone can create an Argus Personal account",

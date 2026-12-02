@@ -542,6 +542,16 @@ class Settings(BaseSettings):
         description="Anyone may create an Argus account (with their own workspace); needs email (SMTP) to "
         "confirm addresses. Off: only the owner and people invited to a workspace",
     )
+    google_client_id: str | None = Field(
+        default=None, description="'Continue with Google' on the sign-in page: the OAuth client ID (Google Cloud)"
+    )
+    google_client_secret: SecretStr | None = Field(default=None, description="That Google OAuth client's secret")
+    microsoft_client_id: str | None = Field(
+        default=None,
+        description="'Continue with Microsoft' on the sign-in page: the application (client) ID of an app "
+        "registration in Microsoft Entra for personal and work or school accounts",
+    )
+    microsoft_client_secret: SecretStr | None = Field(default=None, description="That app registration's secret")
     mfa_for_single_sign_on: bool = Field(
         default=True,
         description="People who sign in with single sign-on also give a code from an Argus authenticator app. "

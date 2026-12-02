@@ -230,7 +230,7 @@ function setupShortcuts() {
 const SSO_ERRORS = {
   expired: "That sign-in link expired or was already used. Please try again.",
   provider_denied: "Sign-in was cancelled or refused by your identity provider.",
-  unverified_email: "Your identity provider did not confirm your email address.",
+  unverified_email: "Your provider did not confirm your email address, and this server can't email you a code to confirm it.",
   domain_not_allowed: "Your account's email domain is not allowed to use this Argus.",
   no_role: "Your account has no Argus role yet — ask an administrator to grant access.",
   disabled: "Your Argus account has been disabled by an administrator.",
@@ -238,6 +238,13 @@ const SSO_ERRORS = {
   token_exchange_failed: "Sign-in could not be completed with the identity provider.",
   provider_unreachable: "The identity provider could not be reached. Try again shortly.",
   provider_misconfigured: "Single sign-on is misconfigured. Contact your administrator.",
+  signup_closed: "There's no Argus account for that sign-in, and sign-up is by invitation on this server.",
+  account_exists: "An Argus account already uses that email. Sign in with your password, then link this sign-in in Settings → Your account.",
+  owner_unclaimed: "That's the owner's email: create the owner's account first (with the server's administrator key).",
+  no_email: "That sign-in didn't share an email address, so no account could be found or made.",
+  use_single_sign_on: "This account signs in with your organisation's single sign-on.",
+  already_linked: "That sign-in is already linked to another Argus account.",
+  one_per_provider: "Your account already has a sign-in from that provider. Remove it first to link a different one.",
 };
 
 let personalMode = null; // the personal edition's status, or null on a server
@@ -600,7 +607,19 @@ async function boot() {
   if (me) {
     await enterApp(me);
     await billingReturn();
+    linkReturn(ssoError);
   } else showSignIn(ssoError);
+}
+
+// Back from linking Google or Microsoft in Settings → Your account.
+function linkReturn(ssoError) {
+  const url = new URL(location.href);
+  const linked = url.searchParams.get("linked");
+  if (linked) {
+    url.searchParams.delete("linked");
+    history.replaceState(null, "", url);
+    toast(`${linked === "microsoft" ? "Microsoft" : "Google"} is linked: you can sign in with it (and your authenticator app)`, "success", 7000);
+  } else if (ssoError) toast(ssoError, "error", 9000);
 }
 
 // Back from Stripe's payment page: check the subscription straight away and show the result.

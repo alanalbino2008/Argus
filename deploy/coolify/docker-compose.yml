@@ -12,7 +12,7 @@
 
 services:
   argus:
-    image: ghcr.io/alanalbino2008/argus:1.130.0   # pin a release; change the tag to upgrade
+    image: ghcr.io/alanalbino2008/argus:1.131.0   # pin a release; change the tag to upgrade
     restart: unless-stopped
     depends_on:
       migrate:
@@ -37,6 +37,11 @@ services:
       ARGUS_OWNER_EMAIL: ${ARGUS_OWNER_EMAIL:-}
       # true: anyone can create an account (needs ARGUS_SMTP_HOST, to confirm their email). false: invitation only.
       ARGUS_PUBLIC_SIGNUP: ${ARGUS_PUBLIC_SIGNUP:-false}
+      # Continue with Google / Microsoft (also settable in the owner console). Guide: docs/hosting/oracle-coolify.md
+      ARGUS_GOOGLE_CLIENT_ID: ${ARGUS_GOOGLE_CLIENT_ID:-}
+      ARGUS_GOOGLE_CLIENT_SECRET: ${ARGUS_GOOGLE_CLIENT_SECRET:-}
+      ARGUS_MICROSOFT_CLIENT_ID: ${ARGUS_MICROSOFT_CLIENT_ID:-}
+      ARGUS_MICROSOFT_CLIENT_SECRET: ${ARGUS_MICROSOFT_CLIENT_SECRET:-}
       # Optional sources: each one is off until its key is set (in Coolify's Environment Variables tab).
       ARGUS_WEB_SEARCH_API_KEY: ${ARGUS_WEB_SEARCH_API_KEY:-}     # Brave Search: a person's name, email, phone on the web
       ARGUS_SOCIALFETCH_API_KEY: ${ARGUS_SOCIALFETCH_API_KEY:-}   # LinkedIn, X, Facebook, Instagram profiles behind a sign-in wall
@@ -71,7 +76,7 @@ services:
 
   # Brings the database schema up to date before Argus starts, then exits.
   migrate:
-    image: ghcr.io/alanalbino2008/argus:1.130.0   # keep the same tag as "argus"
+    image: ghcr.io/alanalbino2008/argus:1.131.0   # keep the same tag as "argus"
     restart: "no"
     command: ["argus", "--migrate"]
     depends_on:

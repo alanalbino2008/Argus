@@ -459,6 +459,10 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
 .workspace-switch .select { font-weight: 600; color: var(--text); max-width: 200px; }
 
 /* ---------------------------------------------------------------- sign-in */
+.provider-btns { display: grid; gap: 8px; margin-top: 4px; }
+.provider-btn { width: 100%; justify-content: center; gap: 10px; text-decoration: none; background: var(--surface); }
+.provider-btn:hover { text-decoration: none; }
+.provider-btn svg { flex: none; }
 .sso-btn { width: 100%; justify-content: center; text-decoration: none; margin-top: 4px; }
 .sso-btn:hover { text-decoration: none; }
 .divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; color: var(--text-3); font-size: 12.5px; }

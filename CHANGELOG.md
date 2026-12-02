@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.131.0] — Continue with Google and Microsoft
+
+### Added
+- **Continue with Google** and **Continue with Microsoft** on the sign-in and sign-up pages, for Argus
+  accounts. The authenticator code is still asked for afterwards. Set them up in the owner console
+  (Accounts and trials) or with `ARGUS_GOOGLE_CLIENT_ID`/`_SECRET` and
+  `ARGUS_MICROSOFT_CLIENT_ID`/`_SECRET`. Microsoft covers personal, work and school accounts.
+- With sign-up open, a first Google or Microsoft sign-in creates the account (names from the provider)
+  and its workspace. No email server is needed when the provider has verified the address.
+- **Settings → Your account → Sign in with:** link or remove Google and Microsoft; set a password on
+  an account made with a button.
+- Step-by-step set-up for both in `docs/hosting/oracle-coolify.md`.
+
+### Security
+- A sign-in opens an existing account only through a stable provider id, or an email the provider
+  verified. Microsoft work and school addresses count only with `xms_edov`, which blocks nOAuth-style
+  takeovers.
+- Microsoft's multi-tenant tokens must carry their own tenant in the issuer.
+- Linking from Settings needs a fresh code and must finish in the same signed-in browser, so a link
+  can't be forced on someone.
+- A login started for one button can't finish at another, or at the organisation's single sign-on.
+- The last way to sign in can't be removed.
+- The owner's email can't be claimed with a button.
+
+### Upgrade notes
+- Database migration `0046` adds `user_identities` and `oidc_logins.provider`.
+
 ## [1.130.0] — Argus accounts with an authenticator app
 
 ### Added

@@ -147,41 +147,52 @@ The next sign-in asks you to set up the authenticator again.
     Backups*). The free tier includes a few.
   - Run a restore drill once (see [`docs/PRODUCTION.md`](../PRODUCTION.md)).
 - **Updates:**
-  - Argus: change the image tag in both `argus` and `migrate` (e.g. `1.129.0` → `1.130.0`), then
+  - Argus: change the image tag in both `argus` and `migrate` (e.g. `1.130.0` → `1.131.0`), then
     **Redeploy**.
   - The server: `sudo apt update && sudo apt upgrade` now and then, or enable unattended upgrades.
 - **Email** (password resets, alerts): set `ARGUS_SMTP_HOST`, `ARGUS_SMTP_USERNAME`,
   `ARGUS_SMTP_PASSWORD` and `ARGUS_SMTP_FROM` in Coolify, then redeploy.
 
-## Sign in with Google (optional)
+## Continue with Google and Microsoft (optional)
 
-For a "Continue with Google" button on the sign-in page (the authenticator code is still asked after
-Google):
+The sign-in page can show **Continue with Google** and **Continue with Microsoft**. They sign people in to
+their Argus account; the authenticator code is still asked for afterwards. You can set them in the
+**owner console → Accounts and trials** (no redeploy), or as environment variables in Coolify.
+
+### Google
 
 1. Go to **console.cloud.google.com** and create a project.
-2. In **APIs & Services → OAuth consent screen**:
-   - choose **External**;
-   - app name `Argus`, with your email;
-   - under **Test users**, add your Gmail address.
-3. In **APIs & Services → Credentials → Create credentials → OAuth client ID**:
-   - choose **Web application**;
-   - under **Authorized redirect URIs**, add `https://<your-domain>/auth/oidc/callback`;
-   - copy the **Client ID** and **Client secret**.
-4. In Coolify, open your Argus resource → **Environment Variables** and set:
+2. **APIs & Services → OAuth consent screen**: choose **External**, app name `Argus`, your email.
+   While the app is in *Testing*, add the Google accounts that may sign in under **Test users**;
+   **Publish** it to let anyone in.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
+   - **Web application**;
+   - **Authorized redirect URIs**: `https://<your-domain>/auth/google/callback`.
+4. Copy the **Client ID** and **Client secret** into the owner console (or set `ARGUS_GOOGLE_CLIENT_ID`
+   and `ARGUS_GOOGLE_CLIENT_SECRET`).
 
-   | Variable | Value |
-   |---|---|
-   | `ARGUS_OIDC_ISSUER` | `https://accounts.google.com` |
-   | `ARGUS_OIDC_CLIENT_ID` | your Client ID |
-   | `ARGUS_OIDC_CLIENT_SECRET` | your Client secret |
-   | `ARGUS_OIDC_ADMIN_EMAILS` | `["you@gmail.com"]` |
-   | `ARGUS_OIDC_DEFAULT_ROLE` | leave as `none` |
+### Microsoft (personal, work and school accounts)
 
-   `none` refuses every Google account you have not listed. Changing it would let anyone with a Google
-   account in.
-5. **Save → Redeploy.** The sign-in page now has **Continue with Google**.
+1. Go to **entra.microsoft.com → Applications → App registrations → New registration**.
+2. **Supported account types**: *Accounts in any organizational directory and personal Microsoft
+   accounts*. **Redirect URI**: platform **Web**, `https://<your-domain>/auth/microsoft/callback`.
+3. Copy the **Application (client) ID**. Under **Certificates & secrets → New client secret**, copy the
+   secret's **Value** (not its ID). Secrets expire: note the date.
+4. Optional, for work and school accounts: **Token configuration → Add optional claim → ID →
+   `email` and `xms_edov`**. Without `xms_edov`, Argus can't trust a work account's email and confirms
+   it with an emailed code instead (needs email set up).
+5. Put both into the owner console (or `ARGUS_MICROSOFT_CLIENT_ID` and `ARGUS_MICROSOFT_CLIENT_SECRET`).
 
-Your email and password keep working as a way in if Google sign-in ever fails.
+### Who gets in
+
+- **You:** sign in with your password once, then **Settings → Your account → Link Google** (or
+  Microsoft). A Google account with the same, verified email links by itself.
+- **Others:** with **Anyone can create an Argus account** on, their first Continue with Google or
+  Microsoft creates their account and workspace. Off: only accounts that already exist can use the
+  buttons.
+
+The organisation-wide single sign-on (`ARGUS_OIDC_*`, for a company's identity provider with groups and
+roles) still works as before, separately: see [`docs/explained/13-single-sign-on.md`](../explained/13-single-sign-on.md).
 
 ## Free domains and HTTPS certificates
 

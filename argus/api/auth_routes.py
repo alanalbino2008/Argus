@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
-from argus.api.account_auth_routes import public_signup
+from argus.api.account_auth_routes import enabled_providers, public_signup
 from argus.api.deps import SESSION_COOKIE, audit, client_ip, public_base_url, require_platform_admin
 from argus.observability import metrics
 from argus.security.auth import Principal, Role
@@ -73,6 +73,9 @@ async def auth_config(request: Request):
             "signup": public_signup(request) if accounts else False,
             "owner_unclaimed": bool(settings.owner_email) and not owner_claimed,
             "password_reset": bool(settings.smtp_host),
+            "providers": enabled_providers(request),  # Continue with Google / Microsoft
+            # Google or Microsoft sign-ups need no email server when the provider vouches for the address
+            "provider_signup": bool(settings.public_signup),
         }
         if accounts
         else {"enabled": False},
@@ -114,7 +117,7 @@ async def oidc_callback(
     if error:
         await audit(request, anon, "auth.sso_failed", None, "denied", {"reason": "provider_error", "error": error})
         return _fail("provider_denied")
-    if login is None or not code:
+    if login is None or not code or login.get("provider"):  # a sign-in button's login finishes at its own URL
         await audit(request, anon, "auth.sso_failed", None, "denied", {"reason": "invalid_or_expired_state"})
         return _fail("expired")
     try:

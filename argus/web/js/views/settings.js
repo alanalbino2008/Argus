@@ -252,8 +252,16 @@ export function initSettings(el) {
         if (initial) initial.textContent = (r.display_name || "?").charAt(0).toUpperCase();
         if (state.me) state.me.display_name = r.display_name;
       } else if (act === "password-change") {
-        await withFreshCode(() => api.post("/api/account/password", { current_password: $("#acct-p-current").value, new_password: $("#acct-p-new").value }));
-        toast("Password changed: your other browsers were signed out", "success");
+        await withFreshCode(() => api.post("/api/account/password", { current_password: $("#acct-p-current")?.value || "", new_password: $("#acct-p-new").value }));
+        toast(data.account?.has_password ? "Password changed: your other browsers were signed out" : "Password set: you can sign in with it too", "success");
+      } else if (act === "sign-in-link") {
+        const { url } = await withFreshCode(() => api.post(`/api/account/sign-ins/${enc(id)}`));
+        location.href = url;
+        return;
+      } else if (act === "sign-in-unlink") {
+        if (!(await confirmDialog({ title: "Remove this sign-in?", message: "You won't be able to sign in with it any more.", confirm: "Remove", danger: true }))) return;
+        await withFreshCode(() => api.del(`/api/account/sign-ins/${enc(id)}`));
+        toast("Sign-in removed", "success");
       } else if (act === "recovery-new") {
         if (!(await confirmDialog({ title: "Make new recovery codes?", message: "Your old recovery codes stop working.", confirm: "Make new codes" }))) return;
         const { recovery_codes: codes } = await withFreshCode(() => api.post("/api/account/recovery-codes"));
@@ -583,7 +591,7 @@ function accountCard() {
   const a = data.account;
   if (!a) return "";
   return html`<div class="card card-pad" style="margin-top:16px">
-    <div class="card-head"><div><h2>Your account</h2><p class="muted small">${a.email} · signs in with ${a.sign_in === "password" ? "a password" : "single sign-on"} and an authenticator app${a.owner ? " · the owner of this server" : ""}.</p></div></div>
+    <div class="card-head"><div><h2>Your account</h2><p class="muted small">${a.email} · signs in with ${a.sign_in !== "password" ? "single sign-on" : [a.has_password ? "a password" : "", ...(a.linked || []).map((l) => providerName(l.provider))].filter(Boolean).join(" or ") || "a password"} and an authenticator app${a.owner ? " · the owner of this server" : ""}.</p></div></div>
     <div class="grid two">
       <div><h3 class="small">Profile</h3>
         <div class="field-row"><div class="field"><label class="label" for="acct-p-first">First name</label><input id="acct-p-first" class="input" maxlength="80" autocomplete="given-name" value="${a.first_name || ""}"></div>
@@ -595,11 +603,28 @@ function accountCard() {
         <div class="field"><label class="label" for="acct-p-code">Authenticator code <span class="muted small">needed for the changes below</span></label><input id="acct-p-code" class="input mono" inputmode="numeric" autocomplete="one-time-code" maxlength="32"></div>
         ${a.has_password ? html`<div class="field-row"><div class="field"><label class="label" for="acct-p-current">Current password</label><input id="acct-p-current" class="input" type="password" autocomplete="current-password" maxlength="256"></div>
           <div class="field"><label class="label" for="acct-p-new">New password</label><input id="acct-p-new" class="input" type="password" autocomplete="new-password" maxlength="256"></div></div>
-          <button class="btn sm" data-act="password-change">Change password</button>` : ""}
+          <button class="btn sm" data-act="password-change">Change password</button>` : a.sign_in === "password" ? html`<div class="field"><label class="label" for="acct-p-new">Set a password <span class="muted small">to sign in without ${a.linked.map((l) => providerName(l.provider)).join(" or ") || "a provider"} too</span></label><input id="acct-p-new" class="input" type="password" autocomplete="new-password" maxlength="256"></div>
+          <button class="btn sm" data-act="password-change">Set password</button>` : ""}
+        ${signInMethods(a)}
         <button class="btn sm ghost" data-act="recovery-new">New recovery codes</button>
         <div id="acct-codes" hidden></div></div>
     </div>
   </div>`;
+}
+
+const providerName = (id) => ({ google: "Google", microsoft: "Microsoft" })[id] || id;
+
+// Continue with Google / Microsoft: which are linked to this account, and the ones that can be.
+function signInMethods(a) {
+  const linked = a.linked || [];
+  const ids = [...new Set([...(a.providers || []).map((p) => p.id), ...linked.map((l) => l.provider)])];
+  if (!ids.length) return "";
+  return html`<h3 class="small" style="margin-top:14px">Sign in with</h3>
+    <table class="table"><tbody>${ids.map((id) => {
+      const link = linked.find((l) => l.provider === id);
+      return html`<tr><td><b>${providerName(id)}</b><div class="muted small">${link ? link.email || "linked" : "not linked"}</div></td>
+        <td class="actions">${link ? html`<button class="btn sm ghost danger" data-act="sign-in-unlink" data-id="${id}">Remove</button>` : html`<button class="btn sm" data-act="sign-in-link" data-id="${id}">Link ${providerName(id)}</button>`}</td></tr>`;
+    })}</tbody></table>`;
 }
 
 function sessionsCard() {

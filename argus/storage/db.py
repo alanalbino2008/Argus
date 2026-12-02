@@ -432,6 +432,23 @@ class OidcLoginRow(Base):
     code_verifier: Mapped[str] = mapped_column(String(128))
     return_to: Mapped[str] = mapped_column(String(512))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # None: the organisation's single sign-on. "google" / "microsoft": an Argus account's sign-in button.
+    provider: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
+class UserIdentityRow(Base):
+    """A Google or Microsoft sign-in linked to an Argus account: the provider's stable id for the person."""
+
+    __tablename__ = "user_identities"
+    __table_args__ = (Index("ux_user_identities_provider_subject", "provider", "subject", unique=True),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    subject: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AuditEventRow(Base):

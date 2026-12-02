@@ -10,7 +10,7 @@ from typing import Any, cast
 from sqlalchemy import delete, func, select
 from sqlalchemy.engine import CursorResult
 
-from argus.storage.db import Database, OidcLoginRow, SessionRow, UserRow
+from argus.storage.db import Database, OidcLoginRow, SessionRow, UserIdentityRow, UserRow
 
 SESSION_ID_LENGTH = 16  # the public id of a session: a prefix of its token's SHA-256, never the token
 LOCAL = "local"  # the issuer of Argus's own email-and-password accounts
@@ -132,9 +132,9 @@ class UserRepository:
             return _user(row)
 
     # ------------------------------------------------------------------ Argus's own accounts
-    async def create_local(self, *, email: str, password_hash: str, first_name: str, last_name: str, role: str,
+    async def create_local(self, *, email: str, password_hash: str | None, first_name: str, last_name: str, role: str,
                            verified: bool) -> dict[str, Any] | None:  # fmt: skip
-        """A new email-and-password account; None if the email already has one."""
+        """A new Argus account (no password: it signs in with Google or Microsoft); None if the email has one."""
         email = email.strip().lower()
         now = _now()
         async with self.db.session() as s, s.begin():
@@ -361,18 +361,19 @@ class UserRepository:
         return len(rows)
 
     # ------------------------------------------------------------------ in-flight OIDC logins
-    async def start_login(self, state: str, nonce: str, code_verifier: str, return_to: str, ttl: timedelta) -> None:
+    async def start_login(self, state: str, nonce: str, code_verifier: str, return_to: str, ttl: timedelta,
+                          provider: str | None = None) -> None:  # fmt: skip
         now = _now()
         async with self.db.session() as s, s.begin():
             await s.execute(delete(OidcLoginRow).where(OidcLoginRow.expires_at < now))
             s.add(
                 OidcLoginRow(
                     state_hash=_digest(state), nonce=nonce, code_verifier=code_verifier, return_to=return_to,
-                    expires_at=now + ttl,
+                    expires_at=now + ttl, provider=provider,
                 )
             )  # fmt: skip
 
-    async def finish_login(self, state: str) -> dict[str, str] | None:
+    async def finish_login(self, state: str) -> dict[str, Any] | None:
         """Atomically consume a login's state: a callback can only be completed once."""
         async with self.db.session() as s, s.begin():
             row = (
@@ -380,13 +381,49 @@ class UserRepository:
                     delete(OidcLoginRow)
                     .where(OidcLoginRow.state_hash == _digest(state))
                     .returning(
-                        OidcLoginRow.nonce, OidcLoginRow.code_verifier, OidcLoginRow.return_to, OidcLoginRow.expires_at
+                        OidcLoginRow.nonce,
+                        OidcLoginRow.code_verifier,
+                        OidcLoginRow.return_to,
+                        OidcLoginRow.expires_at,
+                        OidcLoginRow.provider,
                     )
                 )
             ).first()
         if row is None or _aware(row.expires_at) <= _now():
             return None
-        return {"nonce": row.nonce, "code_verifier": row.code_verifier, "return_to": row.return_to}
+        return {"nonce": row.nonce, "code_verifier": row.code_verifier, "return_to": row.return_to,
+                "provider": row.provider}  # fmt: skip
+
+    # ------------------------------------------------------------------ Continue with Google / Microsoft
+    async def find_identity(self, provider: str, subject: str) -> dict[str, Any] | None:
+        """The Argus account this Google or Microsoft sign-in is linked to."""
+        async with self.db.session() as s, s.begin():
+            link = (await s.execute(select(UserIdentityRow).where(UserIdentityRow.provider == provider,
+                                                                  UserIdentityRow.subject == subject))).scalar_one_or_none()  # fmt: skip
+            if link is None:
+                return None
+            link.last_used_at = _now()
+            row = await s.get(UserRow, link.user_id)
+            return _user(row) if row else None
+
+    async def link_identity(self, user_id: str, provider: str, subject: str, email: str | None) -> None:
+        now = _now()
+        async with self.db.session() as s, s.begin():
+            s.add(UserIdentityRow(user_id=user_id, provider=provider, subject=subject[:255], email=email,
+                                  created_at=now, last_used_at=now))  # fmt: skip
+
+    async def identities(self, user_id: str) -> list[dict[str, Any]]:
+        async with self.db.session() as s:
+            rows = (await s.execute(select(UserIdentityRow).where(UserIdentityRow.user_id == user_id)
+                                    .order_by(UserIdentityRow.id))).scalars().all()  # fmt: skip
+        return [{"provider": r.provider, "email": r.email, "linked_at": _iso(r.created_at),
+                 "last_used_at": _iso(r.last_used_at)} for r in rows]  # fmt: skip
+
+    async def unlink_identity(self, user_id: str, provider: str) -> bool:
+        async with self.db.session() as s, s.begin():
+            result = cast(CursorResult[Any], await s.execute(delete(UserIdentityRow).where(
+                UserIdentityRow.user_id == user_id, UserIdentityRow.provider == provider)))  # fmt: skip
+        return bool(result.rowcount)
 
 
 __all__ = ["UserRepository"]

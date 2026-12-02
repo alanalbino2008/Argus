@@ -129,6 +129,7 @@ from argus.api.scim_routes import register_errors as register_scim_errors
 from argus.api.scim_routes import router as scim_router
 from argus.api.security_routes import router as security_router
 from argus.api.session_routes import router as session_router
+from argus.api.social_routes import router as sign_in_buttons_router
 from argus.api.subject_routes import router as subject_router
 from argus.api.supplier_routes import router as supplier_router
 from argus.api.taxii_routes import router as taxii_router
@@ -736,6 +737,7 @@ if _cors_origins:
 app.include_router(security_router)
 app.include_router(auth_router)
 app.include_router(account_auth_router)
+app.include_router(sign_in_buttons_router)
 app.include_router(workspace_router)
 app.include_router(monitor_router)
 app.include_router(notification_router)

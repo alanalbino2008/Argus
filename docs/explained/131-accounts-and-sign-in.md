@@ -1,4 +1,4 @@
-# Argus accounts: email, password and an authenticator app
+# Argus accounts: email, password or Google or Microsoft, and an authenticator app
 
 Until now a browser signed in to Argus with an API key (a long secret meant for scripts) or with single
 sign-on. The owner console had its own, separate sign-in. Now people have **Argus accounts**, every one
@@ -16,6 +16,28 @@ They land in their own workspace, "Sam's workspace", as its admin.
 
 **The top right shows their preferred name**, or their first name. Both are set in *Settings → Your
 account*, along with the password, new recovery codes, and how many recovery codes are left.
+
+## Continue with Google, Continue with Microsoft (1.131.0)
+
+The sign-in page shows these buttons once the owner sets them up (owner console → Accounts and trials, or
+`ARGUS_GOOGLE_CLIENT_ID`/`_SECRET` and `ARGUS_MICROSOFT_CLIENT_ID`/`_SECRET`). They are a first factor for
+the same Argus account: after Google or Microsoft, Argus asks for the authenticator code.
+
+How a sign-in finds its account:
+1. **Already linked**: the provider's stable id for the person (never the email) opens that account.
+2. **Same email, verified by the provider**: Google's `email_verified`; for Microsoft, personal accounts,
+   or a work or school tenant that verified the domain (`xms_edov`). The sign-in is linked to that account.
+   An unverified email from a Microsoft tenant is whatever its administrator typed, so it never opens an
+   existing account. (This is the "nOAuth" attack.)
+3. **No account**: with sign-up open, a new account and workspace, named from the provider's given and
+   family names. An unverified address is confirmed with an emailed code first.
+
+The owner's email never gets an account from a button; the owner claims it with the server's key first.
+In *Settings → Your account*, people link Google or Microsoft to their account (whatever its email: the
+link starts and ends in the same signed-in browser, and needs a fresh code), remove one (never the last
+way in), or set a password on an account made with a button. Microsoft tokens from the multi-tenant
+endpoint are checked against their own tenant: the issuer must be Microsoft's template with the token's
+`tid`.
 
 ## The owner's account
 
@@ -77,5 +99,7 @@ deployments that have not set an owner.
 |---|---|---|
 | `ARGUS_OWNER_EMAIL` | none | The owner's email; turns accounts on. |
 | `ARGUS_PUBLIC_SIGNUP` | `false` | Anyone can create an account (needs `ARGUS_SMTP_HOST`). Also in the owner console. |
+| `ARGUS_GOOGLE_CLIENT_ID`, `ARGUS_GOOGLE_CLIENT_SECRET` | none | Continue with Google. |
+| `ARGUS_MICROSOFT_CLIENT_ID`, `ARGUS_MICROSOFT_CLIENT_SECRET` | none | Continue with Microsoft. |
 | `ARGUS_MFA_FOR_SINGLE_SIGN_ON` | `true` | Ask for the authenticator code after Google, Microsoft and other single sign-on. |
 | `ARGUS_ENCRYPTION_KEY` | none | Seals each authenticator secret. Required for accounts. |

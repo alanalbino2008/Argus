@@ -305,6 +305,15 @@ enforces MFA).
 
 Lost phone and recovery codes: `argus --reset-authenticator EMAIL` on the server.
 
+**Continue with Google / Microsoft** (optional; also in the owner console): set
+`ARGUS_GOOGLE_CLIENT_ID` and `ARGUS_GOOGLE_CLIENT_SECRET` (redirect URI
+`https://<host>/auth/google/callback`), and/or `ARGUS_MICROSOFT_CLIENT_ID` and
+`ARGUS_MICROSOFT_CLIENT_SECRET` (an Entra app registration for personal and work or school accounts,
+redirect URI `https://<host>/auth/microsoft/callback`). A sign-in links to the account with the same
+email only when the provider verified it (Google `email_verified`; Microsoft personal accounts, or the
+`xms_edov` claim); people can also link one in *Settings → Your account*. The authenticator code is
+asked for after either. Step-by-step: [`docs/hosting/oracle-coolify.md`](hosting/oracle-coolify.md).
+
 Without `ARGUS_OWNER_EMAIL` (and without public sign-up) the sign-in page keeps offering API keys
 and single sign-on, as before.
 

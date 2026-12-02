@@ -81,7 +81,7 @@ class Profile(BaseModel):
 
 
 class PasswordChange(BaseModel):
-    current_password: str = Field(min_length=1, max_length=256)
+    current_password: str = Field(default="", max_length=256)  # none yet: signs in with Google or Microsoft
     new_password: str = Field(min_length=1, max_length=256)
 
 
@@ -146,6 +146,17 @@ def _owner_email(request: Request) -> str:
 def public_signup(request: Request) -> bool:
     settings = request.app.state.settings
     return bool(settings.public_signup and settings.smtp_host)
+
+
+def enabled_providers(request: Request) -> list[dict[str, str]]:
+    """The sign-in buttons this server shows: Google and Microsoft, once the owner set them up."""
+    settings = request.app.state.settings
+    shown = []
+    if settings.google_client_id and settings.google_client_secret:
+        shown.append({"id": "google", "name": "Google"})
+    if settings.microsoft_client_id and settings.microsoft_client_secret:
+        shown.append({"id": "microsoft", "name": "Microsoft"})
+    return shown
 
 
 def _name(user: dict[str, Any]) -> str:
@@ -503,6 +514,8 @@ async def my_account(request: Request, principal: Principal = Depends(get_princi
         "recovery_left": user.get("recovery_left"),
         "owner": bool(_owner_email(request)) and (user.get("email") or "").lower() == _owner_email(request),
         "sessions": [{**s, "current": s["id"] == current} for s in await users.sessions(user["id"])],
+        "linked": await users.identities(user["id"]),
+        "providers": enabled_providers(request) if user.get("issuer") == LOCAL else [],
     }  # fmt: skip
 
 
@@ -534,14 +547,17 @@ async def require_fresh_code(request: Request) -> None:
 
 @router.post("/api/account/password")
 async def change_password(body: PasswordChange, request: Request, principal: Principal = Depends(get_principal)):
-    """Change your password (a fresh code needed); your other browsers are signed out."""
+    """Change your password, or set one if you sign in with Google or Microsoft (a fresh code needed); your
+    other browsers are signed out."""
     user_id = _me(request, principal)
     await require_fresh_code(request)
     secrets_ = await _users(request).secrets_of(user_id) or {}
-    if not secrets_.get("password_hash") or not await asyncio.to_thread(
+    if secrets_.get("password_hash") and not await asyncio.to_thread(
         verify_password, body.current_password, secrets_["password_hash"]
     ):
         raise HTTPException(status_code=401, detail="Your current password isn't right")
+    if not secrets_.get("password_hash") and (await _users(request).get(user_id) or {}).get("issuer") != LOCAL:
+        raise HTTPException(status_code=409, detail="Your organisation's single sign-on manages your password")
     user = await _users(request).get(user_id) or {}
     problem = weakness(body.new_password, user.get("email") or "")
     if problem:

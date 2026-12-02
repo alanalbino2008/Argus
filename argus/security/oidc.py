@@ -17,6 +17,9 @@ Security properties
 * **Identity policy**: verified email required (configurable), optional email-domain
   allow-list, roles from a groups/roles claim or a default role (or refusal).
 * Provider endpoints must be HTTPS (plain HTTP only for loopback development servers).
+* **Microsoft's multi-tenant endpoint** (``.../common/v2.0``) publishes the issuer as a template,
+  ``https://login.microsoftonline.com/{tenantid}/v2.0``: each ID token's ``iss`` must equal that
+  template with the token's own ``tid`` (a GUID) put in, so a token from one tenant can't claim another.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable
@@ -40,6 +44,8 @@ ALLOWED_ALGORITHMS = {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES2
 LEEWAY_SECONDS = 60
 METADATA_TTL = 3600.0
 JWKS_REFRESH_MIN_INTERVAL = 60.0
+TENANT_PLACEHOLDER = "{tenantid}"
+GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 JsonFetcher = Callable[[str], Awaitable[dict[str, Any]]]
 FormPoster = Callable[[str, dict[str, str], tuple[str, str] | None], Awaitable[dict[str, Any]]]
@@ -142,17 +148,34 @@ async def _http_post_form(url: str, data: dict[str, str], auth: tuple[str, str] 
 
 
 class OidcProvider:
+    """One identity provider. By default the organisation's single sign-on from the settings; the sign-in
+    buttons (Google, Microsoft) pass their own ``issuer``, ``client_id``, ``client_secret`` and ``scopes``."""
+
     def __init__(
         self,
         settings: Settings,
         fetch_json: JsonFetcher = _http_get_json,
         post_form: FormPoster = _http_post_form,
+        *,
+        issuer: str | None = None,
+        client_id: str | None = None,
+        client_secret: str | None = None,
+        scopes: str | None = None,
+        multi_tenant: bool = False,
     ):
-        if not (settings.oidc_issuer and settings.oidc_client_id):
+        issuer = issuer or settings.oidc_issuer
+        client_id = client_id or settings.oidc_client_id
+        if not (issuer and client_id):
             raise ValueError("OIDC is not configured")
         self.settings = settings
-        self.issuer = settings.oidc_issuer.rstrip("/")
-        self.client_id = settings.oidc_client_id
+        self.issuer = issuer.rstrip("/")
+        self.client_id = client_id
+        if client_secret is None and settings.oidc_client_secret and client_id == settings.oidc_client_id:
+            client_secret = settings.oidc_client_secret.get_secret_value()
+        self._client_secret = client_secret
+        self.scopes = scopes or settings.oidc_scopes
+        self.multi_tenant = multi_tenant
+        self._issuer_template: str | None = None
         self._fetch_json = fetch_json
         self._post_form = post_form
         self._metadata: dict[str, Any] | None = None
@@ -167,7 +190,10 @@ class OidcProvider:
             if self._metadata is None or time.monotonic() - self._metadata_at > METADATA_TTL:
                 meta = await self._fetch_json(f"{self.issuer}/.well-known/openid-configuration")
                 # OIDC Discovery 1.0 §4.3: the document must be for exactly this issuer.
-                if str(meta.get("issuer", "")).rstrip("/") != self.issuer:
+                published = str(meta.get("issuer", "")).rstrip("/")
+                if self.multi_tenant and TENANT_PLACEHOLDER in published:
+                    self._issuer_template = published  # each token names its tenant; checked per token
+                elif published != self.issuer:
                     raise OidcError("provider_misconfigured", "discovery document issuer does not match")
                 for key in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
                     if not meta.get(key) or not _secure_endpoint(str(meta[key])):
@@ -203,7 +229,7 @@ class OidcProvider:
             "response_type": "code",
             "client_id": self.client_id,
             "redirect_uri": redirect_uri,
-            "scope": self.settings.oidc_scopes,
+            "scope": self.scopes,
             "state": state,
             "nonce": nonce,
             "code_challenge": pkce_challenge(verifier),
@@ -219,7 +245,7 @@ class OidcProvider:
             "redirect_uri": redirect_uri,
             "code_verifier": verifier,
         }
-        secret = self.settings.oidc_client_secret.get_secret_value() if self.settings.oidc_client_secret else None
+        secret = self._client_secret
         methods = meta.get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]
         auth = None
         if secret and "client_secret_basic" in methods:
@@ -242,18 +268,23 @@ class OidcProvider:
         if alg not in ALLOWED_ALGORITHMS:
             raise OidcError("invalid_token", f"refused signing algorithm {alg!r}")
         key = await self._signing_key(header.get("kid"))
+        template = self._issuer_template
         try:
             claims: dict[str, Any] = jwt.decode(
                 id_token,
                 key,
                 algorithms=[alg],
                 audience=self.client_id,
-                issuer=self.issuer,
+                issuer=None if template else self.issuer,
                 leeway=LEEWAY_SECONDS,
-                options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+                options={"require": ["exp", "iat", "iss", "aud", "sub"], "verify_iss": not template},
             )
         except jwt.PyJWTError as exc:
             raise OidcError("invalid_token", str(exc)) from exc
+        if template:
+            tenant = str(claims.get("tid") or "").lower()
+            if not GUID.match(tenant) or claims["iss"] != template.replace(TENANT_PLACEHOLDER, tenant):
+                raise OidcError("invalid_token", "issuer does not match the token's tenant")
         audiences = claims["aud"] if isinstance(claims["aud"], list) else [claims["aud"]]
         if len(audiences) > 1 and claims.get("azp") != self.client_id:
             raise OidcError("invalid_token", "azp does not match this client")
