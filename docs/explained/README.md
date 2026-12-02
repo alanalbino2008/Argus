@@ -133,3 +133,4 @@ designed that way, and how it was tested. Newest last.
 | 131 | [Argus accounts: password, Google or Microsoft, and an authenticator app](131-accounts-and-sign-in.md) |
 | 132 | [Plans and billing: Argus as a service](132-plans-and-billing.md) |
 | 133 | [A public home page, every setting in the owner console, and simpler Settings](133-home-page-and-console-settings.md) |
+| 135 | [Learning from confirmed sources: jobs, schools, Claude reading an account, and what was learned](135-learning-from-confirmed-sources.md) |

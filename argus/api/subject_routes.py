@@ -58,6 +58,8 @@ class Known(BaseModel):
     employer: str = Field(default="", max_length=200)
     birth_year: int | None = Field(default=None, description="Only used to rule matches out")
     utc_offset: str | None = Field(default=None, max_length=6, description="Their usual time zone, e.g. +01:00")
+    schools: list[str] = Field(default_factory=list, description="Schools and universities (used for scoring only)")
+    past_employers: list[str] = Field(default_factory=list, description="Past employers (used for scoring only)")
 
 
 class SubjectCreate(BaseModel):
@@ -145,7 +147,10 @@ async def update_subject(case_id: str, subject_id: str, body: SubjectUpdate, req
     """Change the name or the known details; open candidates are scored again against them."""
     case, subject = await _subject(request, ws, case_id, subject_id)
     _open(case)
-    known = _clean(body.known.model_dump(), subject["known"].get("photo_hash")) if body.known is not None else None
+    known = None
+    if body.known is not None:  # the form has no field for learned profile pictures: they are kept
+        known = _clean({**body.known.model_dump(), "photo_urls": subject["known"].get("photo_urls") or []},
+                       subject["known"].get("photo_hash"))  # fmt: skip
 
     def apply(row: SubjectRow, data: dict[str, Any]) -> None:
         if body.name is not None:
@@ -166,6 +171,7 @@ def _settle(data: dict[str, Any]) -> None:
         if cand.get("status") == "open" and cand["key"] in keys:
             cand["status"] = "confirmed"
     S.rescore(data["candidates"], data["known"])
+    S.prune_learned(data)
 
 
 @router.delete("/cases/{case_id}/subjects/{subject_id}", status_code=204)
@@ -574,7 +580,9 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
         if cand is None:
             return None
         cand.update(status="confirmed", decided_by=ws.principal.name, decided_at=_now(), note=body.note)
-        data["known"] = S.add_to_known(data.get("known") or {}, cand)
+        before = data.get("known") or {}
+        data["known"] = S.add_to_known(before, cand)
+        S.record_learned(data, S.confirm_learned(before, data["known"], cand), by=ws.principal.name, at=_now())
         _settle(data)
         dismissed = set(data.get("dismissed_suggestions") or [])
         pending = {x["id"] for x in data.get("suggestions") or []}
@@ -710,6 +718,7 @@ async def accept_suggestions(case_id: str, subject_id: str, body: SuggestionDeci
             return []
         data["known"] = S.accept_suggestions(data.get("known") or {}, picked)
         data["suggestions"] = [x for x in data.get("suggestions") or [] if x["id"] not in wanted]
+        S.record_learned(data, picked, by=ws.principal.name, at=_now())
         _settle(data)
         return picked
 
@@ -725,7 +734,8 @@ async def accept_suggestions(case_id: str, subject_id: str, body: SuggestionDeci
                 request.app, case_id, subject, x["value"], f"town learned from {x['from']}", ws.principal.name
             )
     await audit(request, ws.principal, "subject.learn", subject_id,
-                details={"case": case_id, "fields": sorted({x["field"] for x in picked}), "count": len(picked)})  # fmt: skip
+                details={"case": case_id, "fields": sorted({x["field"] for x in picked}), "count": len(picked),
+                         "read_by_claude": sum(1 for x in picked if x.get("via") == "claude")})  # fmt: skip
     if body.search:
         subject = await _search_new(request, case, subject, ws, reason="learned")
     return subject
@@ -751,6 +761,96 @@ async def dismiss_suggestions(case_id: str, subject_id: str, body: SuggestionDec
     if not removed:
         raise HTTPException(status_code=404, detail="No such suggestions")
     return subject
+
+
+class ForgetRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=50, description="Entries of what Argus learned")
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/learned/forget")
+async def forget_learned(case_id: str, subject_id: str, body: ForgetRequest, request: Request,
+                         ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Take details learned from confirmed accounts back out of what is known: they no longer score
+    candidates or start searches, and are not suggested again. Searches already made are not undone."""
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    wanted = set(body.ids)
+
+    def apply(row: SubjectRow, data: dict[str, Any]) -> list[dict[str, Any]]:
+        entries = [e for e in data.get("learned") or [] if e["id"] in wanted]
+        if not entries:
+            return []
+        data["known"] = S.forget(data.get("known") or {}, entries)
+        data["learned"] = [e for e in data.get("learned") or [] if e["id"] not in wanted]
+        data["dismissed_suggestions"] = list(
+            dict.fromkeys([*(data.get("dismissed_suggestions") or []), *(e["id"] for e in entries)])
+        )[-500:]
+        _settle(data)
+        return entries
+
+    subject, entries = await request.app.state.subjects.change(subject_id, apply)
+    if not entries:
+        raise HTTPException(status_code=404, detail="Nothing like that was learned")
+    await audit(request, ws.principal, "subject.forget", subject_id,
+                details={"case": case_id, "fields": sorted({e["field"] for e in entries}), "count": len(entries)})  # fmt: skip
+    return subject
+
+
+class ReadRequest(BaseModel):
+    ai_acknowledged: bool = Field(description="Confirms this account's public text may be sent to Anthropic")
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/read")
+async def read_candidate(case_id: str, subject_id: str, candidate_id: str, body: ReadRequest, request: Request,
+                         ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Claude reads a confirmed account and lists what it states about the person (other names, town,
+    jobs, schools, accounts, contact details). Each must quote the account word for word; they become
+    suggestions to tick, like the ones Argus finds itself."""
+    from argus.accounts.connect_client import ai, ai_access
+    from argus.intel.analyst import AnalystError
+
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    if not body.ai_acknowledged:
+        raise HTTPException(status_code=428, detail="Confirm that this account's text may be sent to Anthropic")
+    if ai_access() is None:
+        raise HTTPException(status_code=503, detail="The AI analyst is not set up (an Argus account or your own "
+                                                    "Claude key is needed)")  # fmt: skip
+    data = await request.app.state.subjects.data(subject_id) or {}
+    cand = (data.get("candidates") or {}).get(candidate_id)
+    if cand is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    if cand.get("status") != "confirmed":
+        raise HTTPException(status_code=409, detail="Only an account you confirmed as theirs is read")
+    material = S.learn_material(cand)
+    if len(material.splitlines()) < 2:
+        raise HTTPException(status_code=422, detail="This account shows nothing for Claude to read")
+    if not await _read_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many accounts read at once; try again in a minute")
+    details = {"case": case_id, "candidate": candidate_id, "via": ai_access(), "characters": len(material),
+               "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
+    try:
+        answer = await ai("learn", material)
+    except AnalystError as exc:
+        await audit(request, ws.principal, "subject.read_account", subject_id, outcome="failure",
+                    details={**details, "error": exc.detail[:200]})  # fmt: skip
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> dict[str, int]:
+        found, dropped = S.ai_suggestions(d["candidates"][candidate_id], d.get("known") or {}, answer["output"],
+                                          material)  # fmt: skip
+        dismissed = set(d.get("dismissed_suggestions") or [])
+        pending = {x["id"] for x in d.get("suggestions") or []}
+        new = [x for x in found if x["id"] not in dismissed and x["id"] not in pending]
+        d["suggestions"] = [*(d.get("suggestions") or []), *new][-50:]
+        d["candidates"][candidate_id]["read"] = {"at": _now(), "by": ws.principal.name, "found": len(new),
+                                                 "dropped": dropped}  # fmt: skip
+        return {"found": len(new), "dropped": dropped}
+
+    subject, counts = await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.read_account", subject_id,
+                details={**details, **counts, "model": answer.get("model")})  # fmt: skip
+    return {**subject, "read": {**counts, "credits": answer.get("credits"), "model": answer.get("model")}}
 
 
 @router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/reject")
@@ -811,6 +911,7 @@ def _now() -> str:
 
 # ---------------------------------------------------------------------------- timeline, associates, AI dossier
 _dossier_limiter = SlidingWindowLimiter(limit=6, window=60, name="subject_dossier")
+_read_limiter = SlidingWindowLimiter(limit=10, window=60, name="subject_read_account")
 _breach_limiter = SlidingWindowLimiter(limit=10, window=60, name="subject_breaches")
 _reveal_limiter = SlidingWindowLimiter(limit=6, window=300, name="breach_reveal")
 

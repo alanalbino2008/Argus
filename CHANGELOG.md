@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.135.0] — Learning from confirmed sources
+
+### Added
+- **Jobs and schools.** A confirmed LinkedIn profile suggests the person's past employers and their
+  schools and universities. These are new known details, which you can also enter by hand. A
+  candidate that names one scores higher. They are never searched on their own.
+- **Read with Claude** on a confirmed account: Claude lists what the account states about the person
+  (names, town, jobs, schools, websites, accounts, usernames, public contact details). Every fact must
+  quote the account word for word, and Argus drops any that don't. What remains is suggested, labelled
+  *Read by Claude*, for you to tick. Facts about other people and sensitive subjects are left out.
+  Uses your Claude key or 5 Argus Connect credits. Audited.
+- **What Argus learned**, on the person's card: every detail added from a confirmed account, how it
+  was found (Argus's rules, Claude, or on confirming), why, from which account, by whom and when.
+  **Forget** takes one back out of the known details and rescores; it is not suggested again. Audited.
+
+### Fixed
+- Editing a person's known details no longer drops the profile pictures learned from confirmed
+  accounts.
+
 ## [1.134.0] — Simpler Settings and owner console
 
 ### Changed

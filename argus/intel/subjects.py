@@ -39,6 +39,8 @@ from argus.intel.names import similarity
 from argus.intel.profiles import GENERIC_HOSTS, _host, _norm_url, _urls, compare
 
 LISTS = ("names", "usernames", "emails", "phones", "profiles", "websites")
+# Background known about the person: used to score what is found, never searched on its own.
+CONTEXT_LISTS = ("schools", "past_employers")
 MAX_EACH = 20
 ADULT_AGE = 18
 AUTO_FOLLOW = 80  # candidates this good are searched in turn
@@ -190,6 +192,18 @@ def clean_known(data: dict[str, Any]) -> dict[str, Any]:
                 out[name].append(value)
         if len(out[name]) > MAX_EACH:
             raise KnownDetailsError(f"At most {MAX_EACH} {name}")
+    for name in CONTEXT_LISTS:
+        values = data.get(name) or []
+        if isinstance(values, str):
+            values = [values]
+        tidy: list[str] = []
+        for raw in values:
+            value = " ".join(str(raw or "").split())[:200]
+            if value and value.casefold() not in {v.casefold() for v in tidy}:
+                tidy.append(value)
+        if len(tidy) > MAX_EACH:
+            raise KnownDetailsError(f"At most {MAX_EACH} {name.replace('_', ' ')}")
+        out[name] = tidy
     for name in ("city", "employer"):
         out[name] = str(data.get(name) or "").strip()[:200]
     year = data.get("birth_year")
@@ -337,6 +351,16 @@ def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | N
         agree.append(f"names the known employer ({known['employer']})")
     if kind == "profile" and employer and employer in str(facts.get("company") or "").lower():
         agree.append(f"names the known employer ({known['employer']})")
+    background = " ".join([text, *(str(x) for x in facts.get("positions") or []),
+                           *(str(x) for x in facts.get("education") or [])]).lower()  # fmt: skip
+    for school in known.get("schools") or []:
+        if len(school) >= 3 and re.search(r"\b" + re.escape(school.lower()) + r"\b", background):
+            agree.append(f"names a known school ({school})")
+            break
+    for past in known.get("past_employers") or []:
+        if len(past) >= 3 and re.search(r"\b" + re.escape(past.lower()) + r"\b", background):
+            agree.append(f"names a known past employer ({past})")
+            break
     names = known.get("names") or []
     archived = [n for n in facts.get("archived_names") or [] if str(n) != str(facts.get("display_name") or "")]
     if names and any(similarity(str(n), names[0], kind="person") >= 0.9 for n in archived):
@@ -586,7 +610,36 @@ BIO_SOCIAL = re.compile(
     re.I,
 )
 SUGGESTION_LABELS = {"names": "Name", "city": "Town or city", "employer": "Employer", "websites": "Website",
-                     "profiles": "Account", "emails": "Email address", "phones": "Phone number"}  # fmt: skip
+                     "profiles": "Account", "emails": "Email address", "phones": "Phone number",
+                     "usernames": "Username", "schools": "School or university",
+                     "past_employers": "Past employer"}  # fmt: skip
+LEARNED_LABELS = {**SUGGESTION_LABELS, "photo_urls": "Profile picture", "utc_offset": "Usual time zone",
+                  "birth_year": "Year of birth"}  # fmt: skip
+
+
+def _known_has(known: dict[str, Any], field: str, value: str) -> bool:
+    """Whether ``value`` is already among the known details in ``field``."""
+    value = str(value or "").strip()
+    if field in LISTS:
+        return key_of(field[:-1], value) in {key_of(field[:-1], v) for v in known.get(field) or []}
+    if field in CONTEXT_LISTS or field == "photo_urls":
+        return value.casefold() in {str(v).casefold() for v in known.get(field) or []}
+    return bool(value) and str(known.get(field) or "").strip().casefold() == value.casefold()
+
+
+def _suggestion(cand: dict[str, Any], field: str, value: str, why: str, via: str = "rules") -> dict[str, Any]:
+    sid = "s_" + hashlib.sha256(f"{cand['id']}|{field}|{value.lower()}".encode()).hexdigest()[:12]
+    return {"id": sid, "field": field, "label": SUGGESTION_LABELS[field], "value": value, "why": why, "via": via,
+            "from": cand.get("label") or cand["value"], "candidate": cand["id"], "status": "pending"}  # fmt: skip
+
+
+def _usable(field: str, value: str) -> bool:
+    """Whether the value would be accepted as a known detail (a real email, phone, web address...)."""
+    try:
+        clean_known({field: [value] if field in LISTS or field in CONTEXT_LISTS else value})
+    except KnownDetailsError:
+        return False
+    return True
 
 
 def _real_name(name: str) -> bool:
@@ -611,11 +664,11 @@ def suggestions(cand: dict[str, Any], known: dict[str, Any]) -> list[dict[str, A
             return
         if field in LISTS and key_of(field[:-1], value) in have:
             return
+        if field in CONTEXT_LISTS and _known_has(known, field, value):
+            return
         if any(s["field"] == field and s["value"].lower() == value.lower() for s in out):
             return
-        sid = "s_" + hashlib.sha256(f"{cand['id']}|{field}|{value.lower()}".encode()).hexdigest()[:12]
-        out.append({"id": sid, "field": field, "label": SUGGESTION_LABELS[field], "value": value, "why": why,
-                    "from": cand.get("label") or cand["value"], "candidate": cand["id"], "status": "pending"})  # fmt: skip
+        out.append(_suggestion(cand, field, value, why))
 
     shown = str(facts.get("display_name") or "").strip()
 
@@ -655,7 +708,16 @@ def suggestions(cand: dict[str, Any], known: dict[str, Any]) -> list[dict[str, A
     for field in ("public_phone", "phone"):
         if facts.get(field) and sum(c.isdigit() for c in str(facts[field])) >= 7:
             add("phones", norm_phone(str(facts[field])), "a number the account shows publicly")
-    return out[:12]
+    current = {c.strip().casefold() for c in str(facts.get("company") or "").split(",") if c.strip()}
+    current.add(str(known.get("employer") or "").strip().casefold())
+    for position in facts.get("positions") or []:
+        _, sep, org = str(position).rpartition(" at ")
+        org = org.strip()
+        if sep and len(org) >= 2 and org.casefold() not in current:
+            add("past_employers", org, f"a job the account lists ({str(position).strip()[:120]})")
+    for school in facts.get("education") or []:
+        add("schools", str(school).strip()[:200], "a school or university the account lists")
+    return out[:16]
 
 
 def accept_suggestions(known: dict[str, Any], picked: list[dict[str, Any]]) -> dict[str, Any]:
@@ -663,11 +725,126 @@ def accept_suggestions(known: dict[str, Any], picked: list[dict[str, Any]]) -> d
     data = {**known}
     for s in picked:
         field = s["field"]
-        if field in LISTS:
+        if field in LISTS or field in CONTEXT_LISTS:
             data[field] = [*(data.get(field) or []), s["value"]]
         elif not data.get(field):
             data[field] = s["value"]
     return clean_known(data)
+
+
+# ---------------------------------------------------------------------------- what Argus learned, and from where
+LEARN_FIELDS = {"name": "names", "city": "city", "employer": "employer", "past_employer": "past_employers",
+                "school": "schools", "website": "websites", "account": "profiles", "username": "usernames",
+                "email": "emails", "phone": "phones"}  # fmt: skip
+MAX_LEARNED = 200
+
+
+def learned_entry(s: dict[str, Any], *, by: str, at: str) -> dict[str, Any]:
+    """A record of one detail added from a confirmed account: what, from which account, why, and who."""
+    return {"id": s.get("id") or "l_" + hashlib.sha256(f"{s['candidate']}|{s['field']}|{s['value']}".encode())
+            .hexdigest()[:12], "field": s["field"], "label": LEARNED_LABELS.get(s["field"], s["field"]),
+            "value": str(s["value"]), "from": s.get("from") or "", "candidate": s.get("candidate"),
+            "why": s.get("why") or "", "via": s.get("via") or "rules", "by": by, "at": at,
+            **({"photo_hash": s["photo_hash"]} if s.get("photo_hash") else {})}  # fmt: skip
+
+
+def confirm_learned(before: dict[str, Any], after: dict[str, Any], cand: dict[str, Any]) -> list[dict[str, Any]]:
+    """What confirming an account filled in by itself (its picture, time zone, year of birth), as entries
+    for :func:`learned_entry`. The account itself is recorded with the confirmation, not here."""
+    out: list[dict[str, Any]] = []
+    base = {"from": cand.get("label") or cand["value"], "candidate": cand["id"], "via": "confirm"}
+    for url in after.get("photo_urls") or []:
+        if url not in (before.get("photo_urls") or []):
+            hashed = after.get("photo_hash") if after.get("photo_hash") != before.get("photo_hash") else None
+            out.append({**base, "field": "photo_urls", "value": url, "photo_hash": hashed,
+                        "why": "the profile picture, searched by reverse image search and compared with others"})  # fmt: skip
+    if after.get("utc_offset") and not before.get("utc_offset"):
+        out.append({**base, "field": "utc_offset", "value": after["utc_offset"],
+                    "why": "the time of day the account is usually active"})  # fmt: skip
+    if after.get("birth_year") and not before.get("birth_year"):
+        out.append({**base, "field": "birth_year", "value": str(after["birth_year"]),
+                    "why": "the date of birth on the record, used only to rule matches out"})  # fmt: skip
+    return out
+
+
+def record_learned(data: dict[str, Any], picked: list[dict[str, Any]], *, by: str, at: str) -> None:
+    entries = [learned_entry(s, by=by, at=at) for s in picked]
+    have = {e["id"] for e in entries}
+    data["learned"] = [*(e for e in data.get("learned") or [] if e["id"] not in have), *entries][-MAX_LEARNED:]
+
+
+def prune_learned(data: dict[str, Any]) -> None:
+    """Drop entries for details no longer known (the investigator removed them by hand)."""
+    known = data.get("known") or {}
+    data["learned"] = [e for e in data.get("learned") or [] if _known_has(known, e["field"], e["value"])]
+
+
+def forget(known: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Take learned details back out of the known details."""
+    data = {**known}
+    for e in entries:
+        field, value = e["field"], str(e["value"])
+        if field in LISTS:
+            data[field] = [v for v in data.get(field) or [] if key_of(field[:-1], v) != key_of(field[:-1], value)]
+        elif field in CONTEXT_LISTS or field == "photo_urls":
+            data[field] = [v for v in data.get(field) or [] if str(v).casefold() != value.casefold()]
+            if field == "photo_urls" and e.get("photo_hash") and data.get("photo_hash") == e["photo_hash"]:
+                data["photo_hash"] = None
+        elif str(data.get(field) or "").casefold() == value.casefold():
+            data[field] = None if field in ("birth_year", "utc_offset") else ""
+    return clean_known(data)
+
+
+def learn_material(cand: dict[str, Any]) -> str:
+    """What one confirmed account shows, as text for Claude to read (and the quotes to be checked against)."""
+    facts = cand.get("facts") or {}
+    lines = [f"ACCOUNT: {cand.get('label') or cand['value']}"]
+    if cand.get("url"):
+        lines.append(f"ADDRESS: {cand['url']}")
+    for key, label in (("display_name", "NAME SHOWN"), ("bio", "BIO"), ("location", "LOCATION"),
+                       ("company", "WORKS AT"), ("website", "WEBSITE"), ("public_email", "EMAIL SHOWN"),
+                       ("public_phone", "PHONE SHOWN"), ("born", "BORN")):  # fmt: skip
+        if facts.get(key):
+            lines.append(f"{label}: {' '.join(str(facts[key]).split())[:2000]}")
+    for key, label in (("positions", "JOB"), ("education", "EDUCATION")):
+        lines.extend(f"{label}: {' '.join(str(v).split())[:300]}" for v in (facts.get(key) or [])[:12])
+    lines.extend(f"LINK: {url}" for url in _urls(facts.get("links"))[:20])
+    return "\n".join(lines)
+
+
+def ai_suggestions(cand: dict[str, Any], known: dict[str, Any], output: dict[str, Any],
+                   source: str) -> tuple[list[dict[str, Any]], int]:  # fmt: skip
+    """Claude's reading of a confirmed account, as suggestions. Each fact must quote the account
+    exactly, with the value inside the quote; the rest are dropped (returned as a count)."""
+    from argus.intel.analyst import quoted
+
+    out: list[dict[str, Any]] = []
+    dropped = 0
+    for fact in (output or {}).get("facts") or []:
+        field = LEARN_FIELDS.get(str(fact.get("field") or ""))
+        value = " ".join(str(fact.get("value") or "").split())
+        quote = str(fact.get("quote") or "")
+        if not field or not value or len(value) > 300:
+            dropped += 1
+            continue
+        if field == "profiles" and "//" not in value:
+            value = f"https://{value}"
+        bare = value.split("//", 1)[-1] if field in ("profiles", "websites") else value.lstrip("@")
+        if not quoted(quote, source) or not quoted(bare, quote):
+            dropped += 1
+            continue
+        if field == "phones":
+            value = norm_phone(value)
+        elif field == "usernames":
+            value = norm_username(value)
+        if _known_has(known, field, value) or not _usable(field, value):
+            continue
+        if field in ("city", "employer") and known.get(field):
+            continue
+        if any(s["field"] == field and s["value"].casefold() == value.casefold() for s in out):
+            continue
+        out.append(_suggestion(cand, field, value, f"the account says “{' '.join(quote.split())[:200]}”", "claude"))
+    return out[:20], dropped
 
 
 # ---------------------------------------------------------------------------- timeline, associates, dossier
@@ -786,7 +963,8 @@ def dossier_material(name: str, data: dict[str, Any]) -> tuple[str, dict[str, di
     lines = [f"PERSON: {name}", "", "KNOWN DETAILS (entered or accepted by the investigator):"]
     n = 0
     for key, label in (("names", "Name"), ("usernames", "Username"), ("emails", "Email"), ("phones", "Phone"),
-                       ("profiles", "Account"), ("websites", "Website")):  # fmt: skip
+                       ("profiles", "Account"), ("websites", "Website"), ("schools", "School"),
+                       ("past_employers", "Past employer")):  # fmt: skip
         for value in known.get(key) or []:
             n += 1
             sources[f"K{n}"] = {"kind": "known", "label": f"{label}: {value}"}

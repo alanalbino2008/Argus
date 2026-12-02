@@ -1,5 +1,7 @@
 # 111. Learning from confirmed accounts
 
+> Since 1.135.0, also jobs and schools, Claude reading an account, and a record of what was learned that you can undo: see [135](135-learning-from-confirmed-sources.md).
+
 Confirming an account (**Theirs**) used to add only the account itself to what is known. A
 confirmed profile usually says much more about the person. Argus now offers that for you to add,
 and searches from what you keep.

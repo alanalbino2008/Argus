@@ -37,8 +37,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 from argus.core.settings import Settings
 
-TASKS = ("brief", "extract", "report", "dossier")
-BASE_CREDITS = {"brief": 10, "extract": 10, "report": 20, "dossier": 10}
+TASKS = ("brief", "extract", "report", "dossier", "learn")
+BASE_CREDITS = {"brief": 10, "extract": 10, "report": 20, "dossier": 10, "learn": 5}
 CHARS_PER_STEP = 50_000  # every 50,000 characters beyond the first 50,000 costs 2 more credits
 PER_DOCUMENT = 60_000  # the most text read from one document
 ENTITY_TYPES = ("person", "organisation", "username", "account", "email", "phone", "domain", "ip", "address",
@@ -233,6 +233,16 @@ TASK_PROMPTS = {
     "names, years or time zones), each with its sources; the gaps; and the next steps worth taking. Cite with "
     "the references given, like [K1], [C3], [P2] or [T4]. Confirmed means the investigator confirmed it; "
     "never call an open candidate confirmed. Leave out the other people named, except as a count.",
+    "learn": "The material is ONE account that the investigator has confirmed belongs to the person being "
+    "researched. List the facts it states about that person themselves: other names they use, the town or "
+    "city they live in, their current employer, past employers, schools and universities, their websites, "
+    "their other accounts (as web addresses), usernames, and email addresses or phone numbers shown publicly. "
+    "For each, copy the exact words from the material into 'quote' (a short, exact excerpt, unchanged, "
+    "including the value itself). Only what the material states, never guesses: a place they visited is "
+    "not where they live, and a company they mention is not their employer unless it says so. Leave out "
+    "facts about anyone else (friends, family, colleagues, accounts they merely follow or mention), and "
+    "anything about health, sexuality, religion, ethnicity or politics. List at most 20, the most useful "
+    "for finding more of their accounts first.",
     "report": "Draft a written report on this case for the investigator to edit, in Markdown. Use these "
     "sections: Summary; Background and purpose; Findings (each finding with its sources and confidence); "
     "Timeline (when there are dated events); People and organisations; Limitations and open questions; "
@@ -268,6 +278,16 @@ class Dossier(BaseModel):
     conflicts: list[Finding]
     gaps: list[str]
     next_steps: list[Step]
+
+
+class LearnedFact(BaseModel):
+    field: str
+    value: str
+    quote: str
+
+
+class Learned(BaseModel):
+    facts: list[LearnedFact] = Field(default_factory=list)
 
 
 class Extracted(BaseModel):
@@ -320,6 +340,12 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "gaps": {"type": "array", "items": _STR},
         "next_steps": {"type": "array", "items": _strict({"action": _STR, "why": _STR, "how": _STR})},
     }),
+    "learn": _strict({
+        "facts": {"type": "array", "items": _strict({
+            "field": {"type": "string", "enum": ["name", "city", "employer", "past_employer", "school", "website",
+                                                 "account", "username", "email", "phone"]},
+            "value": _STR, "quote": _STR})},
+    }),
     "extract": _strict({
         "entities": {"type": "array", "items": _strict({
             "type": {"type": "string", "enum": list(ENTITY_TYPES)}, "value": _STR, "details": _STR,
@@ -327,7 +353,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "events": {"type": "array", "items": _strict({"title": _STR, "date": _STR, "source": _STR, "quote": _STR})},
     }),
 }  # fmt: skip
-MAX_TOKENS = {"brief": 16000, "extract": 32000, "report": 64000, "dossier": 16000}
+MAX_TOKENS = {"brief": 16000, "extract": 32000, "report": 64000, "dossier": 16000, "learn": 8000}
 
 
 # ---------------------------------------------------------------------------- calling Claude
@@ -407,7 +433,7 @@ async def run_task(task: str, material: str, *, key: str, settings: Settings) ->
     if task in SCHEMAS:
         if cut_off:
             raise AnalystError(502, "The analyst's answer was too long and was cut off; try again with fewer documents")
-        models: dict[str, type[BaseModel]] = {"brief": Brief, "dossier": Dossier}
+        models: dict[str, type[BaseModel]] = {"brief": Brief, "dossier": Dossier, "learn": Learned}
         model_type = models.get(task, Extraction)
         try:
             output: Any = model_type.model_validate(json.loads(text)).model_dump()

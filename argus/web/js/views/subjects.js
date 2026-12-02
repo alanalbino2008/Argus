@@ -4,7 +4,7 @@
 /* global cytoscape */
 import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
-import { $, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
+import { $, confirmDialog, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
 
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
@@ -14,7 +14,9 @@ const STEP = { pending: ["", "Waiting"], running: ["accent", "Searching"], done:
 const RUN = { running: "accent", completed: "ok", failed: "warn", cancelled: "", interrupted: "warn" };
 const KIND = { name: "Name", username: "Username", email: "Email", phone: "Phone", website: "Website", profile: "Account", record: "Register record" };
 const LISTS = [["names", "Full names", "Jane Doe, J. Doe"], ["usernames", "Usernames", "jdoe, jane_d"], ["emails", "Email addresses", "jane@example.org"],
-  ["phones", "Phone numbers (with country code)", "+44 7700 900123"], ["profiles", "Links to their accounts", "https://github.com/jdoe"], ["websites", "Websites", "janedoe.dev"]];
+  ["phones", "Phone numbers (with country code)", "+44 7700 900123"], ["profiles", "Links to their accounts", "https://github.com/jdoe"], ["websites", "Websites", "janedoe.dev"],
+  ["schools", "Schools and universities (used to score what is found, not searched)", "University of Leeds"], ["past_employers", "Past employers (used to score what is found, not searched)", "Acme Ltd"]];
+const VIA = { rules: "Found by Argus", claude: "Read by Claude", confirm: "On confirming" };
 let el = null;
 let caseRef = null;
 let people = [];
@@ -87,7 +89,7 @@ function knownSummary(s) {
   const k = s.known;
   const chips = [...LISTS.flatMap(([key]) => (k[key] || []).map((v) => [key, v])),
     ...(k.city ? [["city", k.city]] : []), ...(k.employer ? [["employer", k.employer]] : []), ...(k.birth_year ? [["born", `born ${k.birth_year}`]] : []), ...(k.utc_offset ? [["time zone", `UTC${k.utc_offset}`]] : [])];
-  return html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${chips.length ? chips.map(([key, v]) => html`<span class="pill" title="${key}" style="text-transform:none">${v}</span>`) : html`<span class="muted small">Nothing known yet.</span>`}
+  return html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${chips.length ? chips.map(([key, v]) => html`<span class="pill" title="${key.replace("_", " ")}" style="text-transform:none">${v}</span>`) : html`<span class="muted small">Nothing known yet.</span>`}
     ${k.photo_hash ? html`<span class="pill ok" title="Only a fingerprint of the photo is kept, to recognise the same picture on a profile">${ico("eye")}Photo</span>` : ""}</div>`;
 }
 
@@ -118,7 +120,9 @@ function candidateRow(c) {
     <td style="white-space:nowrap">${safeUrl(c.url) ? html`<a href="${c.url}" target="_blank" rel="noopener noreferrer" class="small">${ico("external")}Open</a>` : ""}
       ${canEdit() && c.status === "open" ? html` <button class="btn sm" data-sj="confirm" data-id="${c.id}" title="It is theirs: add it to the known details and the case">${ico("check")}Theirs</button>
         <button class="btn sm ghost" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">Not theirs</button>` : ""}
-      ${canEdit() && c.status === "rejected" ? html` <button class="btn sm ghost" data-sj="reopen" data-id="${c.id}">Undo</button>` : ""}</td></tr>`;
+      ${canEdit() && c.status === "rejected" ? html` <button class="btn sm ghost" data-sj="reopen" data-id="${c.id}">Undo</button>` : ""}
+      ${canEdit() && c.status === "confirmed" && ["profile", "record", "page"].includes(c.kind) ? html` <button class="btn sm ghost" data-sj="read" data-id="${c.id}" title="Claude reads this account and lists what it says about them, each with the exact words, for you to tick">${ico("sparkle")}${c.read ? "Read again" : "Read with Claude"}</button>` : ""}
+      ${c.read ? html`<div class="muted small">Read by Claude ${timeAgo(c.read.at)}: ${c.read.found} new detail${c.read.found === 1 ? "" : "s"}${c.read.dropped ? `, ${c.read.dropped} left out (not quoted exactly)` : ""}</div>` : ""}</td></tr>`;
 }
 
 function suggestionsView(s) {
@@ -130,11 +134,23 @@ function suggestionsView(s) {
     ${list.map((x) => html`<label class="list-row" style="cursor:pointer;align-items:flex-start">
       ${canEdit() ? html`<input type="checkbox" value="${x.id}" data-sugg checked style="margin-top:3px">` : ""}
       <div class="list-main"><div class="list-title"><span class="muted">${x.label}:</span> <span style="word-break:break-all">${x.value}</span></div>
-      <div class="list-sub">${x.why}, on ${x.from}</div></div></label>`)}
+      <div class="list-sub">${x.via === "claude" ? html`<span class="pill accent" style="text-transform:none">${ico("sparkle")}Read by Claude</span> ` : ""}${x.why}, on ${x.from}</div></div></label>`)}
     ${canEdit() ? html`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       <button class="btn sm primary" data-sj="accept-sugg">${ico("check")}Add ticked and search</button>
       <button class="btn sm ghost" data-sj="dismiss-sugg">Dismiss ticked</button></div>` : ""}
   </div>`;
+}
+
+function learnedView(s) {
+  const list = [...(s.learned || [])].reverse();
+  if (!list.length) return "";
+  return html`<details style="margin:8px 0" id="sj-learned"><summary class="small"><b>${ico("sparkle")}What Argus learned (${list.length})</b></summary>
+    <p class="muted small" style="margin:4px 0 8px">Details added from accounts you confirmed. They score what is found and, apart from schools and past employers, start new searches. Forget one that is wrong: it is taken out of the known details and not suggested again.</p>
+    <div class="list">${list.map((x) => html`<div class="list-row" style="align-items:flex-start"><div class="list-main">
+      <div class="list-title"><span class="muted">${x.label}:</span> <span style="word-break:break-all">${x.value}</span></div>
+      <div class="list-sub"><span class="pill ${x.via === "claude" ? "accent" : ""}" style="text-transform:none">${VIA[x.via] || x.via}</span> ${x.why}${x.from ? `, from ${x.from}` : ""} · ${x.by}, ${timeAgo(x.at)}</div></div>
+      ${canEdit() ? html`<button class="btn sm ghost" data-sj="forget" data-id="${x.id}" aria-label="Forget ${x.label}: ${x.value}">Forget</button>` : ""}</div>`)}</div>
+  </details>`;
 }
 
 const DOSSIER_SECTIONS = [["established", "Established"], ["likely", "Likely, not confirmed"], ["conflicts", "Conflicts"]];
@@ -271,6 +287,7 @@ function subjectCard(s) {
         <button class="btn sm ghost" data-sj="watch" title="Search again every week and raise an alert when new candidates turn up">${ico("eye")}${s.watch ? "Stop watching" : "Watch weekly"}</button>
         <button class="btn sm ghost icon" data-sj="delete" aria-label="Remove this person">${ico("trash")}</button></span>` : ""}</div>
     ${knownSummary(s)}
+    ${learnedView(s)}
     ${canEdit() ? html`<label class="small" title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}> Preserve likely candidates' pages after each search</label>` : ""}
     ${s.watch ? html`<p class="muted small">${ico("eye")}Watched: next search ${formatDate(s.next_watch_at)}.${s.last_watch ? ` Last: ${s.last_watch.outcome}${s.last_watch.detail ? ` (${s.last_watch.detail})` : ""}.` : ""}</p>` : ""}
     ${canEdit() && !running ? html`<div class="small" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
@@ -380,6 +397,28 @@ export function initSubjects(root, changed) {
           if (btn.isConnected) { btn.disabled = false; btn.textContent = label; }
         }
         return;
+      }
+      if (sj === "read") {
+        const cand = current.candidates.find((c) => c.id === id);
+        if (!(await confirmDialog({ title: "Read this account with Claude?", message: `Claude reads the public text Argus saved from ${cand?.label || "this account"} (name, bio, jobs, schools, links) and lists what it says about them, each with the exact words. Nothing is added until you tick it. The text is sent to Anthropic, the company that makes Claude${caseRef.opsec_mode === "anonymous" ? ", including for this anonymous case" : ""}.`, confirm: "Read it" }))) return;
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Reading…";
+        try {
+          current = await api.post(`${path}/candidates/${enc(id)}/read`, { ai_acknowledged: true });
+          const r = current.read;
+          toast(r.found ? `${r.found} new detail${r.found === 1 ? "" : "s"} to review, at the top` : "Nothing new: everything it states is already known", "success", 6000);
+          return draw();
+        } finally {
+          if (btn.isConnected) { btn.disabled = false; btn.textContent = label; }
+        }
+      }
+      if (sj === "forget") {
+        const entry = (current.learned || []).find((x) => x.id === id);
+        if (!(await confirmDialog({ title: "Forget this detail?", message: `${entry?.label}: ${entry?.value}. It is taken out of the known details, candidates are scored again without it, and it is not suggested again. Searches already made from it stay.`, confirm: "Forget", danger: true }))) return;
+        current = await api.post(`${path}/learned/forget`, { ids: [id] });
+        toast("Forgotten", "success");
+        return draw();
       }
       if (sj === "reopen") { current = await api.post(`${path}/candidates/${enc(id)}/reopen`); return draw(); }
     } catch (err) { toast(err.message, "error", 8000); }
