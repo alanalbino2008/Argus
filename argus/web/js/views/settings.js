@@ -3,9 +3,10 @@
 import { api, download, enc, request } from "../api.js";
 import { buildSettingsIndex } from "../settings-index.js";
 import { empty, ico } from "../components.js";
-import { $, confirmDialog, copyText, formatDate, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
+import { $, confirmDialog, copyText, formatDate, html, on, openModal, setHTML, timeAgo, toast, trusted } from "../dom.js";
 import { emit, on as onState, state } from "../state.js";
 import { verifyFile } from "./reports.js";
+import { countryOptions, planCards, wirePlanButtons } from "../onboarding.js";
 
 let pendingLogo; // undefined = keep, "" = remove, "data:..." = replace
 let logoUrl = null;
@@ -143,6 +144,43 @@ export function initSettings(el) {
         } finally {
           btn.disabled = false;
         }
+        return;
+      }
+      if (act === "plan-trial") {
+        btn.disabled = true;
+        try {
+          const r = await api.post("/api/plan/trial");
+          if (!r.started) { toast(r.detail || "The trial could not be started", "error"); return; }
+          toast(`Your free trial has started: it runs until ${formatDate(r.valid_until)}`);
+          refresh();
+        } finally { btn.disabled = false; }
+        return;
+      }
+      if (act === "plan-portal") {
+        btn.disabled = true;
+        try {
+          const page = await api.post("/api/plan/portal");
+          if (page.url?.startsWith("https://")) { location.assign(page.url); return; }
+          toast("The billing page could not be opened", "error");
+        } finally { btn.disabled = false; }
+        return;
+      }
+      if (act === "billing-details-save") {
+        const v = (id) => ($(`#${id}`)?.value || "").trim();
+        const business = document.querySelector("input[name=bill-type]:checked")?.value === "business";
+        const a = data.account || {};
+        const body = { first_name: a.first_name || data.details?.first_name || "", last_name: a.last_name || "", preferred_name: a.preferred_name || "", account_type: business ? "business" : "personal" };
+        if (business) {
+          for (const [id, what] of [["bill-name", "the business name"], ["bill-line1", "the address"], ["bill-city", "the town or city"], ["bill-postcode", "the postcode"], ["bill-country", "the country"]]) {
+            if (!v(id)) { toast(`Enter ${what}.`, "error"); $(`#${id}`)?.focus(); return; }
+          }
+          Object.assign(body, { business_name: v("bill-name"), tax_id: v("bill-tax"),
+            address: { line1: v("bill-line1"), line2: v("bill-line2"), city: v("bill-city"), region: v("bill-region"), postcode: v("bill-postcode"), country: v("bill-country") } });
+        }
+        await api.post("/api/account/details", body);
+        toast("Billing details saved");
+        emit("workspaces-changed");
+        refresh();
         return;
       }
       if (act === "account-data") {
@@ -487,15 +525,17 @@ export async function refresh() {
     platform ? api.get("/api/integrity").catch(() => null) : null,
     state.workspace ? api.get("/api/quota").catch(() => null) : null,
     state.me?.auth === "session" ? api.get("/api/account").catch(() => null) : null,
+    state.workspace && state.me?.auth === "session" ? api.get("/api/plan").catch(() => null) : null,
+    state.me?.onboarding?.customer ? api.get("/api/account/details").catch(() => null) : null,
   ];
-  const [health, keys, audit, plugins, users, members, branding, opsec, personal, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account] = await Promise.all(tasks);
+  const [health, keys, audit, plugins, users, members, branding, opsec, personal, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details] = await Promise.all(tasks);
   const [credits, billing, team, ownKeys] = personal?.signed_in ? await Promise.all([
     api.get("/api/personal/credits").catch(() => null),
     api.get("/api/personal/billing").catch(() => null),
     api.get("/api/personal/team").catch(() => null),
     api.get("/api/personal/keys").catch(() => null),
   ]) : [null, null, null, null];
-  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, personal, credits, billing, team, ownKeys, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account };
+  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, personal, credits, billing, team, ownKeys, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details };
   if (logoUrl) URL.revokeObjectURL(logoUrl);
   logoUrl = null;
   if (branding?.has_logo) {
@@ -609,6 +649,44 @@ function accountCard() {
         <button class="btn sm ghost" data-act="recovery-new">New recovery codes</button>
         <div id="acct-codes" hidden></div></div>
     </div>
+  </div>`;
+}
+
+// Argus as a service: this workspace's plan, the plans it could have, and who it's billed to.
+const PLAN_STATUS = { trialing: "Active", active: "Active", past_due: "Payment failed: retrying", canceled: "Cancelled", suspended: "Suspended" };
+function workspacePlanCard() {
+  const p = data.plan;
+  if (!p?.managed) return "";
+  const d = data.details;
+  const until = p.valid_until ? formatDate(p.valid_until) : null;
+  const status = !p.chosen ? html`<span class="pill warn">No plan yet</span>`
+    : p.active ? html`<span class="pill ok">${PLAN_STATUS[p.status] || p.status}</span>` : html`<span class="pill critical">Ended</span>`;
+  const addr = d?.address ? [d.address.line1, d.address.line2, d.address.city, d.address.region, d.address.postcode, d.address.country].filter(Boolean).join(", ") : "";
+  const field = (id, label, value, attrs = "") => html`<div class="field"><label class="label" for="${id}">${label}</label><input id="${id}" class="input" value="${value || ""}" ${trusted(attrs)}></div>`;
+  return html`<div class="card card-pad" style="margin-top:16px">
+    <div class="card-head"><div><h2>Plan and billing</h2><p class="muted small">${p.business_name ? html`Billed to <b>${p.business_name}</b>. ` : ""}${p.can_manage ? "Payments are handled by Stripe." : "Only the person who set up this workspace can change its plan."}</p></div>
+      ${p.can_manage && p.has_billing ? html`<button class="btn sm" data-act="plan-portal">${ico("external")}Invoices and payment method</button>` : ""}</div>
+    <dl class="kv"><dt>Plan</dt><dd><b>${p.label}</b> ${status}</dd>
+      ${until ? html`<dt>${p.status === "trialing" ? "Trial ends" : p.active ? "Renews or ends" : "Ended"}</dt><dd>${until}</dd>` : ""}
+      ${p.chosen ? html`<dt>People</dt><dd>${p.members} of ${p.plan === "business" ? p.seats : p.plan === "trial" ? 3 : 1}</dd>` : ""}</dl>
+    ${!p.chosen || !p.active ? html`<div class="callout warn" style="margin:10px 0">${ico("alert")}<span>${!p.chosen ? "Choose a plan to start working in this workspace." : "This workspace is read-only until a plan is chosen. You can still export and delete your data."}</span></div>` : ""}
+    ${p.can_manage ? html`
+      ${p.trial_available ? html`<div class="trial-box"><div><b>Try everything free for ${p.trial_days} days</b><div class="muted small">Every Professional feature. No card needed.</div></div><button class="btn primary" data-act="plan-trial">Start free trial</button></div>` : ""}
+      <h3 class="small" style="margin-top:14px">${p.chosen && p.plan !== "trial" ? "Change plan" : "Plans"}</h3>
+      <div id="plan-cards">${planCards(p, p.active ? p.plan : null)}</div>
+      <div class="error-text" id="plan-error" role="alert"></div>` : ""}
+    ${d?.customer && p.can_manage ? html`<details class="plan-details" style="margin-top:14px"><summary class="small"><b>Billing details</b> <span class="muted">${d.account_type === "business" ? `${d.business_name || ""}${addr ? ` · ${addr}` : ""}` : "for you personally"}</span></summary>
+      <fieldset class="choice"><legend class="label">This account is for</legend>
+        <label class="check"><input type="radio" name="bill-type" value="personal" ${d.account_type === "business" ? "" : "checked"}> Me</label>
+        <label class="check"><input type="radio" name="bill-type" value="business" ${d.account_type === "business" ? "checked" : ""}> A business</label></fieldset>
+      <div id="bill-business" ${d.account_type === "business" ? "" : "hidden"}>
+        ${field("bill-name", "Business name", d.business_name, 'autocomplete="organization" maxlength="200"')}
+        <div class="field-row">${field("bill-line1", "Address", d.address?.line1, 'autocomplete="address-line1" maxlength="200"')}${field("bill-line2", "Address line 2 (optional)", d.address?.line2, 'autocomplete="address-line2" maxlength="200"')}</div>
+        <div class="field-row">${field("bill-city", "Town or city", d.address?.city, 'autocomplete="address-level2" maxlength="100"')}${field("bill-region", "County, state or region (optional)", d.address?.region, 'autocomplete="address-level1" maxlength="100"')}</div>
+        <div class="field-row">${field("bill-postcode", "Postcode or ZIP", d.address?.postcode, 'autocomplete="postal-code" maxlength="20"')}
+          <div class="field"><label class="label" for="bill-country">Country</label><select id="bill-country" class="input" autocomplete="country">${countryOptions(d.address?.country || "")}</select></div></div>
+        ${field("bill-tax", "VAT or tax number (optional)", d.tax_id, 'maxlength="64"')}</div>
+      <button class="btn sm" data-act="billing-details-save">Save billing details</button></details>` : ""}
   </div>`;
 }
 
@@ -1242,6 +1320,7 @@ function render() {
     ${backupsCard()}
     ${vaultCard()}
     ${data.personal ? "" : workspacesCard()}
+    ${workspacePlanCard()}
     ${accountCard()}
     ${sessionsCard()}
     ${quotaCard()}
@@ -1253,4 +1332,7 @@ function render() {
       : html`<div class="card" style="margin-top:16px">${empty("shield", "Administration", "API keys and the audit log are available to this workspace's administrators.")}</div>`}
   </div>`);
   buildSettingsIndex(root);
+  const cards = root.querySelector("#plan-cards");
+  if (cards) wirePlanButtons(cards, state.workspace?.id, (err) => { const box = $("#plan-error"); if (box) box.textContent = err.message; });
+  root.querySelectorAll("input[name=bill-type]").forEach((r) => r.addEventListener("change", () => { $("#bill-business").hidden = !(r.checked && r.value === "business"); }));
 }

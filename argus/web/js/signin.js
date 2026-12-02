@@ -218,6 +218,11 @@ export async function startAccountSignIn(config, onSignedIn, notice = "") {
   message = notice;
   $("#account-signin").hidden = false;
   const url = new URL(location.href);
+  if (url.searchParams.has("signup")) { // from an invitation email: create the account with that address
+    url.searchParams.delete("signup");
+    history.replaceState(null, "", url);
+    return signUp(false);
+  }
   if (url.searchParams.has("setup")) { // the owner's first visit (from the set-up guide); never linked from here
     url.searchParams.delete("setup");
     history.replaceState(null, "", url);

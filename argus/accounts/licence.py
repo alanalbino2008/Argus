@@ -41,16 +41,36 @@ FULL_STATUSES = {"trialing", "active", "past_due"}  # past_due: the payment is b
 PRO_FEATURES = ["monitoring", "branded_reports", "playbooks"]
 PLANS: dict[str, dict[str, Any]] = {
     # the trial shows everything an individual can buy, so people know what Professional offers
-    "trial": {"label": "Free trial", "max_devices": 1, "monthly_credits": 50, "features": PRO_FEATURES},
+    # price_monthly: the price shown before Stripe is set up (placeholders: change them in the owner console)
+    "trial": {
+        "label": "Free trial",
+        "max_devices": 1,
+        "monthly_credits": 50,
+        "price_monthly": 0,
+        "features": PRO_FEATURES,
+    },
     # every investigation tool, using the investigator's own API keys (or credit packs); the lowest price
-    "byok": {"label": "Bring your own keys", "max_devices": 1, "monthly_credits": 0, "features": []},
-    "personal": {"label": "Personal", "max_devices": 2, "monthly_credits": 500, "features": []},
-    "professional": {"label": "Professional", "max_devices": 3, "monthly_credits": 2000, "features": PRO_FEATURES},
+    "byok": {
+        "label": "Bring your own keys",
+        "max_devices": 1,
+        "monthly_credits": 0,
+        "price_monthly": 9,
+        "features": [],
+    },
+    "personal": {"label": "Personal", "max_devices": 2, "monthly_credits": 500, "price_monthly": 19, "features": []},
+    "professional": {
+        "label": "Professional",
+        "max_devices": 3,
+        "monthly_credits": 2000,
+        "price_monthly": 49,
+        "features": PRO_FEATURES,
+    },
     # one owner pays per seat (and a one-off set-up fee); members have their own accounts; credits are shared
     "business": {
         "label": "Business",
         "max_devices": 2,
         "monthly_credits": 1000,
+        "price_monthly": 29,  # per seat
         "per_seat": True,
         "features": [*PRO_FEATURES, "team"],
     },
@@ -130,13 +150,21 @@ def issue(account: dict[str, Any], *, device_id: str, issuer: str, private: Ed25
     now = now or datetime.now(timezone.utc)
     plan = PLANS.get(account["plan"], {"label": account["plan"]})
     payload = {
-        "v": 1, "iss": issuer, "sub": account["id"], "email": account["email"], "name": account.get("name") or "",
-        "plan": account["plan"], "plan_label": plan["label"], "status": account["status"],
+        "v": 1,
+        "iss": issuer,
+        "sub": account["id"],
+        "email": account["email"],
+        "name": account.get("name") or "",
+        "plan": account["plan"],
+        "plan_label": plan["label"],
+        "status": account["status"],
         "features": list(plan.get("features", [])),
-        "valid_until": account["valid_until"], "issued_at": now.isoformat(),
+        "valid_until": account["valid_until"],
+        "issued_at": now.isoformat(),
         "refresh_after": (now + REFRESH_EVERY).isoformat(),
-        "offline_until": (now + timedelta(days=offline_days)).isoformat(), "device": device_id,
-    }  # fmt: skip
+        "offline_until": (now + timedelta(days=offline_days)).isoformat(),
+        "device": device_id,
+    }
     return sign(payload, private)
 
 

@@ -542,6 +542,12 @@ class Settings(BaseSettings):
         description="Anyone may create an Argus account (with their own workspace); needs email (SMTP) to "
         "confirm addresses. Off: only the owner and people invited to a workspace",
     )
+    hosted_plans: bool = Field(
+        default=False,
+        description="Charge for Argus on this server: each new account's workspace chooses a plan (a free trial, "
+        "then paid through Stripe) and works within it. Off: everything is free for everyone",
+    )
+    price_currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$", description="Currency of the shown prices")
     google_client_id: str | None = Field(
         default=None, description="'Continue with Google' on the sign-in page: the OAuth client ID (Google Cloud)"
     )

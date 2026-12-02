@@ -33,6 +33,7 @@ def _ws(row: WorkspaceRow, role: str | None = None) -> dict[str, Any]:
         "slug": row.slug,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "default": row.id == DEFAULT_WORKSPACE_ID,
+        "created_by": row.created_by,
     }
     if role is not None:
         out["role"] = role

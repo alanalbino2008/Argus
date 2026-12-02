@@ -7,6 +7,7 @@ its members. Every lookup goes through ``resolve_workspace`` - outsiders get 404
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from argus.api.deps import WorkspaceContext, audit, get_principal, require_platform_admin, resolve_workspace
@@ -91,9 +92,20 @@ async def list_members(ref: str, request: Request, principal: Principal = Depend
 async def add_member(ref: str, body: AddMemberBody, request: Request, principal: Principal = Depends(get_principal)):
     """Add someone who has signed in at least once (their account is created by single sign-on)."""
     ctx = await _admin_of(request, principal, ref)
-    user = await request.app.state.users.find_by_email(body.email.strip().lower())
+    from argus.accounts import hosted
+    from argus.api.plan_routes import invite
+
+    members = await _repo(request).members(ctx.id)
+    await hosted.check_seat(request, ctx.id, len(members))
+    email = body.email.strip().lower()
+    user = await request.app.state.users.find_by_email(email)
     if user is None:
-        raise HTTPException(status_code=404, detail="No user with that email has signed in yet")
+        settings = request.app.state.settings
+        if not (settings.owner_email or settings.public_signup) or not settings.smtp_host:
+            raise HTTPException(status_code=404, detail="No user with that email has signed in yet")
+        await invite(request, ctx, email, body.role.value)  # they sign up, and land here
+        await audit(request, principal, "workspace.member_invited", ctx.id, details={"role": body.role.value})
+        return JSONResponse({"invited": email, "role": body.role.value}, status_code=202)
     await _repo(request).set_member(ctx.id, user["id"], body.role.value, principal.name)
     await audit(request, principal, "workspace.member_add", user["id"], details={"role": body.role.value})
     return {"user_id": user["id"], "email": user["email"], "role": body.role.value}

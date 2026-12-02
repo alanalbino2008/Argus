@@ -353,6 +353,16 @@ suspended) and the paid-until date are kept in step with Stripe automatically (b
 can also change them with `PATCH /api/accounts/{id}`. Back up the signing key: if it changes,
 every Argus Personal installation needs the new public key.
 
+#### Charging for Argus on your own server (1.132.0)
+
+`ARGUS_HOSTED_PLANS=true` (owner console: *Charge for Argus on this server*) turns a self-hosted Argus
+into a service: each workspace made by sign-up chooses a plan (a free trial of `ARGUS_TRIAL_DAYS`, or
+Personal, Professional, Business through Stripe), and new accounts give their details (personal or
+business, with the business's name and address). Uses the same Stripe settings and webhook
+(`/api/billing/webhook`) as below, on the Argus server itself; prices shown come from Stripe, or from
+the owner console's Plans table (`ARGUS_PRICE_CURRENCY`). The owner's workspaces and ones created by
+an administrator are never charged. Step by step: `docs/hosting/oracle-coolify.md`.
+
 #### Payments with Stripe
 
 1. In the Stripe dashboard, create a product for each plan with a **recurring** price (Personal,

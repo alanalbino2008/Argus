@@ -297,7 +297,7 @@ async def sign_up(body: SignUp, request: Request, response: Response):
             # the owner's, or that this server has an owner at all. The owner claims it at /?setup.
             raise HTTPException(status_code=409 if public_signup(request) else 403,
                                 detail=ACCOUNT_EXISTS if public_signup(request) else INVITATION_ONLY)  # fmt: skip
-    elif not public_signup(request):
+    elif not public_signup(request) and not (request.app.state.settings.smtp_host and await _invited(request, email)):
         raise HTTPException(status_code=403, detail=INVITATION_ONLY)
     problem = weakness(body.password, email)
     if problem:
@@ -309,13 +309,29 @@ async def sign_up(body: SignUp, request: Request, response: Response):
                                     verified=owner)  # fmt: skip
     if user is None:
         raise HTTPException(status_code=409, detail=ACCOUNT_EXISTS)
-    if not owner:  # a place of their own to work in
-        ws = await request.app.state.workspaces.create(f"{body.first_name.strip()}'s workspace", created_by=email)
-        await request.app.state.workspaces.set_member(ws["id"], user["id"], "admin", "sign-up")
+    if not owner:
+        await new_member_workspaces(request, user, body.first_name.strip())
     else:
         user = await _adopt_owner_authenticator(request, user)
     await audit(request, _principal(user), "account.signup", user["id"], details={"owner": owner})
     return await _start_stage(request, response, user)
+
+
+async def _invited(request: Request, email: str) -> bool:
+    from argus.api.plan_routes import pending_invites
+
+    return bool(await pending_invites(request, email))
+
+
+async def new_member_workspaces(request: Request, user: dict[str, Any], first_name: str) -> None:
+    """Someone invited joins those workspaces; anyone else gets a workspace of their own, as its customer."""
+    from argus.api.plan_routes import accept_invites
+
+    if await accept_invites(request, user):
+        return
+    ws = await request.app.state.workspaces.create(f"{first_name}'s workspace", created_by=user["email"])
+    await request.app.state.workspaces.set_member(ws["id"], user["id"], "admin", "sign-up")
+    await request.app.state.workspace_billing.ensure(ws["id"], user["id"])
 
 
 async def _adopt_owner_authenticator(request: Request, user: dict[str, Any]) -> dict[str, Any]:

@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.132.0] — Your details, plans and billing
+
+### Added
+- **Your details, for every new account** (email, Google or Microsoft): names, and whether the account
+  is for the person or a business (business name, address, optional tax number). Asked once, after
+  the authenticator. A business's workspace takes its name.
+- **Charge for Argus on this server** (`ARGUS_HOSTED_PLANS`, off by default): each signed-up workspace
+  chooses a plan after sign-up: a free trial (once per email), or Personal, Professional or Business
+  through Stripe. *Decide later* is allowed.
+- What a plan allows is enforced on the server: no plan, nothing new starts (402); an ended plan is
+  read-only but export and delete always work (402); features a plan lacks answer 403 with the plans
+  that include them. Personal and Professional are for one person; Business is per seat.
+- **Settings → Plan and billing:** plan, status, dates, seats, change plan, Stripe's customer portal,
+  and billing details.
+- **Workspace invitations by email**: adding someone without an account emails them an invitation;
+  they can sign up even when sign-up is closed, and join that workspace instead of getting their own.
+- Owner console: a *Price a month* column in Plans, and the currency of shown prices.
+- `docs/explained/132-plans-and-billing.md`; Stripe set-up in `docs/hosting/oracle-coolify.md`.
+
+### Upgrade notes
+- Database migration `0047` adds `users.details_at` and the `workspace_billing` table.
+- Accounts made before this version are asked for their details once, at their next sign-in.
+- Workspaces that already exist, the owner's workspaces and ones created by an administrator are never
+  charged.
+
 ## [1.131.1] — The sign-in page no longer mentions an owner
 
 ### Fixed

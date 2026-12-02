@@ -34,6 +34,7 @@ from argus.api.account_auth_routes import (
     _principal,
     _start_stage,
     enabled_providers,
+    new_member_workspaces,
     require_fresh_code,
 )
 from argus.api.deps import SESSION_COOKIE, audit, client_ip, get_principal, public_base_url
@@ -208,7 +209,10 @@ async def _sign_up(request: Request, name: str, subject: str, email: str | None,
         return _fail("account_exists")  # verified addresses were linked above; an unverified one never takes over
     if address == _owner_email(request):
         return _fail("account_exists")  # the owner claims it at /?setup with the server's key; never say so here
-    if not settings.public_signup:
+    from argus.api.plan_routes import pending_invites
+
+    invited = bool(await pending_invites(request, address))
+    if not settings.public_signup and not invited:
         return _fail("signup_closed")
     if not email and not settings.smtp_host:
         return _fail("unverified_email")  # nothing could confirm the address
@@ -218,8 +222,7 @@ async def _sign_up(request: Request, name: str, subject: str, email: str | None,
     if user is None:
         return _fail("account_exists")
     await users.link_identity(user["id"], name, subject, email)
-    ws = await request.app.state.workspaces.create(f"{user['first_name']}'s workspace", created_by=address)
-    await request.app.state.workspaces.set_member(ws["id"], user["id"], "admin", "sign-up")
+    await new_member_workspaces(request, user, user["first_name"] or address.split("@")[0])
     await audit(request, _principal(user), "account.signup", user["id"], details={"via": name})
     return user
 

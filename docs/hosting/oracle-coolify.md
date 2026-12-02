@@ -194,6 +194,34 @@ their Argus account; the authenticator code is still asked for afterwards. You c
 The organisation-wide single sign-on (`ARGUS_OIDC_*`, for a company's identity provider with groups and
 roles) still works as before, separately: see [`docs/explained/13-single-sign-on.md`](../explained/13-single-sign-on.md).
 
+## Charge for Argus: plans and Stripe (optional)
+
+With this on, everyone who signs up gives their details (a person, or a business with its name and
+address), then chooses a plan for their workspace: a free trial, or Personal, Professional or Business
+paid through Stripe. Your own account and workspaces are never charged.
+
+1. **Prices.** Owner console → **Plans**: the "Price a month" column is what the plan pages show
+   (placeholders: Personal 19, Professional 49, Business 29 per person). Set the currency with
+   `ARGUS_PRICE_CURRENCY` (e.g. `GBP`).
+2. **Stripe** ([dashboard.stripe.com](https://dashboard.stripe.com), start in test mode):
+   - Product catalogue → add a product per plan, each with a **recurring monthly** price. Make
+     Business's price **per unit** (one unit per person). Copy each price id (`price_...`).
+   - Developers → Webhooks → add endpoint `https://<your domain>/api/billing/webhook` with the events
+     `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`,
+     `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`. Copy its signing
+     secret (`whsec_...`).
+   - Settings → Billing → Customer portal: turn it on, and allow changing quantity (seats) and plan.
+3. **Coolify → Environment Variables:** `ARGUS_STRIPE_SECRET_KEY`, `ARGUS_STRIPE_WEBHOOK_SECRET`,
+   `ARGUS_STRIPE_PRICE_PERSONAL`, `ARGUS_STRIPE_PRICE_PROFESSIONAL`, `ARGUS_STRIPE_PRICE_BUSINESS`,
+   then `ARGUS_HOSTED_PLANS=true` (also in the owner console: **Charge for Argus on this server**).
+   Redeploy.
+
+What each plan allows: Personal is one person with investigations, cases, evidence and reports;
+Professional adds monitoring and watches, branded reports and playbooks; Business adds a team, paid
+per person. Without a plan a workspace can be read but nothing new started; when a plan ends it is
+read-only, but people can always export and delete their data. Plans without a Stripe price show as
+not on sale, so you can start with the free trial only.
+
 ## Free domains and HTTPS certificates
 
 Let's Encrypt issues at most **50 certificates a week per registered domain**. Shared free domains, such

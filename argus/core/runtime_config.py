@@ -132,6 +132,15 @@ FIELDS: list[Setting] = [
         "bool",
     ),
     Setting(
+        "hosted_plans",
+        "payments",
+        "Charge for Argus on this server",
+        "New accounts choose a plan (a free trial first, then paid through Stripe) and work within it. Your own "
+        "workspaces and ones you create are never charged. Off: everything is free.",
+        "bool",
+    ),
+    Setting("price_currency", "payments", "Currency of shown prices", "e.g. USD, GBP, EUR.", pattern=r"^[A-Z]{3}$"),
+    Setting(
         "google_client_id",
         "accounts",
         "Google sign-in: client ID",
@@ -318,7 +327,7 @@ FIELDS: list[Setting] = [
     ),
 ]
 BY_NAME = {f.name: f for f in FIELDS}
-PLAN_LIMITS = {"monthly_credits": (0, 1_000_000), "max_devices": (1, 20)}
+PLAN_LIMITS = {"monthly_credits": (0, 1_000_000), "max_devices": (1, 20), "price_monthly": (0, 100_000)}
 # each server's own (deployment) values, to go back to; the weak reference makes sure a new
 # settings object never inherits the values of an old one that happened to share its id
 _defaults_by: dict[int, tuple[weakref.ref[Settings], dict[str, Any]]] = {}
@@ -442,6 +451,7 @@ def describe(settings: Settings, stored: dict[str, Any] | None) -> list[dict[str
 def plans_view() -> list[dict[str, Any]]:
     return [{"plan": p, "label": v["label"], "monthly_credits": int(v.get("monthly_credits", 0)),
              "max_devices": int(v.get("max_devices", 1)), "per_seat": bool(v.get("per_seat")),
+             "price_monthly": int(v.get("price_monthly", 0)),
              "features": list(v.get("features", []))} for p, v in PLANS.items()]  # fmt: skip
 
 

@@ -16,6 +16,7 @@ from argus.api.deps import (
     require_approval,
     require_platform_admin,
 )
+from argus.api.plan_routes import onboarding
 from argus.security.auth import Principal, Role
 
 router = APIRouter(prefix="/api", tags=["security"])
@@ -103,6 +104,7 @@ async def whoami(request: Request, principal: Principal = Depends(get_principal)
         "auth": getattr(request.state, "auth_method", "api_key"),
         "platform_admin": principal.platform_admin,
         "workspaces": await visible_workspaces(request, principal),
+        "onboarding": await onboarding(request, principal),  # a new account's details, then its plan
     }
 
 

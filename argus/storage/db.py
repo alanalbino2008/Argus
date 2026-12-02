@@ -143,6 +143,27 @@ class WorkspaceRow(Base):
     created_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
+class WorkspaceBillingRow(Base):
+    """Who a workspace belongs to as a customer: personal or business (name and address), and its billing
+    account (plan, status, Stripe customer, credits: a ``subscriber_accounts`` row, shared with Stripe's webhook).
+    Workspaces without one (the owner's, ones an administrator made) are not charged for."""
+
+    __tablename__ = "workspace_billing"
+
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"),
+                                              primary_key=True)  # fmt: skip
+    owner_user_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)  # who pays
+    account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("subscriber_accounts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    account_type: Mapped[str] = mapped_column(String(16), default="personal")  # personal | business
+    business_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    address: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    tax_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class WorkspaceMemberRow(Base):
     """A user's role inside one workspace."""
 
@@ -363,6 +384,7 @@ class UserRow(Base):
     first_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     last_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     preferred_name: Mapped[str | None] = mapped_column(String(80), nullable=True)  # what Argus calls them
+    details_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # "Your details" done
     # Every account signs in with an authenticator app as well (whatever the first factor).
     totp_sealed: Mapped[str | None] = mapped_column(Text, nullable=True)  # the secret, encrypted
     totp_last_counter: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")  # never twice

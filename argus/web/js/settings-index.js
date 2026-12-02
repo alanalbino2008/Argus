@@ -5,7 +5,7 @@
 import { html, setHTML } from "./dom.js";
 
 export const SETTINGS_GROUPS = [
-  ["You", ["Appearance", "Your access", "Your account", "Your sessions", "Argus on this computer", "Your Argus subscription", "Your own API keys"]],
+  ["You", ["Appearance", "Your access", "Plan and billing", "Your account", "Your sessions", "Argus on this computer", "Your Argus subscription", "Your own API keys"]],
   ["Workspace", ["Workspace", "Workspace usage", "People with access", "Investigator safety", "Two-person approval", "Report branding"]],
   ["Data & evidence", ["Backups", "Case vault", "Data retention", "Integrity", "Verify a report"]],
   ["Access & integrations", ["API & integrations", "API keys", "Provisioning (SCIM)", "Network access", "Audit log", "Plugins"]],

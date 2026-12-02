@@ -29,6 +29,7 @@ import { initVault, refreshVault } from "./vault.js";
 import { SHORTCUT, initPalette, openPalette } from "./palette.js";
 import { attachMenu } from "./menu.js";
 import { hideAccountSignIn, startAccountSignIn } from "./signin.js";
+import { needsOnboarding, runOnboarding } from "./onboarding.js";
 import { openDialog as openCaseDialog } from "./views/cases.js";
 
 const VIEWS = ["executive", "cases", "overview", "graph", "paths", "people", "monitoring", "suppliers", "exposure", "ransomware", "remediation", "compliance", "ratings", "history", "business", "settings"];
@@ -391,8 +392,12 @@ async function remindAboutBackups() {
 
 // An account finished signing in (password or single sign-on, then the authenticator): into the app.
 async function signedIn() {
-  const me = await whoAmI();
+  let me = await whoAmI();
   if (!me) return showSignIn("Signing in didn't finish. Please try again.");
+  if (needsOnboarding(me)) {
+    await runOnboarding(me.onboarding); // your details, then a plan
+    me = (await whoAmI()) || me;
+  }
   hideAccountSignIn();
   if (sessionStorage.getItem("argus.recoveryUsed")) {
     sessionStorage.removeItem("argus.recoveryUsed");
@@ -602,7 +607,11 @@ async function boot() {
   const ssoError = takeSsoError();
   signInReady ||= setupSignInOptions();
   await signInReady;
-  const me = await whoAmI();
+  let me = await whoAmI();
+  if (me && needsOnboarding(me) && !new URLSearchParams(location.search).has("billing")) {
+    await runOnboarding(me.onboarding);
+    me = (await whoAmI()) || me;
+  }
   if (me) {
     await enterApp(me);
     await billingReturn();
@@ -623,10 +632,20 @@ function linkReturn(ssoError) {
 
 // Back from Stripe's payment page: check the subscription straight away and show the result.
 async function billingReturn() {
-  const outcome = new URLSearchParams(location.search).get("billing");
+  const params = new URLSearchParams(location.search);
+  const outcome = params.get("billing");
   if (!outcome) return;
-  history.replaceState(null, "", location.pathname + location.search.replace(/[?&]billing=[^&#]*/, "").replace(/^&/, "?") + "#/settings");
+  const workspacePlan = params.has("plan");
+  history.replaceState(null, "", location.pathname + "#/settings");
   route();
+  if (workspacePlan && outcome === "done") { // a plan for this workspace (Settings → Plan and billing)
+    toast("Thank you: your payment is being confirmed. Your plan shows below in a moment.", "success", 7000);
+    for (const wait of [2000, 4000, 8000]) {
+      await new Promise((r) => setTimeout(r, wait));
+      window.dispatchEvent(new CustomEvent("argus:billing-updated"));
+    }
+    return;
+  }
   if (outcome !== "done") return toast("Payment cancelled: nothing was charged", "info", 5000);
   toast("Thank you: your payment is being confirmed…", "success", 5000);
   for (const wait of [1500, 3000, 6000]) { // Stripe tells the account service within seconds

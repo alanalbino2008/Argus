@@ -51,7 +51,8 @@ class PortalRequest(BaseModel):
 
 
 def _settings(request: Request) -> Any:
-    _service(request)  # the account service must be on
+    if not request.app.state.settings.hosted_plans:  # payments for this server's own workspaces need no licences
+        _service(request)  # the account service must be on
     return request.app.state.settings
 
 
@@ -141,11 +142,21 @@ async def checkout(body: CheckoutRequest, request: Request):
         raise HTTPException(status_code=403, detail="This account is suspended: contact support")
     if account.get("team_id"):
         raise HTTPException(status_code=409, detail="You're on a team: its owner looks after the plan and credits")
-    kind, _, what = body.item.partition(":")
-    back = _return_url(request, body.return_url)
+    page = await create_checkout(request, account, body.item, body.seats, _return_url(request, body.return_url))
+    await audit(request, SERVICE, "billing.checkout", account["id"], details={"item": body.item})
+    return page
+
+
+async def create_checkout(request: Request, account: dict[str, Any], item_name: str, seats: int, back: str,
+                          metadata: dict[str, str] | None = None) -> dict[str, Any]:  # fmt: skip
+    """A Stripe payment page for ``plan:<name>`` or ``credits:<n>``, for this billing account."""
+    settings = _settings(request)
+    if not stripe.enabled(settings):
+        raise HTTPException(status_code=503, detail="Payments are not set up on this server yet")
+    kind, _, what = item_name.partition(":")
     customer = account["billing_reference"] if account["billing_reference"].startswith("cus_") else ""
     session: dict[str, Any] = {
-        "client_reference_id": account["id"], "metadata": {"account_id": account["id"]},
+        "client_reference_id": account["id"], "metadata": {"account_id": account["id"], **(metadata or {})},
         "success_url": back + ("&" if "?" in back else "?") + "billing=done",
         "cancel_url": back + ("&" if "?" in back else "?") + "billing=cancelled",
     }  # fmt: skip
@@ -160,7 +171,7 @@ async def checkout(body: CheckoutRequest, request: Request):
             )
         item: dict[str, Any] = {"price": price, "quantity": 1}
         if what == "business":  # priced per seat; the buyer can change the number on Stripe's page
-            item = {"price": price, "quantity": body.seats,
+            item = {"price": price, "quantity": seats,
                     "adjustable_quantity": {"enabled": True, "minimum": 2, "maximum": MAX_SEATS}}  # fmt: skip
         items = [item]
         if what == "business" and settings.stripe_price_business_setup:
@@ -179,21 +190,25 @@ async def checkout(body: CheckoutRequest, request: Request):
         page = await stripe.call(settings, "POST", "/v1/checkout/sessions", session)
     except stripe.BillingError as exc:
         raise _error(exc) from exc
-    await audit(request, SERVICE, "billing.checkout", account["id"], details={"item": body.item})
     return {"url": page.get("url"), "id": page.get("id")}
 
 
 @router.post("/portal")
 async def portal(body: PortalRequest, request: Request):
     """Stripe's billing page for this account: card, invoices, change plan or cancel."""
-    settings = _settings(request)
+    _settings(request)
     _payload, account, _private = await _licence_account(request, body.licence)
+    return await create_portal(request, account, _return_url(request, body.return_url))
+
+
+async def create_portal(request: Request, account: dict[str, Any], back: str) -> dict[str, Any]:
+    """Stripe's billing page for a billing account: card, invoices, change plan or seats, cancel."""
+    settings = _settings(request)
     if not account["billing_reference"].startswith("cus_"):
         raise HTTPException(status_code=404, detail="Nothing has been bought on this account yet")
     try:
         page = await stripe.call(settings, "POST", "/v1/billing_portal/sessions",
-                                 {"customer": account["billing_reference"],
-                                  "return_url": _return_url(request, body.return_url)})  # fmt: skip
+                                 {"customer": account["billing_reference"], "return_url": back})  # fmt: skip
     except stripe.BillingError as exc:
         raise _error(exc) from exc
     return {"url": page.get("url")}
@@ -229,6 +244,9 @@ async def webhook(request: Request):
         await repo.release_event(str(event["id"]))
         raise
     await repo.event_done(str(event["id"]), account_id or "")
+    from argus.accounts import hosted
+
+    hosted.forget()  # a workspace's plan may have changed: read it afresh
     return {"received": True, "applied": bool(account_id)}
 
 

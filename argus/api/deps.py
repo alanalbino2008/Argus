@@ -326,6 +326,9 @@ async def resolve_workspace(request: Request, principal: Principal, ref: str | N
                             {"reason": f"workspace used from outside its networks ({ip})", "workspace": ws["id"]})  # fmt: skip
                 raise _not_found()
     request.state.workspace_id = ws["id"]
+    from argus.accounts import hosted  # (late: it imports the plan catalogue)
+
+    await hosted.gate(request, ws["id"], principal.platform_admin)  # a write the workspace's plan doesn't allow
     return WorkspaceContext(principal=principal, workspace=ws, role=role)
 
 

@@ -113,6 +113,7 @@ from argus.api.people_routes import auto_import
 from argus.api.people_routes import router as people_router
 from argus.api.personal_routes import licence_gate
 from argus.api.personal_routes import router as personal_router
+from argus.api.plan_routes import router as plan_router
 from argus.api.playbook_routes import RUNS as PLAYBOOK_RUNS
 from argus.api.playbook_routes import router as playbook_router
 from argus.api.query_routes import router as query_router
@@ -190,6 +191,7 @@ from argus.storage import backup as backup_files
 from argus.storage.account_mail_repo import AccountMailRepository
 from argus.storage.annotation_repo import AnnotationRepository
 from argus.storage.backup_service import BackupService
+from argus.storage.billing_repo import WorkspaceBillingRepository
 from argus.storage.brand_watch_repo import BrandWatchRepository
 from argus.storage.case_repo import CaseRepository
 from argus.storage.exposure_repo import ExposureRepository
@@ -347,6 +349,7 @@ async def lifespan(app: FastAPI):
     app.state.cases.quotas = app.state.quotas
     app.state.account_watches = AccountWatchRepository(db)
     app.state.subscribers = SubscriberRepository(db)
+    app.state.workspace_billing = WorkspaceBillingRepository(db)
     app.state.credits = CreditRepository(db)
     app.state.teams = TeamRepository(db)
     app.state.playbooks = PlaybookRepository(db)
@@ -738,6 +741,7 @@ app.include_router(security_router)
 app.include_router(auth_router)
 app.include_router(account_auth_router)
 app.include_router(sign_in_buttons_router)
+app.include_router(plan_router)
 app.include_router(workspace_router)
 app.include_router(monitor_router)
 app.include_router(notification_router)

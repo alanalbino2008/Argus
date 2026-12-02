@@ -50,6 +50,7 @@ def _user(row: UserRow) -> dict[str, Any]:
         "email_verified": row.email_verified_at is not None,
         "mfa_enrolled": bool(row.totp_sealed),
         "recovery_left": len(row.recovery_hashes or []),
+        "details_done": row.details_at is not None,
     }
 
 
@@ -211,6 +212,12 @@ class UserRepository:
             row.name = full or row.name
             await s.flush()
             return _user(row)
+
+    async def details_confirmed(self, user_id: str) -> None:
+        async with self.db.session() as s, s.begin():
+            row = await s.get(UserRow, user_id)
+            if row is not None:
+                row.details_at = _now()
 
     async def set_authenticator(self, user_id: str, totp_sealed: str, recovery_hashes: list[str]) -> None:
         async with self.db.session() as s, s.begin():

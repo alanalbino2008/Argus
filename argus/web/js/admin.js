@@ -227,9 +227,10 @@ async function viewAccounts() {
   await loadConfig();
   const plans = (cache.plans = await call("GET", "/api/owner/console/plans")).plans;
   shell(html`<div class="card card-pad"><h2>Accounts and trials</h2><p class="muted small">Who can join and for how long trials last.</p>${settingsForm("accounts")}</div>
-    <div class="card card-pad" style="margin-top:16px"><h2>Plans</h2><p class="muted small">Monthly credits and computers for each plan. Changes apply at once; customers' Argus picks them up at its next daily check. Prices are set in Stripe.</p>
-      <form id="plans-form"><table class="table"><thead><tr><th>Plan</th><th>Monthly credits</th><th>Computers</th></tr></thead><tbody>
+    <div class="card card-pad" style="margin-top:16px"><h2>Plans</h2><p class="muted small">Monthly credits, computers (Argus Personal) and the price shown on the plans page for each plan. Changes apply at once. What customers are charged is the Stripe price (Payments); set the shown price to match it.</p>
+      <form id="plans-form"><table class="table"><thead><tr><th>Plan</th><th>Price a month</th><th>Monthly credits</th><th>Computers</th></tr></thead><tbody>
         ${plans.map((p) => html`<tr><td><b>${p.label}</b>${p.per_seat ? html`<div class="muted small">per seat</div>` : ""}</td>
+          <td><input class="input" type="number" min="0" max="100000" data-plan="${p.plan}" data-key="price_monthly" value="${p.price_monthly}" style="max-width:110px" aria-label="${p.label} price a month"></td>
           <td><input class="input" type="number" min="0" max="1000000" data-plan="${p.plan}" data-key="monthly_credits" value="${p.monthly_credits}" style="max-width:130px" aria-label="${p.label} monthly credits"></td>
           <td><input class="input" type="number" min="1" max="20" data-plan="${p.plan}" data-key="max_devices" value="${p.max_devices}" style="max-width:90px" aria-label="${p.label} computers"></td></tr>`)}
       </tbody></table><button class="btn primary" type="submit" style="margin-top:8px">Save plans</button></form></div>`);
