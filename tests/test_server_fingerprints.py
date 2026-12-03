@@ -52,7 +52,23 @@ def test_client_hello_is_well_formed(probe):
     assert hello[0] == 0x16 and struct.unpack(">H", hello[3:5])[0] == len(hello) - 5  # one TLS record
     assert hello[5] == 1 and int.from_bytes(hello[6:9], "big") == len(hello) - 9  # a ClientHello
     assert b"example.com" in hello  # SNI
-    assert (b"\x00\x2b" in hello[-40:]) == (probe.version == "TLS_1.3" or probe.support == "1.2_SUPPORT")
+    assert (0x2B in _extension_types(hello)) == (probe.version == "TLS_1.3" or probe.support == "1.2_SUPPORT")
+
+
+def _extension_types(hello: bytes) -> list[int]:
+    """The ClientHello's extension types, read field by field (a byte search could match the random key share)."""
+    i = 9 + 2 + 32  # record + handshake headers, client version, random
+    i += 1 + hello[i]  # session id
+    i += 2 + int.from_bytes(hello[i : i + 2], "big")  # cipher suites
+    i += 1 + hello[i]  # compression methods
+    end = i + 2 + int.from_bytes(hello[i : i + 2], "big")
+    i += 2
+    types = []
+    while i < end:
+        types.append(int.from_bytes(hello[i : i + 2], "big"))
+        i += 4 + int.from_bytes(hello[i + 2 : i + 4], "big")
+    assert i == end  # the extensions fill the message exactly
+    return types
 
 
 def test_server_hello_parsing():

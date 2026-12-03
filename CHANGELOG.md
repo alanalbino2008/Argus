@@ -11,6 +11,10 @@
 ### Added
 - The accessibility audit also scans the desktop More sheet.
 
+### Fixed
+- A JARM test could fail at random when the random key share happened to contain the bytes it
+  searched for. It now reads the ClientHello's extensions one by one.
+
 ## [1.136.0] — The AI model, and what AI costs
 
 ### Changed
