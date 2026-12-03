@@ -14,13 +14,19 @@
   - Closing (its customer closed it, 1.140.0): read-only (409) until its data is deleted, or it is reopened.
   - Features a plan lacks (monitoring and watches, branded reports, playbooks) answer 403 with ``upgrade``.
   - People: Personal and Professional are for one person; Business pays per seat, one seat per member.
+  - Scheduled work (scans, watches, scheduled reports) runs only while the plan is live, includes monitoring,
+    and the workspace isn't closing (:func:`runs_scheduled`, 1.144.0). The schedules are kept and resume when
+    a plan allows them.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any
 
 from fastapi import HTTPException, Request
@@ -43,6 +49,7 @@ CLOSING = (
 )
 ENDED = "This workspace's plan has ended: it's read-only until a plan is chosen (Settings → Plan and billing)."
 CACHE_SECONDS = 20.0
+logger = logging.getLogger("argus.accounts.hosted")
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
@@ -90,18 +97,45 @@ def describe(account: dict[str, Any] | None) -> dict[str, Any]:
 
 async def state(request: Request, workspace_id: str) -> dict[str, Any]:
     """The workspace's plan: ``managed`` False when it isn't charged for."""
+    return await state_of(request.app.state, workspace_id)
+
+
+async def state_of(app_state: Any, workspace_id: str) -> dict[str, Any]:
+    """:func:`state` without a request (for background jobs)."""
     cached = _cache.get(workspace_id)
     if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
         return cached[1]
-    billing = await request.app.state.workspace_billing.get(workspace_id) if charging(request) else None
+    billing = await app_state.workspace_billing.get(workspace_id) if app_state.settings.hosted_plans else None
     if billing is None:
         result: dict[str, Any] = {"managed": False}
     else:
-        account = await request.app.state.subscribers.get(billing["account_id"]) if billing["account_id"] else None
-        workspace = await request.app.state.workspaces.get(workspace_id) or {}
+        account = await app_state.subscribers.get(billing["account_id"]) if billing["account_id"] else None
+        workspace = await app_state.workspaces.get(workspace_id) or {}
         result = {"managed": True, **describe(account), "billing": billing, "closing": workspace.get("closing")}
     _cache[workspace_id] = (time.monotonic(), result)
     return result
+
+
+async def runs_scheduled(app_state: Any, workspace_id: str | None) -> bool:
+    """Whether a workspace's scheduled work (scans, watches, scheduled reports) may run now.
+
+    On a server that charges for Argus, only while the workspace has a live plan that includes monitoring and
+    isn't closing. The schedules themselves are kept: they run again as soon as a plan allows them."""
+    if not workspace_id or not app_state.settings.hosted_plans:
+        return True
+    try:
+        plan = await state_of(app_state, workspace_id)
+    except Exception:  # can't tell: let it run rather than silently stop customers' monitoring
+        logger.exception("Plan check for scheduled work in %s failed", workspace_id)
+        return True
+    if not plan["managed"]:
+        return True
+    return bool(plan["active"] and not plan.get("closing") and "monitoring" in plan["features"])
+
+
+def scheduled_check(app_state: Any) -> Callable[[str | None], Awaitable[bool]]:
+    """:func:`runs_scheduled` bound to the app, for the schedulers."""
+    return partial(runs_scheduled, app_state)
 
 
 async def gate(request: Request, workspace_id: str, platform_admin: bool) -> None:

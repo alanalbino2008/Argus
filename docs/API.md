@@ -358,6 +358,10 @@ password resets, teams and `/api/connect/*`) was removed in 1.139.0.
 * `GET /api/pricing` (public) and `GET /api/plan`: each plan's `price` is `amount` (smallest currency
   unit), `currency`, `interval`, and `tax`: `exclusive` (tax is added at checkout), `inclusive`, or
   `null` (not set in Stripe). With `ARGUS_STRIPE_TAX` on, checkout adds VAT or sales tax.
+* Creating or changing monitors and watches (`/api/monitors`, `/api/cases/{id}/watches`,
+  `/api/cases/{id}/subjects/{id}/watch`, `/api/exposure/watches`, `/api/fingerprint-watches`,
+  `/api/brand-watches`) and report schedules needs a plan with monitoring: otherwise `403` with
+  `X-Argus-Plan: upgrade`. Scheduled runs are skipped while the plan doesn't allow them.
 
 ## Your data: export, closing a workspace, deleting an account
 

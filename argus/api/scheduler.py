@@ -56,11 +56,15 @@ class MonitorScheduler:
         self.settings = settings
         self.launch = launch
         self.running_scans = running_scans
+        # (workspace id) -> may its scheduled work run? Set on a server that charges for Argus (hosted.runs_scheduled)
+        self.plan_allows: Callable[[str | None], Awaitable[bool]] | None = None
 
     async def tick(self) -> list[str]:
         """Start every due monitor that fits under the concurrency cap; returns investigation ids."""
         launched: list[str] = []
         for monitor in await self.monitors.due():
+            if self.plan_allows is not None and not await self.plan_allows(monitor.get("workspace_id")):
+                continue  # its plan doesn't allow scheduled work now (kept for when it does)
             running = self.running_scans()
             if inspect.isawaitable(running):
                 running = await running

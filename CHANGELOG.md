@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.144.0] — Scheduled work follows the plan
+
+### Fixed
+- On a server that charges for Argus, scheduled work kept running for workspaces whose trial or plan had
+  ended, that were closing, or whose plan doesn't include monitoring (Personal). Monitors' scans; account,
+  person, breach, fingerprint and brand watches; and scheduled reports now run only while the plan allows
+  them. The schedules are kept and start again when it does.
+- Creating or changing fingerprint watches, brand watches and person watches now needs a plan with
+  monitoring, like the other watches (`403` with `upgrade`). Working on what a watch already found
+  (takedowns, opening a case) stays open to every plan.
+
 ## [1.143.0] — The status page
 
 ### Added

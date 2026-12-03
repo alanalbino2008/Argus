@@ -65,11 +65,14 @@ class ReportScheduler:
         self.board = board  # issues a workspace board report (see argus.api.executive_service)
         self.brand = brand  # issues a brand-protection report (see argus.api.campaign_routes)
         self._last_purge = 0.0
+        self.plan_allows: Any = None  # (workspace id) -> may its scheduled work run (hosted.runs_scheduled)
 
     async def tick(self) -> list[str]:
         """Run every due schedule this replica manages to claim; returns their outcomes."""
         outcomes: list[str] = []
         for schedule in await self.schedules.due():
+            if self.plan_allows is not None and not await self.plan_allows(schedule.get("workspace_id")):
+                continue  # its plan doesn't allow scheduled work now (kept for when it does)
             if not await self.schedules.claim(schedule["id"]):
                 continue  # another replica took it
             outcomes.append(await self.run(schedule))  # one at a time: renders are CPU-heavy

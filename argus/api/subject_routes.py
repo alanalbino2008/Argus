@@ -530,7 +530,11 @@ WATCH_POLL_SECONDS = 3600
 async def watch_tick(app: Any) -> list[str]:
     """Start the searches of the watches that are due. Each is claimed first, so one replica runs it."""
     started = []
+    from argus.accounts import hosted
+
     for row in await app.state.subjects.due():
+        if not await hosted.runs_scheduled(app.state, row.workspace_id):
+            continue  # its plan doesn't allow scheduled work now (kept for when it does)
         if not await app.state.subjects.claim_watch(row.id, WATCH_DAYS):
             continue
         case = await app.state.cases.info(row.case_id)

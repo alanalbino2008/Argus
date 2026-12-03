@@ -448,6 +448,12 @@ async def lifespan(app: FastAPI):
         else None
     )
     app.state.account_watcher = AccountWatcher(app.state.account_watches, app.state.cases, settings, app.state.audit)
+    # 1.144.0: on a server that charges for Argus, scheduled work runs only for workspaces whose plan allows it
+    from argus.accounts.hosted import scheduled_check
+
+    for job in (app.state.scheduler, app.state.report_scheduler, app.state.exposure_monitor,
+                app.state.fingerprint_watcher, app.state.brand_watcher, app.state.account_watcher):  # fmt: skip
+        job.plan_allows = scheduled_check(app.state)
     from argus.api.subject_routes import watch_forever as subject_watch_forever
 
     subject_watch_task = (

@@ -186,9 +186,16 @@ class AccountWatcher:
             capture = capture_url
         self.capture = capture
         self._running: set[asyncio.Task[Any]] = set()
+        self.plan_allows: Any = None  # (workspace id) -> may its scheduled work run (hosted.runs_scheduled)
 
     async def tick(self) -> list[dict[str, Any]]:
-        return [await self.check(watch) for watch in await self.repo.due() if await self.repo.claim(watch["id"])]
+        outcomes: list[dict[str, Any]] = []
+        for watch in await self.repo.due():
+            if self.plan_allows is not None and not await self.plan_allows(watch.get("workspace_id")):
+                continue  # its plan doesn't allow scheduled work now (kept for when it does)
+            if await self.repo.claim(watch["id"]):
+                outcomes.append(await self.check(watch))
+        return outcomes
 
     async def run_forever(self) -> None:
         while True:

@@ -338,6 +338,11 @@ administrator are never charged. The owner sees customers, revenue and credits o
 page, and the legal documents are published at `/legal/...`. Step by step:
 `docs/hosting/oracle-coolify.md`.
 
+Scheduled work (monitors' scans; account, person, breach, fingerprint and brand watches; scheduled reports)
+runs only for workspaces whose plan is live, includes monitoring (the trial, Professional and Business),
+and isn't closing. When a trial or plan ends, or a workspace moves to Personal, its schedules are kept but
+don't run, and they start again as soon as a plan allows them.
+
 #### Payments with Stripe
 
 1. In the Stripe dashboard, create a product for each plan with a **recurring** price (Personal,

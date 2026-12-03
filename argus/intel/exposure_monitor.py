@@ -78,6 +78,7 @@ class ExposureMonitor:
         self.suppliers = suppliers
         self.sources = sources or BreachSources(settings)
         self.darkweb = darkweb or DarkWebSources(settings)
+        self.plan_allows: Any = None  # (workspace id) -> may its scheduled work run (hosted.runs_scheduled)
         self.on_new = on_new  # e.g. open remediation tasks for qualifying findings
         self._last_purge = 0.0
         self._running: set[asyncio.Task[Any]] = set()
@@ -91,6 +92,8 @@ class ExposureMonitor:
         """Check every due watch this replica manages to claim; returns their outcomes."""
         outcomes: list[dict[str, Any]] = []
         for watch in await self.repo.due():
+            if self.plan_allows is not None and not await self.plan_allows(watch.get("workspace_id")):
+                continue  # its plan doesn't allow scheduled work now (kept for when it does)
             if not await self.repo.claim(watch["id"]):
                 continue  # another replica took it
             outcomes.append(await self.check(watch))

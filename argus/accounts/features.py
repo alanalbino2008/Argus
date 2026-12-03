@@ -3,7 +3,7 @@
 | Feature | Personal | Professional | Business |
 |---|---|---|---|
 | Investigations, cases, evidence, link chart, exports | yes | yes | yes |
-| Monitoring and watches (scheduled scans, account and breach watches, scheduled reports) | | yes | yes |
+| Monitoring and watches (scheduled scans; account, person, breach, fingerprint and brand watches; scheduled reports) | | yes | yes |
 | Branded reports (your logo and colours) | | yes | yes |
 | Playbooks | | yes | yes |
 
@@ -27,7 +27,10 @@ GATED: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^/api/monitors(/|$)"), "monitoring"),
     (re.compile(r"^/api/cases/[^/]+/watches(/|$)"), "monitoring"),
     (re.compile(r"^/api/exposure/watches(/|$)"), "monitoring"),
+    (re.compile(r"^/api/cases/[^/]+/subjects/[^/]+/watch$"), "monitoring"),
     (re.compile(r"^/api/reports/schedules(/|$)"), "monitoring"),
+    (re.compile(r"^/api/fingerprint-watches(/[^/]+(/run)?)?$"), "monitoring"),
+    (re.compile(r"^/api/brand-watches(/[^/]+(/run)?)?$"), "monitoring"),
     (re.compile(r"^/api/reports/branding(/|$)"), "branded_reports"),
     (re.compile(r"^/api/cases/[^/]+/playbooks$"), "playbooks"),
 ]  # members and seats are checked where people are added (hosted.check_seat)

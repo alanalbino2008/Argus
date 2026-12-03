@@ -305,6 +305,7 @@ class BrandWatcher:
         self.repo = repo
         self.settings = settings
         self.raise_alert = raise_alert
+        self.plan_allows: Any = None  # (workspace id) -> may its scheduled work run (hosted.runs_scheduled)
         # (kind, watch, event, message): the workspace's alert when a watch keeps failing (Phase 87)
         self.health_alert: Callable[[str, dict[str, Any], str, str], Awaitable[Any]] | None = None
         self.http_factory = http_factory or (lambda: outbound_client(settings, None))
@@ -471,6 +472,8 @@ class BrandWatcher:
     async def tick(self) -> list[dict[str, Any]]:
         outcomes: list[dict[str, Any]] = []
         for watch in await self.repo.due():
+            if self.plan_allows is not None and not await self.plan_allows(watch.get("workspace_id")):
+                continue  # its plan doesn't allow scheduled work now (kept for when it does)
             if not await self.repo.claim(watch["id"]):
                 continue  # another replica took it
             outcomes.append(await self.check(watch))
