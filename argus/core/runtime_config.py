@@ -159,6 +159,15 @@ FIELDS: list[Setting] = [
     ),
     Setting("trial_days", "accounts", "Free trial length (days)", "", "int", low=0, high=90),
     Setting(
+        "closure_grace_days",
+        "accounts",
+        "Days before a closed workspace is deleted",
+        "Customers can reopen or download it until then.",
+        "int",
+        low=1,
+        high=90,
+    ),
+    Setting(
         "companies_house_api_key",
         "sources",
         "UK Companies House API key",

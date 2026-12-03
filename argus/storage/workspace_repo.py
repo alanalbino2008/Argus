@@ -34,7 +34,10 @@ def _ws(row: WorkspaceRow, role: str | None = None) -> dict[str, Any]:
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "default": row.id == DEFAULT_WORKSPACE_ID,
         "created_by": row.created_by,
-    }
+        "closing": {"since": row.closing_at.isoformat(), "by": row.closing_by,
+                    "delete_after": row.delete_after.isoformat() if row.delete_after else None}
+        if row.closing_at else None,
+    }  # fmt: skip
     if role is not None:
         out["role"] = role
     return out
@@ -116,6 +119,31 @@ class WorkspaceRepository:
         async with self.db.session() as s, s.begin():
             result = await s.execute(delete(WorkspaceRow).where(WorkspaceRow.id == workspace_id))
         return (cast("CursorResult[Any]", result).rowcount or 0) > 0
+
+    # ------------------------------------------------------------------ closing (1.140.0)
+    async def mark_closing(self, workspace_id: str, by: str, delete_after: datetime) -> dict[str, Any] | None:
+        async with self.db.session() as s, s.begin():
+            row = await s.get(WorkspaceRow, workspace_id)
+            if row is None:
+                return None
+            row.closing_at, row.closing_by, row.delete_after = _now(), by[:320], delete_after
+            return _ws(row)
+
+    async def reopen(self, workspace_id: str) -> dict[str, Any] | None:
+        async with self.db.session() as s, s.begin():
+            row = await s.get(WorkspaceRow, workspace_id)
+            if row is None:
+                return None
+            row.closing_at = row.closing_by = row.delete_after = None
+            return _ws(row)
+
+    async def due_for_deletion(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Closing workspaces whose waiting time is over."""
+        stmt = select(WorkspaceRow).where(WorkspaceRow.delete_after.is_not(None),
+                                          WorkspaceRow.delete_after <= (now or _now()))  # fmt: skip
+        async with self.db.session() as s:
+            rows = (await s.execute(stmt)).scalars().all()
+        return [_ws(r) for r in rows]
 
     # ------------------------------------------------------------------ members
     async def members(self, workspace_id: str) -> list[dict[str, Any]]:

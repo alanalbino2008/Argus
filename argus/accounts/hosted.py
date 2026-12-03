@@ -11,6 +11,7 @@
   - Trial, active, or a failed payment still in its grace period: everything the plan includes.
   - Ended, cancelled or suspended: read-only (402). Deleting and exporting always work: people can take their
     data away.
+  - Closing (its customer closed it, 1.140.0): read-only (409) until its data is deleted, or it is reopened.
   - Features a plan lacks (monitoring and watches, branded reports, playbooks) answer 403 with ``upgrade``.
   - People: Personal and Professional are for one person; Business pays per seat, one seat per member.
 """
@@ -31,8 +32,15 @@ SELLABLE = ("personal", "professional", "business")
 LIVE = ("trialing", "active", "past_due")
 WRITE_METHODS = {"POST", "PUT", "PATCH"}
 # always allowed, whatever the plan: taking data away, and choosing or paying for a plan
-ALWAYS = re.compile(r"(/export|/report|/bundle|/download|/evidence-bundle)(/|$|\?)|^/api/(plan|account|signin)")
+ALWAYS = re.compile(
+    r"(/export|/report|/bundle|/download|/evidence-bundle)(/|$|\?)"
+    r"|^/api/(plan|account|signin|workspace-data)"
+)
 NO_PLAN = "Choose a plan to start working in this workspace: Settings → Plan and billing."
+CLOSING = (
+    "This workspace is closing: it's read-only until its data is deleted. Reopen it under Settings → "
+    "Your data to keep it."
+)
 ENDED = "This workspace's plan has ended: it's read-only until a plan is chosen (Settings → Plan and billing)."
 CACHE_SECONDS = 20.0
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -90,7 +98,8 @@ async def state(request: Request, workspace_id: str) -> dict[str, Any]:
         result: dict[str, Any] = {"managed": False}
     else:
         account = await request.app.state.subscribers.get(billing["account_id"]) if billing["account_id"] else None
-        result = {"managed": True, **describe(account), "billing": billing}
+        workspace = await request.app.state.workspaces.get(workspace_id) or {}
+        result = {"managed": True, **describe(account), "billing": billing, "closing": workspace.get("closing")}
     _cache[workspace_id] = (time.monotonic(), result)
     return result
 
@@ -105,6 +114,8 @@ async def gate(request: Request, workspace_id: str, platform_admin: bool) -> Non
     plan = await state(request, workspace_id)
     if not plan["managed"]:
         return
+    if plan.get("closing"):
+        raise HTTPException(status_code=409, detail=CLOSING, headers={"X-Argus-Plan": "closing"})
     if not plan["chosen"]:
         raise HTTPException(status_code=402, detail=NO_PLAN, headers={"X-Argus-Plan": "required"})
     if not plan["active"]:

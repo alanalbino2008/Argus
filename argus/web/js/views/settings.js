@@ -206,6 +206,30 @@ export function initSettings(el) {
       } else if (act === "scim-unmap") {
         await api.put("/api/scim/group-roles", { group: btn.dataset.group, workspace_id: btn.dataset.ws, role: null });
         toast("Mapping removed: its members lose that access", "success");
+      } else if (act === "data-export") {
+        btn.disabled = true;
+        btn.textContent = "Preparing your download…";
+        try {
+          const slug = state.workspace?.slug || "workspace";
+          await download("/api/workspace-data/export", `argus-${slug}.zip`);
+          toast("Your data is downloaded", "success");
+        } finally { btn.disabled = false; btn.textContent = "Download everything"; }
+        return;
+      } else if (act === "workspace-close") {
+        const typed = $("#close-confirm")?.value.trim() || "";
+        if (typed !== (data.closure?.workspace?.name || "").trim()) { toast("Type the workspace's name exactly to close it", "error"); return; }
+        if (!(await confirmDialog({ title: "Close this workspace?", message: `Your subscription is cancelled now and the workspace becomes read-only. Everything in it is deleted for good after ${data.closure.grace_days} days; until then you can reopen it.`, confirm: "Close workspace", danger: true }))) return;
+        const r = await api.post("/api/workspace-data/close", { confirm: typed });
+        toast(`Closing: everything is deleted on ${formatDate(r.closing.delete_after)}`, "success", 8000);
+      } else if (act === "workspace-reopen") {
+        await api.post("/api/workspace-data/reopen");
+        toast("Reopened: choose a plan to carry on working", "success");
+      } else if (act === "account-delete") {
+        const typed = $("#delete-me-confirm")?.value.trim() || "";
+        if (!(await confirmDialog({ title: "Delete your account?", message: "You leave every workspace you're in and can't sign in again. Their data stays with them.", confirm: "Delete my account", danger: true }))) return;
+        await api.post("/api/account/delete", { confirm: typed });
+        location.assign("/");
+        return;
       } else if (act === "profile-save") {
         const r = await api.patch("/api/account", { first_name: $("#acct-p-first").value, last_name: $("#acct-p-last").value, preferred_name: $("#acct-p-preferred").value });
         toast("Saved", "success");
@@ -451,9 +475,10 @@ export async function refresh() {
     state.me?.auth === "session" ? api.get("/api/account").catch(() => null) : null,
     state.workspace && state.me?.auth === "session" ? api.get("/api/plan").catch(() => null) : null,
     state.me?.onboarding?.customer ? api.get("/api/account/details").catch(() => null) : null,
+    wsAdmin ? api.get("/api/workspace-data").catch(() => null) : null,
   ];
-  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details] = await Promise.all(tasks);
-  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details };
+  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure] = await Promise.all(tasks);
+  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure };
   if (logoUrl) URL.revokeObjectURL(logoUrl);
   logoUrl = null;
   if (branding?.has_logo) {
@@ -567,6 +592,27 @@ function accountCard() {
         <button class="btn sm ghost" data-act="recovery-new">New recovery codes</button>
         <div id="acct-codes" hidden></div></div>
     </div>
+    ${a.sign_in === "password" && !a.owner && !state.me?.platform_admin && !data.details?.customer ? html`<details class="plan-details" style="margin-top:14px"><summary class="small"><b>Delete your account</b> <span class="muted">leave every workspace and stop signing in</span></summary>
+      <p class="muted small">The workspaces you're in keep their data; only your sign-in and your place in them go.</p>
+      <div class="field-row"><div class="field"><label class="label" for="delete-me-confirm">Type your email address to confirm</label><input id="delete-me-confirm" class="input" type="email" autocomplete="off" maxlength="320"></div>
+        <button class="btn sm danger" data-act="account-delete">Delete my account</button></div></details>` : ""}
+  </div>`;
+}
+
+// 1.140.0: take everything away, or close the workspace (its data is deleted after a waiting time).
+function dataCard() {
+  const c = data.closure;
+  if (!c) return "";
+  const closing = c.closing;
+  return html`<div class="card card-pad" style="margin-top:16px">
+    <div class="card-head wrap"><div><h2>${ico("download")}Your data</h2><p class="muted small">Download everything in this workspace: cases, scans and findings, evidence files, monitors, alerts, reports, notes and its audit log, as one zip of readable files. API keys and other secrets are left out.</p></div>
+      <button class="btn sm" data-act="data-export">Download everything</button></div>
+    ${closing ? html`<div class="callout warn" style="margin:10px 0">${ico("alert")}<span><b>This workspace is closing.</b> It's read-only, and everything in it is deleted on <b>${formatDate(closing.delete_after)}</b>. Download it before then, or reopen it to keep it.</span></div>
+      ${c.can_close ? html`<button class="btn sm" data-act="workspace-reopen">Reopen this workspace</button>` : ""}`
+    : c.can_close ? html`<details class="plan-details" style="margin-top:8px"><summary class="small"><b>Close this workspace</b> <span class="muted">cancel your subscription and delete everything</span></summary>
+      <p class="muted small">Your subscription is cancelled at once, so nothing more is charged. The workspace becomes read-only, and after ${c.grace_days} days everything in it is deleted for good, with the sign-ins of people who aren't in another workspace. Until then you can reopen it. Your invoices stay with Stripe, and the server keeps its audit log and billing records as the law requires.</p>
+      ${c.legal_holds.length ? html`<div class="callout warn" style="margin:10px 0">${ico("alert")}<span>${c.legal_holds.length} case(s) are on legal hold, so this workspace can't be closed until the hold is released.</span></div>` : html`<div class="field-row"><div class="field"><label class="label" for="close-confirm">Type <b>${c.workspace.name}</b> to confirm</label><input id="close-confirm" class="input" autocomplete="off" maxlength="200"></div>
+        <button class="btn sm danger" data-act="workspace-close">Close workspace</button></div>`}</details>` : ""}
   </div>`;
 }
 
@@ -1057,6 +1103,7 @@ function render() {
     ${vaultCard()}
     ${workspacesCard()}
     ${workspacePlanCard()}
+    ${dataCard()}
     ${accountCard()}
     ${sessionsCard()}
     ${quotaCard()}

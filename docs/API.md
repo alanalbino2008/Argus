@@ -353,6 +353,28 @@ All of these answer `404` unless *Charge for Argus on this server* (`ARGUS_HOSTE
 desktop app's account service (licences, `/api/accounts/token`, `/signup`, `/refresh`, `/sign-out`,
 password resets, teams and `/api/connect/*`) was removed in 1.139.0.
 
+## Your data: export, closing a workspace, deleting an account
+
+* `GET /api/workspace-data/export` (workspace admin): everything in the workspace as a zip: a JSON Lines
+  file per kind of record under `data/`, evidence files under `evidence/<capture>/`, `members.json`,
+  `manifest.json` and a README. API keys, notification and audit-stream settings and sealed secrets
+  are left out. One export at a time per workspace (`409` while one is being made).
+* `GET /api/workspace-data` (workspace admin): `can_close`, `closing` (`since`, `by`,
+  `delete_after`) or `null`, `grace_days`, and `legal_holds` (case titles that block closing).
+* `POST /api/workspace-data/close` (`confirm`: the workspace's name): the customer who pays for the
+  workspace closes it. Its Stripe subscription is cancelled at once, it becomes read-only (writes answer
+  `409` with `X-Argus-Plan: closing`), and after `ARGUS_CLOSURE_GRACE_DAYS` everything in it is
+  deleted, with the accounts of people in no other workspace. `409` while a case is on legal hold.
+  Only on a server that charges for Argus (`404` otherwise).
+* `POST /api/workspace-data/reopen`: keep it after all, before the data is deleted (a plan is needed
+  again to work in it).
+* `POST /api/account/delete` (`confirm`: your email): delete your own account and leave every
+  workspace. `409` for the person who pays for a workspace (they close it instead), the owner, platform
+  administrators and single sign-on accounts.
+
+These always work, whatever the workspace's plan. The audit log, AI usage records and billing
+records are kept when a workspace is deleted.
+
 ## Investigator safety (routes)
 
 ```bash

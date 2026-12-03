@@ -272,6 +272,10 @@ class Settings(BaseSettings):
         "ARGUS_ENCRYPTION_KEY). Nothing new uses it.",
     )
     trial_days: int = Field(default=14, ge=1, le=90, description="Charging for Argus: length of a free trial")
+    closure_grace_days: int = Field(
+        default=14, ge=1, le=90,
+        description="Charging for Argus: days between a customer closing their workspace and its data being deleted",
+    )  # fmt: skip
     opencorporates_api_key: SecretStr | None = Field(
         default=None, description="OpenCorporates API token: company registers of about 140 countries"
     )

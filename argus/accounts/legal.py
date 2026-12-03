@@ -63,6 +63,7 @@ def values(settings: Any) -> dict[str, str]:
         "email_location": (email.split("|")[1].strip() if "|" in email else "[location]"),
         "version": published(settings) or "draft",
         "trial_days": str(settings.trial_days),
+        "closure_days": str(getattr(settings, "closure_grace_days", 14)),
     }
 
 

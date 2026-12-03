@@ -89,6 +89,12 @@ class StripeHandler(BaseHTTPRequestHandler):
         self._record({})
         if self.path.startswith("/v1/customers/"):
             return self._send(200, {"id": self.path.rsplit("/", 1)[1], "deleted": True})
+        if self.path.startswith("/v1/subscriptions/"):  # cancel now
+            sub = self.server.subscriptions.get(self.path.rsplit("/", 1)[1])
+            if sub is None:
+                return self._send(404, {"error": {"message": "No such subscription"}})
+            sub["status"] = "canceled"
+            return self._send(200, sub)
         return self._send(404, {"error": {"message": "nope"}})
 
     def _send(self, status, payload):

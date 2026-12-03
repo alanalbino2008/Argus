@@ -1,10 +1,10 @@
 # Terms of Service
 
-**Version {{version}}.** These terms are an agreement between you and **{{company}}**{{company_number_text}} ("we", "us"), {{address_text}}. They apply when you create an Argus account, use Argus Personal, or buy a plan or credits. Please read them with the [Acceptable Use Policy](/legal/acceptable-use) and the [Privacy Policy](/legal/privacy), which are part of them.
+**Version {{version}}.** These terms are an agreement between you and **{{company}}**{{company_number_text}} ("we", "us"), {{address_text}}. They apply when you create an Argus account, use Argus, or buy a plan. Please read them with the [Acceptable Use Policy](/legal/acceptable-use) and the [Privacy Policy](/legal/privacy), which are part of them.
 
 ## 1. What Argus is
 
-Argus is investigation software. **Argus Personal** runs on your own computer and keeps your cases there. Your **Argus account** (held by us) unlocks it, keeps your plan and credits, and, if you use them, passes your lookups to paid data sources (**Argus Connect**) and your chosen case material to an AI model (the **AI analyst**).
+Argus is investigation software that we run for you. Your **workspace** holds your cases, evidence, scans and notes on our servers. Argus runs the lookups and scans you ask for against public and paid data sources, and, when you ask it to, sends case material you choose to an AI model (the **AI analyst**).
 
 ## 2. Who may use Argus
 
@@ -14,17 +14,17 @@ Argus is investigation software. **Argus Personal** runs on your own computer an
 
 ## 3. Your account
 
-- Keep your password private and your computers secure. Tell us at {{contact}} straight away if you think someone else has used your account.
-- You are responsible for what is done with your account, including by members of a Business team you manage.
-- A plan allows a set number of computers. Signing out a computer frees its place.
+- Keep your password and authenticator private. Tell us at {{contact}} straight away if you think someone else has used your account.
+- You are responsible for what is done in your workspace, including by the people you add to it.
+- Personal and Professional plans are for one person. Business plans are paid per person (a seat) in the workspace.
 
 ## 4. Plans, trials, payment and credits
 
 - **Trials** last {{trial_days}} days and need no payment. When a trial ends, new work stops until you choose a plan; your cases stay readable and exportable.
-- **Plans renew automatically** each period until cancelled. You can cancel at any time in Settings; the plan then runs to the end of the period you've paid for. Business plans are charged per seat, and may include a one-off set-up fee shown before you pay.
+- **Plans renew automatically** each period until cancelled. You can cancel at any time in Settings → *Plan and billing*; the plan then runs to the end of the period you've paid for. Business plans are charged per seat.
 - Payments are taken by our payment provider, Stripe. We never see or store your card details.
-- **Credits** pay for Argus Connect lookups and AI analyst requests. Your plan's monthly allowance renews each month and doesn't carry over; credits you buy don't expire while your account is open.
-- Prices are shown before you pay and may change; a change applies from your next renewal, with at least 30 days' notice for subscriptions.
+- **Credits** pay for AI analyst requests. Your plan's monthly allowance renews each month and doesn't carry over.
+- Prices are shown before you pay, with any tax we must charge, and may change; a change applies from your next renewal, with at least 30 days' notice for subscriptions.
 - Refunds follow our [Refunds and Cancellation policy](/legal/refunds).
 - If a payment fails, you keep access while the payment provider retries. If a payment is disputed, the account is put on hold until the dispute is settled.
 
@@ -34,9 +34,9 @@ Argus is investigation software. **Argus Personal** runs on your own computer an
 - **You are responsible for the information you collect** with Argus. For data protection law, you (or your organisation) decide why and how it's processed: you are its controller. That means you must have a lawful basis, keep only what you need for as long as you need it, keep it secure, and respect the rights of the people it's about.
 - You must follow the laws that apply to you and to your investigation, and the terms of the sources you use.
 
-## 6. Where your cases are
+## 6. Your cases and your data
 
-Argus Personal keeps your cases, evidence and notes on your computer. We don't have them, can't see them, and can't recover them for you: keep backups (Settings → Backups). We only receive what's described in the [Privacy Policy](/legal/privacy): your account details, and the lookups and AI analyst requests you send through your account.
+Your workspace's cases, evidence and notes are stored on our servers, encrypted, and backed up. We process them only to provide Argus to you, as set out in the [Data Processing Agreement](/legal/dpa), which is part of these terms. You can download everything in your workspace at any time (Settings → *Your data*), including after your plan ends.
 
 ## 7. Sources and results
 
@@ -46,12 +46,12 @@ Argus Personal keeps your cases, evidence and notes on your computer. We don't h
 
 ## 8. Our software and your content
 
-- Argus, its software and its documentation belong to us and our licensors. While your account is in good standing, we give you a non-exclusive, non-transferable right to install and use Argus Personal for the purposes in these terms. Don't copy, resell, reverse-engineer or get around Argus's licence or safety checks, except where the law allows it.
+- Argus, its software and its documentation belong to us and our licensors. While your account is in good standing, we give you a non-exclusive, non-transferable right to use Argus for the purposes in these terms. Don't resell access to it, copy it, reverse-engineer it or get around its safety checks, except where the law allows it.
 - Your cases and your work product are yours.
 
 ## 9. Suspending and closing accounts
 
-- You can delete your account at any time in Settings. Your cases stay on your computer.
+- You can close your workspace at any time: Settings → *Your data* → *Close this workspace*. Your subscription is cancelled at once, the workspace becomes read-only, and after {{closure_days}} days everything in it is deleted. Until then you can reopen it or download it. Someone in another person's workspace can delete their own account in Settings.
 - We may suspend or close an account, without refund where the law allows, if it's used against these terms or the Acceptable Use Policy, if a payment is disputed or unpaid, or if the law or a court requires it. Where we safely can, we'll tell you why first.
 - Where the law requires it, we may report serious misuse to the authorities.
 

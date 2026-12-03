@@ -79,7 +79,7 @@ export async function openImageSearch(caseId, preset = "") {
   const root = modal("Reverse image search", "Where else a picture appears on the web: other profiles using the same photo, the site it was first published on, older copies.",
     html`<form id="image-form" class="filters"><input class="input" id="image-url" placeholder="The picture's web address: https://…/photo.jpg" value="${preset}" style="flex:1;min-width:220px" aria-label="Picture address" required>
       <button class="btn primary" type="submit">${ico("search")}${status.tineye ? "Search with TinEye" : "Show search links"}</button></form>
-      ${status.tineye ? "" : html`<p class="muted small" style="margin-top:6px">TinEye results inside Argus need a TinEye key (in Argus Personal: Settings → Your own API keys; on a shared server, your administrator adds it) or an Argus account with credits. The links below work without one.</p>`}
+      ${status.tineye ? "" : html`<p class="muted small" style="margin-top:6px">TinEye results inside Argus need the server's TinEye key, which its owner adds. The links below work without one.</p>`}
       <div id="image-links" style="margin-top:10px"></div><div id="image-out" style="margin-top:12px"></div>`);
   const out = $("#image-out", root);
   $("#image-url", root).focus();

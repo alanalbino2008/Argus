@@ -73,6 +73,7 @@ from argus.api.campaign_routes import issue_brand_report
 from argus.api.campaign_routes import router as campaign_router
 from argus.api.case_report_routes import router as case_report_router
 from argus.api.case_routes import router as case_router
+from argus.api.closure_routes import router as closure_router
 from argus.api.compliance_routes import router as compliance_router
 from argus.api.csp_routes import router as csp_router
 from argus.api.deps import (
@@ -459,6 +460,10 @@ async def lifespan(app: FastAPI):
     app.state.mailer = Mailer(settings)
     app.state.owner_alerts = OwnerAlerts(app)
     alerts_task = asyncio.create_task(app.state.owner_alerts.run_forever(), name="owner-alerts")
+    from argus.accounts.closure import Closures
+
+    app.state.closures = Closures(app)
+    closures_task = asyncio.create_task(app.state.closures.run_forever(), name="closed-workspaces")
     from argus.intel.retention import Retention
     from argus.security.audit_stream import AuditStreams
 
@@ -514,6 +519,7 @@ async def lifespan(app: FastAPI):
                 vault_task,
                 backup_task,
                 alerts_task,
+                closures_task,
                 key_expiry_task,
                 retention_task,
                 audit_stream_task,
@@ -702,6 +708,7 @@ app.include_router(security_router)
 app.include_router(auth_router)
 app.include_router(account_auth_router)
 app.include_router(sign_in_buttons_router)
+app.include_router(closure_router)
 app.include_router(plan_router)
 app.include_router(workspace_router)
 app.include_router(monitor_router)

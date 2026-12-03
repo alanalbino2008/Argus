@@ -365,6 +365,17 @@ page, and the legal documents are published at `/legal/...`. Step by step:
 Try it first with test keys (`sk_test_...`) and Stripe's test cards. Card details never reach
 Argus: customers pay on Stripe's own pages.
 
+#### Customers' data: export and closing
+
+Every workspace administrator can download everything in the workspace (Settings → *Your data*). The
+customer who pays for a workspace can close it there: its subscription is cancelled at once, it
+becomes read-only, and after `ARGUS_CLOSURE_GRACE_DAYS` (default 14; owner console: Accounts and
+trials) a background job deletes everything in it, and the accounts of people in no other workspace.
+Kept: the audit log (its hash chain must stay whole), the AI usage records and the billing account
+with its payments (tax law). The legal documents promise that deleted data leaves your backups within
+35 days: keep backups for no longer than that (`ARGUS_BACKUP_KEEP`, or your database's point-in-time
+recovery window).
+
 #### Email Argus sends
 
 With an SMTP server set (`ARGUS_SMTP_HOST` and friends, as for notifications), Argus emails sign-in

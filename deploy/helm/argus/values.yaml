@@ -147,6 +147,8 @@ config:
   secUserAgent: ""               # "Organisation contact@email": the SEC requires it; "" = EDGAR off
   ownerEmail: ""                 # your email: the only person who can open the owner console (account menu → Owner console)
   trialDays: 14
+  # Days between a customer closing their workspace and its data being deleted (1.140.0).
+  closureGraceDays: 14
   # Charging for Argus: the Stripe price ids on sale. Prices themselves are set in Stripe.
   stripePricePersonal: ""        # e.g. price_1Q...
   stripePriceProfessional: ""

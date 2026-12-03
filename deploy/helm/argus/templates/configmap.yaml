@@ -25,6 +25,7 @@ data:
   ARGUS_SEC_USER_AGENT: {{ .Values.config.secUserAgent | quote }}
   ARGUS_OWNER_EMAIL: {{ .Values.config.ownerEmail | default "" | quote }}
   ARGUS_TRIAL_DAYS: {{ .Values.config.trialDays | quote }}
+  ARGUS_CLOSURE_GRACE_DAYS: {{ .Values.config.closureGraceDays | quote }}
   ARGUS_STRIPE_PRICE_PERSONAL: {{ .Values.config.stripePricePersonal | default "" | quote }}
   ARGUS_STRIPE_PRICE_PROFESSIONAL: {{ .Values.config.stripePriceProfessional | default "" | quote }}
   ARGUS_STRIPE_PRICE_BUSINESS: {{ .Values.config.stripePriceBusiness | default "" | quote }}

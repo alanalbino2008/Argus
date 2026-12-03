@@ -196,6 +196,15 @@ class UserRepository:
             if row is not None and row.email_verified_at is None:
                 row.email_verified_at = _now()
 
+    async def delete(self, user_id: str) -> bool:
+        """Delete an account; its sessions and linked sign-ins go with it."""
+        async with self.db.session() as s, s.begin():
+            row = await s.get(UserRow, user_id)
+            if row is None:
+                return False
+            await s.delete(row)
+        return True
+
     async def set_profile(self, user_id: str, *, first_name: str | None = None, last_name: str | None = None,
                           preferred_name: str | None = None) -> dict[str, Any] | None:  # fmt: skip
         async with self.db.session() as s, s.begin():

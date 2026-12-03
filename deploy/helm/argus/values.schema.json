@@ -269,6 +269,12 @@
         "trialDays": {
           "type": "integer"
         },
+        "closureGraceDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90,
+          "description": "Days between a customer closing their workspace and its data being deleted."
+        },
         "licenceOfflineDays": {
           "type": "integer",
           "description": "Ignored since 1.139.0 (the desktop app's account service was removed)."

@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.140.0] — Your data: export and closing a workspace
+
+### Added
+- **Download everything** (Settings → *Your data*, `GET /api/workspace-data/export`): every record in
+  the workspace as readable JSON Lines, its evidence files, its members and a manifest, in one zip.
+  Secrets are left out. Works whatever the plan, also while a workspace is closing.
+- **Close this workspace** (`POST /api/workspace-data/close`): the paying customer cancels their
+  subscription at once; the workspace is read-only, and after `ARGUS_CLOSURE_GRACE_DAYS` (default 14,
+  owner console and Helm `config.closureGraceDays`) everything in it is deleted, with the accounts of
+  people in no other workspace. It can be reopened until then. Blocked by legal holds.
+- **Delete your account** (`POST /api/account/delete`) for people in someone else's workspace.
+
+### Changed
+- The legal documents (Terms, Privacy, Data Processing Agreement, Refunds, Subprocessors) describe the
+  hosted service instead of the desktop app: cases are stored on the server, how to export them and
+  close a workspace, and what is kept (audit log, billing records). Credit packs are gone from them.
+
+### Upgrading
+- Migration `0049` adds three columns to `workspaces`.
+- The legal documents now promise deleted data leaves backups within 35 days: keep backups no longer.
+
 ## [1.139.0] — Billing is hosted billing
 
 ### Removed

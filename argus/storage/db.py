@@ -141,6 +141,10 @@ class WorkspaceRow(Base):
     slug: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # closing (1.140.0): its customer asked to close it; everything in it is deleted after ``delete_after``
+    closing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closing_by: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
 
 class WorkspaceBillingRow(Base):
