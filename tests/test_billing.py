@@ -51,6 +51,7 @@ class StripeHandler(BaseHTTPRequestHandler):
                 return self._send(404, {"error": {"message": "No such price"}})
             amount, interval = amounts[pid]
             return self._send(200, {"id": pid, "unit_amount": amount, "currency": "gbp",
+                                    "tax_behavior": "exclusive" if pid == "price_pro" else "unspecified",
                                     "recurring": {"interval": interval} if interval else None})  # fmt: skip
         if path.path.startswith("/v1/subscriptions/"):
             sub = s.subscriptions.get(path.path.rsplit("/", 1)[1])
@@ -70,6 +71,12 @@ class StripeHandler(BaseHTTPRequestHandler):
         self._record(form)
         if self.path == "/v1/checkout/sessions":
             return self._send(200, {"id": "cs_test_1", "url": "https://checkout.stripe.com/c/pay/cs_test_1"})
+        if self.path == "/v1/customers":
+            return self._send(200, {"id": "cus_prefilled", "email": form.get("email")})
+        if self.path.startswith("/v1/customers/") and self.path.endswith("/tax_ids"):
+            if form.get("value", "").startswith("BAD"):
+                return self._send(400, {"error": {"message": "Invalid value for gb_vat."}})
+            return self._send(200, {"id": "txi_1", "type": form.get("type"), "value": form.get("value")})
         if self.path == "/v1/billing_portal/sessions":
             return self._send(200, {"url": "https://billing.stripe.com/p/session/test_1"})
         if self.path.startswith("/v1/subscriptions/"):  # change a plan or its seats in place

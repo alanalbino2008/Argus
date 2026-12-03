@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.141.0] — VAT and sales tax with Stripe Tax
+
+### Added
+- **Stripe Tax** (`ARGUS_STRIPE_TAX`, owner console Payments, Helm `config.stripeTax`): checkout adds
+  VAT or sales tax from the billing address, requires the address, and takes VAT and tax numbers.
+- A business's address and VAT number from *Billing details* are filled in on its Stripe customer before
+  its first payment (`gb_vat`, `eu_vat`, `ch_vat`, `no_vat`, `au_abn`).
+- Prices show "plus tax" or "tax included" from the Stripe price's tax behaviour (`price.tax`).
+
 ## [1.140.0] — Your data: export and closing a workspace
 
 ### Added

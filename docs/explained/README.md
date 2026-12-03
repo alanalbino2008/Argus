@@ -139,3 +139,4 @@ designed that way, and how it was tested. Newest last.
 | 138 | [One edition: Argus is a server (the desktop app and Argus Personal are removed)](138-one-edition.md) |
 | 139 | [Billing is hosted billing: the desktop account service is gone](139-hosted-billing-only.md) |
 | 140 | [Customers take their data away, and close their workspace](140-export-and-close.md) |
+| 141 | [VAT and sales tax with Stripe Tax](141-stripe-tax.md) |

@@ -362,6 +362,24 @@ page, and the legal documents are published at `/legal/...`. Step by step:
    * `ARGUS_STRIPE_PRICE_BUSINESS_SETUP` (optional): a **one-off** price charged once, with the
      first Business payment.
 
+#### Tax (VAT and sales tax)
+
+With `ARGUS_STRIPE_TAX=true` (owner console: Payments → *Collect tax with Stripe Tax*; Helm
+`config.stripeTax`), Stripe works out the tax on each payment from the customer's billing address:
+
+1. In Stripe, turn on **Stripe Tax** (Settings → Tax), set your business's address and add a
+   **registration** for each place you must collect tax (for example UK VAT). Stripe charges a
+   fee per transaction for this.
+2. Give each plan's price a **tax behaviour**: *exclusive* (tax added on top: Argus shows "plus
+   tax") or *inclusive* (tax included in the price: "tax included"). Software is usually tax code
+   `txcd_10103001` (SaaS, business use).
+3. Turn the setting on. Checkout then asks for the billing address and lets businesses enter a
+   VAT or tax number (reverse charge where it applies). A business that gave its address and VAT
+   number in Argus starts with them filled in.
+
+Subscriptions that started before tax was turned on keep their old settings: turn on automatic tax
+for them in the Stripe dashboard if they need it.
+
 Try it first with test keys (`sk_test_...`) and Stripe's test cards. Card details never reach
 Argus: customers pay on Stripe's own pages.
 

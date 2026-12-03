@@ -45,7 +45,7 @@ function pricing(info) {
     list.append(el("li", {}, `${p.monthly_credits.toLocaleString()} AI analyst credits a month${p.per_seat ? " per person" : ""}`));
     if (p.plan !== "business") list.append(el("li", {}, "One person"));
     else list.append(el("li", {}, "Add or remove people any time"));
-    const price = el("div", { class: "plan-price" }, el("b", {}, money(p.price)), " ", el("span", { class: "muted small" }, `a month${p.per_seat ? " per person" : ""}`));
+    const price = el("div", { class: "plan-price" }, el("b", {}, money(p.price)), " ", el("span", { class: "muted small" }, `a month${p.per_seat ? " per person" : ""}${p.price?.tax === "exclusive" ? " plus tax" : p.price?.tax === "inclusive" ? ", tax included" : ""}`));
     const cta = el("a", { class: `btn wide ${p.plan === "professional" ? "primary" : ""}`, href: info.signup ? "/?signup=1" : "/?signin" }, info.signup ? `Start with ${p.label}` : "Sign in");
     const card = el("div", { class: `plan-card ${p.plan === "professional" ? "featured" : ""}` });
     if (p.plan === "professional") card.append(el("span", { class: "pill accent plan-tag" }, "Recommended"));

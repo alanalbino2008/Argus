@@ -321,6 +321,11 @@ class Settings(BaseSettings):
     stripe_price_business_setup: str = Field(
         default="", description="Charging for Argus: optional one-off Stripe price charged when a Business plan starts"
     )
+    stripe_tax: bool = Field(
+        default=False,
+        description="Charging for Argus: Stripe Tax works out and collects sales tax and VAT at checkout (turn on "
+        "Stripe Tax and register where you must collect tax in the Stripe dashboard first)",
+    )
     owner_email: str = Field(
         default="", description="The email of this server's owner: the only person who can open the owner console"
     )

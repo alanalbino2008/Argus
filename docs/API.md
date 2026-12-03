@@ -353,6 +353,12 @@ All of these answer `404` unless *Charge for Argus on this server* (`ARGUS_HOSTE
 desktop app's account service (licences, `/api/accounts/token`, `/signup`, `/refresh`, `/sign-out`,
 password resets, teams and `/api/connect/*`) was removed in 1.139.0.
 
+## Plans and prices
+
+* `GET /api/pricing` (public) and `GET /api/plan`: each plan's `price` is `amount` (smallest currency
+  unit), `currency`, `interval`, and `tax`: `exclusive` (tax is added at checkout), `inclusive`, or
+  `null` (not set in Stripe). With `ARGUS_STRIPE_TAX` on, checkout adds VAT or sales tax.
+
 ## Your data: export, closing a workspace, deleting an account
 
 * `GET /api/workspace-data/export` (workspace admin): everything in the workspace as a zip: a JSON Lines

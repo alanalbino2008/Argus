@@ -295,6 +295,8 @@ async def plan_checkout(body: Choice, request: Request, ws: WorkspaceContext = D
         changed = await _change(request, account, live, plan=body.plan, seats=seats)
         await audit(request, ws.principal, "plan.changed", ws.id, details={"plan": body.plan, "seats": seats})
         return {"changed": True, **hosted.describe(changed)}
+    if request.app.state.settings.stripe_tax:
+        account = await _tax_customer(request, ws, billing, account)
     back = f"{public_base_url(request)}/?plan=1"  # Stripe adds &billing=done or &billing=cancelled
     page = await create_checkout(request, account, f"plan:{body.plan}", body.seats, back,
                                  metadata={"workspace_id": ws.id})  # fmt: skip
@@ -328,6 +330,49 @@ async def change_seats(body: Seats, request: Request, ws: WorkspaceContext = Dep
     changed = await _change(request, account, live, plan="business", seats=body.seats)
     await audit(request, ws.principal, "plan.seats", ws.id, details={"seats": body.seats})
     return {"changed": True, **hosted.describe(changed)}
+
+
+# ---------------------------------------------------------------------------- tax (1.141.0)
+EU = {"AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU",
+      "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"}  # fmt: skip
+TAX_ID_TYPES = {"GB": "gb_vat", "CH": "ch_vat", "NO": "no_vat", "AU": "au_abn", **dict.fromkeys(EU, "eu_vat")}
+
+
+def tax_id_type(country: str) -> str | None:
+    """Stripe's type for a VAT or tax number from this country, when it has a simple one."""
+    return TAX_ID_TYPES.get((country or "").upper())
+
+
+async def _tax_customer(request: Request, ws: WorkspaceContext, billing: dict[str, Any],
+                        account: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+    """With Stripe Tax on, a first payment starts from a Stripe customer that already has the address and tax
+    number given in Argus, so tax is right first time and a business needn't type them again. Best effort: if
+    Stripe refuses a detail, the buyer enters it on Stripe's page instead."""
+    if str(account.get("billing_reference") or "").startswith("cus_") or not billing.get("address"):
+        return account
+    settings = request.app.state.settings
+    address = billing["address"]
+    user = await request.app.state.users.get(ws.principal.user_id or "") or {}
+    name = billing.get("business_name") or user.get("name") or account.get("name") or account["email"]
+    data = {"email": account["email"], "name": name, "metadata": {"account_id": account["id"], "workspace_id": ws.id},
+            "address": {"line1": address.get("line1"), "line2": address.get("line2") or None,
+                        "city": address.get("city"), "state": address.get("region") or None,
+                        "postal_code": address.get("postcode"), "country": address.get("country")}}  # fmt: skip
+    try:
+        customer = await stripe.call(
+            settings, "POST", "/v1/customers", data, idempotency_key=f"tax-cus-{account['id']}"
+        )
+    except stripe.BillingError as exc:
+        logger.warning("Stripe customer for %s not made in advance: %s", account["id"], exc.detail)
+        return account
+    kind = tax_id_type(address.get("country", ""))
+    if billing.get("tax_id") and kind:
+        try:
+            await stripe.call(settings, "POST", f"/v1/customers/{customer['id']}/tax_ids",
+                              {"type": kind, "value": billing["tax_id"]})  # fmt: skip
+        except stripe.BillingError as exc:  # e.g. not a valid number: they can type it on Stripe's page
+            logger.info("Tax number for %s not added: %s", account["id"], exc.detail)
+    return await request.app.state.subscribers.update(account["id"], billing_reference=customer["id"]) or account
 
 
 async def _live_subscription(request: Request, account: dict[str, Any]) -> dict[str, Any] | None:

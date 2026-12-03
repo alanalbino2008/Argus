@@ -57,7 +57,8 @@ async def _price(settings: Any, price_id: str) -> dict[str, Any] | None:
         return cached[1] if cached else None
     recurring = raw.get("recurring") or {}
     price = {"amount": raw.get("unit_amount"), "currency": str(raw.get("currency") or "").upper(),
-             "interval": recurring.get("interval")}  # fmt: skip
+             "interval": recurring.get("interval"),
+             "tax": raw.get("tax_behavior") if raw.get("tax_behavior") in ("inclusive", "exclusive") else None}  # fmt: skip
     _prices[price_id] = (time.monotonic(), price)
     return price
 
@@ -92,6 +93,11 @@ async def create_checkout(request: Request, account: dict[str, Any], item_name: 
         items.append({"price": settings.stripe_price_business_setup, "quantity": 1})  # one-off, first invoice only
     session.update(mode="subscription", line_items=items,
                    subscription_data={"metadata": {"account_id": account["id"]}})  # fmt: skip
+    if settings.stripe_tax:  # Stripe works out VAT / sales tax from the billing address, and takes tax numbers
+        session.update(automatic_tax={"enabled": True}, tax_id_collection={"enabled": True},
+                       billing_address_collection="required")  # fmt: skip
+        if customer:  # what the buyer types on Stripe's page updates the customer Stripe already has
+            session["customer_update"] = {"address": "auto", "name": "auto"}
     try:
         page = await stripe.call(settings, "POST", "/v1/checkout/sessions", session)
     except stripe.BillingError as exc:

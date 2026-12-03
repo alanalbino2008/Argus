@@ -93,6 +93,14 @@ FIELDS: list[Setting] = [
         placeholder="price_...",
     ),
     Setting(
+        "stripe_tax",
+        "payments",
+        "Collect tax with Stripe Tax",
+        "Stripe adds VAT or sales tax at checkout and asks for the billing address and tax number. Turn on Stripe "
+        "Tax and add your tax registrations in the Stripe dashboard first.",
+        "bool",
+    ),
+    Setting(
         "smtp_host",
         "email",
         "Mail server (SMTP host)",

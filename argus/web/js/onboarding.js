@@ -98,10 +98,13 @@ export function money(price) {
 }
 
 /** The plan cards (used here and in Settings → Plan and billing). */
+/** How tax is shown next to a price: Stripe's prices say whether tax is added on top or included. */
+export const taxNote = (price) => (price?.tax === "exclusive" ? " plus tax" : price?.tax === "inclusive" ? ", tax included" : "");
+
 export function planCards(plan, current = null) {
   return html`<div class="plan-cards">${plan.plans.map((p) => html`<div class="plan-card ${current === p.plan ? "current" : ""}">
     <h2>${p.label}</h2>
-    <div class="plan-price"><b>${money(p.price)}</b> <span class="muted small">a month${p.per_seat ? " per person" : ""}</span></div>
+    <div class="plan-price"><b>${money(p.price)}</b> <span class="muted small">a month${p.per_seat ? " per person" : ""}${taxNote(p.price)}</span></div>
     <ul class="small">${p.plan === "business" ? html`<li>Everything in Professional</li>` : html`<li>Investigations, cases, evidence and reports</li>`}
       ${p.features.map((f) => html`<li>${FEATURES[f] || f}</li>`)}<li>${p.monthly_credits.toLocaleString()} AI analyst credits a month${p.per_seat ? " per person" : ""}</li></ul>
     ${current === p.plan ? html`<span class="pill accent">Your plan</span>`

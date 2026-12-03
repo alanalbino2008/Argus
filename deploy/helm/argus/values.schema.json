@@ -334,6 +334,10 @@
         "stripePriceBusinessSetup": {
           "type": "string"
         },
+        "stripeTax": {
+          "type": "boolean",
+          "description": "Stripe Tax adds VAT or sales tax at checkout."
+        },
         "ownerEmail": {
           "type": "string"
         },
