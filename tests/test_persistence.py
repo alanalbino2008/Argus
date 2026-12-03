@@ -53,16 +53,24 @@ async def test_completed_scan_round_trips_through_database(repo):
 
 
 async def test_findings_are_checkpointed_while_scan_runs(repo):
-    engine = make_engine(fan=3, depth=3, delay=0.15)
+    engine = make_engine(fan=3, depth=3, delay=0.3)  # three levels of 0.3 s: the scan runs for 1 s or more
     recorder = InvestigationRecorder(repo, engine, flush_interval=0.05)
     await recorder.start()
     task = asyncio.create_task(engine.start())
-    await asyncio.sleep(0.4)  # mid-scan
-
+    # wait for the first checkpoint (not a fixed sleep: a slow CI machine may take longer to get there)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 10
     mid = await repo.load_graph(engine.investigation_id)
+    while mid.node_count <= 1 and not task.done() and loop.time() < deadline:
+        await asyncio.sleep(0.02)
+        mid = await repo.load_graph(engine.investigation_id)
+
+    assert not task.done(), "the scan finished before its first checkpoint was seen"
     assert 1 < mid.node_count < 40  # partial results already durable
     assert (await repo.get_investigation(engine.investigation_id)).status == InvestigationStatus.RUNNING
 
+    while recorder.flushes < 2 and not task.done() and loop.time() < deadline:  # noqa: ASYNC110 - its counter
+        await asyncio.sleep(0.02)
     engine.cancel()
     await task
     await recorder.finish()
