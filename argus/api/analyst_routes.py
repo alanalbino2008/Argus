@@ -140,8 +140,8 @@ async def run_analyst(case_id: str, body: AnalystRequest, request: Request, ws: 
         raise HTTPException(status_code=428, detail="Confirm that this case's material may be sent to Anthropic "
                                                     "(the company that makes Claude) for analysis")  # fmt: skip
     if connect_client.ai_access() is None:
-        raise HTTPException(status_code=503, detail="The AI analyst needs an Argus account (Argus Connect) or "
-                                                    "your own Claude API key (ARGUS_ANTHROPIC_API_KEY)")  # fmt: skip
+        raise HTTPException(status_code=503, detail="The AI analyst needs a Claude API key: the owner adds it in the "
+                                                    "owner console (AI analyst) or sets ARGUS_ANTHROPIC_API_KEY")  # fmt: skip
     if not await _limiter.allow(ws.principal.key_id):
         raise HTTPException(status_code=429, detail="Too many analyst requests; wait a minute")
     case = await _case(request, ws, case_id)

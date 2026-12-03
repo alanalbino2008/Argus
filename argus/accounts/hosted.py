@@ -25,7 +25,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from argus.accounts import features
-from argus.accounts.licence import PLANS
+from argus.accounts.plans import PLANS
 
 SELLABLE = ("personal", "professional", "business")
 LIVE = ("trialing", "active", "past_due")

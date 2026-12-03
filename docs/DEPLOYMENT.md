@@ -237,19 +237,13 @@ Free sources, no keys:
   requires.
 
 **UK Companies House** needs a free key (from developer.company-information.service.gov.uk):
-* on the **account service**, `ARGUS_COMPANIES_HOUSE_API_KEY` is the key Argus Connect uses for
-  every subscriber's lookups, paid for in credits;
-* on any **other** Argus, setting it makes lookups go directly, privately and
-  without credits.
+* `ARGUS_COMPANIES_HOUSE_API_KEY` (or the owner console, Data sources): without it the source is off;
 * `ARGUS_COMPANIES_HOUSE_OFFICER_LIMIT` (default 8): directors whose other companies are looked up
   per company.
 
 **Web mentions** (where a phone number or email address appears on the web) use the Brave Search
-API (from api-dashboard.search.brave.com):
-* on the **account service**, `ARGUS_WEB_SEARCH_API_KEY` is the key Argus Connect uses for every
-  subscriber's searches, at 1 credit each (refunded when nothing is found);
-* on any **other** Argus, setting it makes searches go directly, privately and
-  without credits.
+API (from api-dashboard.search.brave.com): set `ARGUS_WEB_SEARCH_API_KEY` (or the owner console, Data
+sources); without it the source is off.
 
 **The case vault** (single-computer installations on SQLite) is turned
 on by the investigator in Settings, with their own passphrase; there is nothing to configure.
@@ -264,12 +258,9 @@ It contacts the website itself, so passive-only scans and anonymous cases skip i
 other websites the site links to.
 
 **The AI analyst** (Claude, by Anthropic) needs a Claude API key (from console.anthropic.com):
-* on the **account service**, `ARGUS_ANTHROPIC_API_KEY` is the key Argus Connect uses for every
-  subscriber's analyst requests, paid for in credits (brief and extract 10, report 20, plus 2 per
-  50,000 characters beyond the first 50,000; refunded on failure). The case material passes
-  through and is never stored or logged;
-* on any **other** Argus, setting it sends case material straight to
-  Anthropic, without credits.
+* `ARGUS_ANTHROPIC_API_KEY` (or the owner console, AI analyst). Case material goes straight to
+  Anthropic. On a server that charges for Argus, each request is paid for with the workspace's
+  credits (`ARGUS_AI_CREDIT_PRICES`; refunded on failure);
 * `ARGUS_ANALYST_MODEL` (default `claude-opus-5-5`; empty: the newest Claude Opus the key can use),
   `ARGUS_ANALYST_MODEL_READING` (reading accounts and documents; empty: the same model), `ARGUS_AI_CREDIT_PRICES`,
   `ARGUS_ANALYST_EFFORT` (`low` to `max`, default `high`), `ARGUS_ANALYST_MAX_CHARS` (default
@@ -336,79 +327,56 @@ data-source keys, plan allowances) can be set in the console instead; console va
 settings and apply at once. The server needs an encryption key to store secrets (Helm creates one;
 otherwise set `ARGUS_ENCRYPTION_KEY`).
 
-### Argus accounts and Argus Personal
-
-**The account service** (your central server) creates accounts and signs licences:
-
-```bash
-argus --generate-licence-keys      # prints a signing key (secret) and its public key
-```
-
-Set on the central deployment:
-* `ARGUS_ACCOUNT_SERVICE_ENABLED=true`;
-* `ARGUS_LICENCE_SIGNING_KEY=<secret key>` (Helm: `secrets.licenceSigningKey`);
-* `ARGUS_PUBLIC_URL=https://accounts.example.com`: this exact address is written into each
-  licence, and Argus Personal checks it;
-* optionally `ARGUS_ACCOUNT_SIGNUP_ENABLED=true` (open trials), `ARGUS_TRIAL_DAYS` and
-  `ARGUS_LICENCE_OFFLINE_DAYS`.
-
-Plans (trial, personal, professional), statuses (trialing, active, past_due, cancelled,
-suspended) and the paid-until date are kept in step with Stripe automatically (below); an admin
-can also change them with `PATCH /api/accounts/{id}`. Back up the signing key: if it changes,
-every Argus Personal installation needs the new public key.
-
-#### Charging for Argus on your own server (1.132.0)
+### Charging for Argus on your own server
 
 `ARGUS_HOSTED_PLANS=true` (owner console: *Charge for Argus on this server*) turns a self-hosted Argus
 into a service: each workspace made by sign-up chooses a plan (a free trial of `ARGUS_TRIAL_DAYS`, or
 Personal, Professional, Business through Stripe), and new accounts give their details (personal or
-business, with the business's name and address). Uses the same Stripe settings and webhook
-(`/api/billing/webhook`) as below, on the Argus server itself; prices shown come from Stripe, or from
-the owner console's Plans table (`ARGUS_PRICE_CURRENCY`). The owner's workspaces and ones created by
-an administrator are never charged. Step by step: `docs/hosting/oracle-coolify.md`.
+business, with the business's name and address). Prices shown come from Stripe, or from the owner
+console's Plans table (`ARGUS_PRICE_CURRENCY`). The owner's workspaces and ones created by an
+administrator are never charged. The owner sees customers, revenue and credits on the **Business**
+page, and the legal documents are published at `/legal/...`. Step by step:
+`docs/hosting/oracle-coolify.md`.
 
 #### Payments with Stripe
 
 1. In the Stripe dashboard, create a product for each plan with a **recurring** price (Personal,
-   Professional) and, for credit packs, products with **one-off** prices.
-2. Add a webhook endpoint `https://accounts.example.com/api/billing/webhook` for the events
+   Professional, and Business per seat).
+2. Add a webhook endpoint `https://argus.example.com/api/billing/webhook` for the events
    `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
    `customer.subscription.created`, `customer.subscription.updated`,
    `customer.subscription.deleted`, and for refunds and disputes `charge.refunded`,
    `charge.dispute.created` and `charge.dispute.closed`.
 3. Turn on the **customer portal** (Settings → Billing → Customer portal) so customers can update
    their card, see invoices, change plan and cancel.
-4. Set on the account service:
+4. In Stripe's settings, turn on its customer emails (receipts, failed payments, renewals): Argus
+   doesn't send billing emails itself.
+5. Set (or enter in the owner console, under Payments):
    * `ARGUS_STRIPE_SECRET_KEY=sk_live_...` (Helm: `secrets.stripeSecretKey`);
    * `ARGUS_STRIPE_WEBHOOK_SECRET=whsec_...` (Helm: `secrets.stripeWebhookSecret`);
-   * `ARGUS_STRIPE_PRICE_BYOK`, `ARGUS_STRIPE_PRICE_PERSONAL`, `ARGUS_STRIPE_PRICE_PROFESSIONAL`:
-     the plans' recurring price ids (a plan with no price isn't offered);
+   * `ARGUS_STRIPE_PRICE_PERSONAL`, `ARGUS_STRIPE_PRICE_PROFESSIONAL`: the plans' recurring price ids
+     (a plan with no price isn't offered);
    * `ARGUS_STRIPE_PRICE_BUSINESS`: the Business plan's price id. Make it a recurring price
      **per seat** (Stripe "per unit"), and in the customer portal settings allow customers to
      change the quantity, so owners can add and remove seats;
    * `ARGUS_STRIPE_PRICE_BUSINESS_SETUP` (optional): a **one-off** price charged once, with the
-     first Business payment;
-   * `ARGUS_STRIPE_CREDIT_PACKS=500=price_...,2000=price_...` (credits = price id);
-   * optionally `ARGUS_BILLING_RETURN_URL`: where customers land after paying, when they did not
-     start from Argus Personal.
+     first Business payment.
 
 Try it first with test keys (`sk_test_...`) and Stripe's test cards. Card details never reach
 Argus: customers pay on Stripe's own pages.
 
-#### Account emails
+#### Email Argus sends
 
-With an SMTP server set (`ARGUS_SMTP_HOST` and friends, as for notifications), the account
-service emails account holders: welcome, payment received, payment failed, plan changed,
-cancellation confirmed, subscription ended, credits added, trial ending and trial ended
-reminders, and password resets ("Forgot your password?" on Argus Personal's sign-in screen opens
-`https://accounts.example.com/reset-password`). Optional settings:
+With an SMTP server set (`ARGUS_SMTP_HOST` and friends, as for notifications), Argus emails sign-in
+codes and links, and alerts to the owner. `ARGUS_ACCOUNT_EMAIL_FROM` sets the sender (default
+`ARGUS_SMTP_FROM`), e.g. `Argus <hello@example.com>`: set up SPF and DKIM for its domain so emails
+aren't marked as spam. `ARGUS_PUBLIC_URL` must be the server's public address: links in emails use it.
 
-* `ARGUS_ACCOUNT_EMAIL_FROM`: the sender (default `ARGUS_SMTP_FROM`), e.g.
-  `Argus <hello@example.com>`. Set up SPF and DKIM for its domain so emails aren't marked as spam;
-* `ARGUS_SUPPORT_EMAIL`: shown in each email and used as Reply-To;
-* `ARGUS_ACCOUNT_EMAILS_ENABLED=false` turns them off.
-
-`ARGUS_PUBLIC_URL` must be the account service's public address: links in emails use it.
+**Removed in 1.139.0:** the account service for the desktop app (`ARGUS_ACCOUNT_SERVICE_ENABLED`,
+licences, `ARGUS_ACCOUNT_SIGNUP_ENABLED`, `ARGUS_LICENCE_OFFLINE_DAYS`, `ARGUS_STRIPE_PRICE_BYOK`,
+`ARGUS_STRIPE_CREDIT_PACKS`, `ARGUS_BILLING_RETURN_URL`, `ARGUS_ACCOUNT_EMAILS_ENABLED`). They are
+ignored if still set. Keep `ARGUS_LICENCE_SIGNING_KEY` only on a server without `ARGUS_ENCRYPTION_KEY`
+whose owner console secrets were saved with it.
 
 ### Maps
 

@@ -1,21 +1,20 @@
-"""Payments with Stripe: subscriptions to Argus plans, and Argus credit packs.
+"""Payments with Stripe: subscriptions to Argus plans, on a server that charges for Argus.
 
 **Card details never touch Argus.** Customers pay on Stripe's own pages (Stripe Checkout) and
-manage their subscription in Stripe's customer portal. The account service only:
+manage their subscription in Stripe's customer portal. Argus only:
 
-1. asks Stripe for a checkout page for a plan or a credit pack, for an account it knows;
+1. asks Stripe for a checkout page for a plan, for a workspace's billing account;
 2. hears back from Stripe (a *webhook*) when something happens: a payment, a renewal, a failed
    payment, a cancellation; and updates the account's plan, status, paid-until date or credits.
 
 **Webhooks are verified.** Each one carries a signature made with a secret only Stripe and the
-account service know (``ARGUS_STRIPE_WEBHOOK_SECRET``), over the exact message and its time.
+this server know (``ARGUS_STRIPE_WEBHOOK_SECRET``), over the exact message and its time.
 Anything unsigned, altered or older than five minutes is refused, and each event is applied once
 only, however often Stripe re-sends it.
 
-**What a customer can buy** is fixed by the operator: the plans' Stripe price ids and the credit
-packs (``ARGUS_STRIPE_PRICE_PERSONAL``, ``ARGUS_STRIPE_PRICE_PROFESSIONAL``,
-``ARGUS_STRIPE_CREDIT_PACKS`` such as ``500=price_123,2000=price_456``). Prices are set in Stripe
-and shown as Stripe has them.
+**What a customer can buy** is fixed by the operator: the plans' Stripe price ids
+(``ARGUS_STRIPE_PRICE_PERSONAL``, ``ARGUS_STRIPE_PRICE_PROFESSIONAL``, ``ARGUS_STRIPE_PRICE_BUSINESS``).
+Prices are set in Stripe and shown as Stripe has them.
 """
 
 from __future__ import annotations
@@ -47,20 +46,9 @@ class BillingError(Exception):
 # ---------------------------------------------------------------------------- what can be bought
 def plan_prices(settings: Settings) -> dict[str, str]:
     """Plan -> Stripe price id, for the plans the operator has priced."""
-    return {plan: price for plan, price in (("byok", settings.stripe_price_byok),
-                                            ("personal", settings.stripe_price_personal),
+    return {plan: price for plan, price in (("personal", settings.stripe_price_personal),
                                             ("professional", settings.stripe_price_professional),
                                             ("business", settings.stripe_price_business)) if price}  # fmt: skip
-
-
-def credit_packs(settings: Settings) -> dict[int, str]:
-    """Credits -> Stripe price id, from ``500=price_123,2000=price_456``."""
-    packs: dict[int, str] = {}
-    for part in (settings.stripe_credit_packs or "").split(","):
-        credits, _, price = part.strip().partition("=")
-        if credits.strip().isdigit() and price.strip() and int(credits) > 0:
-            packs[int(credits)] = price.strip()
-    return packs
 
 
 def plan_for_price(settings: Settings, price_id: str | None) -> str | None:
@@ -90,7 +78,7 @@ def _form(data: dict[str, Any], prefix: str = "") -> list[tuple[str, str]]:
 async def call(settings: Settings, method: str, path: str, data: dict[str, Any] | None = None, *,
                idempotency_key: str | None = None) -> dict[str, Any]:  # fmt: skip
     if not enabled(settings):
-        raise BillingError(503, "Payments are not set up on this account service")
+        raise BillingError(503, "Payments are not set up on this server yet")
     key = settings.stripe_secret_key.get_secret_value() if settings.stripe_secret_key else ""
     headers = {"Authorization": f"Bearer {key}"}
     if idempotency_key:

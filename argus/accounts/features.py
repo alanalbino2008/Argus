@@ -30,7 +30,7 @@ GATED: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^/api/reports/schedules(/|$)"), "monitoring"),
     (re.compile(r"^/api/reports/branding(/|$)"), "branded_reports"),
     (re.compile(r"^/api/cases/[^/]+/playbooks$"), "playbooks"),
-]  # team tools are checked by the account service itself (only a Business owner can manage a team)
+]  # members and seats are checked where people are added (hosted.check_seat)
 
 
 def needed(path: str) -> str | None:

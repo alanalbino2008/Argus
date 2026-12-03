@@ -54,9 +54,8 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
 
 from argus import __version__
-from argus.accounts import privacy
 from argus.accounts.alerts import OwnerAlerts
-from argus.accounts.mailer import AccountMailer
+from argus.accounts.mailer import Mailer
 from argus.accounts.owner import box as owner_box
 from argus.api import remediation_hooks
 from argus.api.account_auth_routes import router as account_auth_router
@@ -75,7 +74,6 @@ from argus.api.campaign_routes import router as campaign_router
 from argus.api.case_report_routes import router as case_report_router
 from argus.api.case_routes import router as case_router
 from argus.api.compliance_routes import router as compliance_router
-from argus.api.connect_routes import router as connect_router
 from argus.api.csp_routes import router as csp_router
 from argus.api.deps import (
     WorkspaceContext,
@@ -131,7 +129,6 @@ from argus.api.social_routes import router as sign_in_buttons_router
 from argus.api.subject_routes import router as subject_router
 from argus.api.supplier_routes import router as supplier_router
 from argus.api.taxii_routes import router as taxii_router
-from argus.api.team_routes import router as team_router
 from argus.api.vault_routes import router as vault_router
 from argus.api.vault_routes import vault_gate
 from argus.api.watch_routes import router as watch_router
@@ -185,7 +182,6 @@ from argus.security.quotas import QuotaExceeded
 from argus.security.ratelimit import SlidingWindowLimiter
 from argus.storage import Database, InvestigationRecorder, InvestigationRepository
 from argus.storage import backup as backup_files
-from argus.storage.account_mail_repo import AccountMailRepository
 from argus.storage.annotation_repo import AnnotationRepository
 from argus.storage.backup_service import BackupService
 from argus.storage.billing_repo import WorkspaceBillingRepository
@@ -209,7 +205,6 @@ from argus.storage.subscriber_repo import (
     AppStateRepository,
     CreditRepository,
     SubscriberRepository,
-    TeamRepository,
 )
 from argus.storage.supplier_repo import SupplierRepository
 from argus.storage.user_repo import UserRepository
@@ -351,7 +346,6 @@ async def lifespan(app: FastAPI):
     from argus.storage.ai_usage_repo import AiUsageRepository
 
     app.state.ai_usage = AiUsageRepository(db)
-    app.state.teams = TeamRepository(db)
     app.state.playbooks = PlaybookRepository(db)
     from argus.storage.subject_repo import SubjectRepository
 
@@ -462,18 +456,7 @@ async def lifespan(app: FastAPI):
         if settings.account_watch_enabled and settings.monitors_enabled
         else None
     )
-    app.state.account_mail = AccountMailRepository(db)
-    app.state.mailer = AccountMailer(app.state.account_mail, app.state.subscribers, settings)
-    mailer_task = (  # runs whenever this is an account service: email can be switched on from the owner console
-        asyncio.create_task(app.state.mailer.run_forever(), name="account-emails")
-        if settings.account_service_enabled
-        else None
-    )
-    privacy_task = (
-        asyncio.create_task(privacy.run_forever(app), name="privacy-retention")
-        if settings.account_service_enabled
-        else None
-    )
+    app.state.mailer = Mailer(settings)
     app.state.owner_alerts = OwnerAlerts(app)
     alerts_task = asyncio.create_task(app.state.owner_alerts.run_forever(), name="owner-alerts")
     from argus.intel.retention import Retention
@@ -501,9 +484,7 @@ async def lifespan(app: FastAPI):
     key_expiry_task = (
         asyncio.create_task(key_expiry.run_forever(app), name="key-expiry") if settings.monitors_enabled else None
     )
-    config_task = (
-        asyncio.create_task(_config_sync(app), name="owner-config-sync")
-    )
+    config_task = asyncio.create_task(_config_sync(app), name="owner-config-sync")
     janitor_task = asyncio.create_task(_janitor(app), name="crashed-scan-janitor")
     vault_task = asyncio.create_task(_vault_idle_lock(app), name="vault-idle-lock")
     scheduler_task = (
@@ -529,12 +510,10 @@ async def lifespan(app: FastAPI):
                 subject_watch_task,
                 fingerprint_task,
                 brand_task,
-                mailer_task,
                 config_task,
                 vault_task,
                 backup_task,
                 alerts_task,
-                privacy_task,
                 key_expiry_task,
                 retention_task,
                 audit_stream_task,
@@ -744,12 +723,10 @@ app.include_router(map_router)
 app.include_router(account_router)
 app.include_router(billing_router)
 app.include_router(business_router)
-app.include_router(team_router)
 app.include_router(research_router)
 app.include_router(owner_router)
 app.include_router(owner_gate_router)
 app.include_router(owner_console_router)
-app.include_router(connect_router)
 app.include_router(analyst_router)
 app.include_router(query_router)
 app.include_router(annotation_router)
@@ -2205,19 +2182,3 @@ if WEB_DIR.exists():
         return HTMLResponse(content=(WEB_DIR / "admin.html").read_text(encoding="utf-8"),
                             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
                                      "X-Robots-Tag": "noindex, nofollow"})  # fmt: skip
-
-    @app.get("/join-team", response_class=HTMLResponse, include_in_schema=False)
-    async def serve_join_team(request: Request):
-        """The account service's "join a team" page (the link in team invitations)."""
-        if not request.app.state.settings.account_service_enabled:
-            raise HTTPException(status_code=404, detail="Not found")
-        return HTMLResponse(content=(WEB_DIR / "join.html").read_text(encoding="utf-8"),
-                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})  # fmt: skip
-
-    @app.get("/reset-password", response_class=HTMLResponse, include_in_schema=False)
-    async def serve_password_reset(request: Request):
-        """The account service's "forgot password" page (the link in reset emails)."""
-        if not request.app.state.settings.account_service_enabled:
-            raise HTTPException(status_code=404, detail="Not found")
-        return HTMLResponse(content=(WEB_DIR / "reset.html").read_text(encoding="utf-8"),
-                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})  # fmt: skip

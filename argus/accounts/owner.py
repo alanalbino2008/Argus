@@ -33,7 +33,8 @@ RECOVERY_CODES = 10
 
 
 def box(settings: Settings) -> SecretBox:
-    """Encryption for owner secrets: the server's encryption key, else one derived from its licence key."""
+    """Encryption for owner secrets: the server's encryption key. Secrets saved before 1.139.0 on a server
+    without one were sealed with a key derived from the old licence signing key: kept only to read those."""
     current = settings.encryption_key.get_secret_value() if settings.encryption_key else None
     if not current and settings.encryption_key_file:
         current = _key_from_file(settings.encryption_key_file)

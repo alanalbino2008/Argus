@@ -18,8 +18,8 @@ appears to be a child, and anything it marks as a possible child is removed befo
 investigator sees it.
 
 **Where the material goes.** The case material is sent to Anthropic, the company that makes
-Claude, either directly with the investigator's own key (``ARGUS_ANTHROPIC_API_KEY``) or through
-Argus Connect, which charges credits. The investigator confirms this before every request.
+Claude, with the server's key (``ARGUS_ANTHROPIC_API_KEY``). On a server that charges for Argus the request
+is paid for with the workspace's credits. The investigator confirms this before every request.
 """
 
 from __future__ import annotations
@@ -421,8 +421,7 @@ async def _model(client: Any, settings: Settings, key: str, task: str = "brief")
 async def run_task(task: str, material: str, *, key: str, settings: Settings) -> dict[str, Any]:
     """Ask Claude to do ``task`` over ``material``. Returns ``{"output", "model", "cut_off"}``.
 
-    ``output`` is the parsed answer (brief, extraction) or Markdown (report). This is the part the
-    Argus account service runs for Argus Connect: it never sees the investigator's case otherwise.
+    ``output`` is the parsed answer (brief, extraction) or Markdown (report).
     """
     import anthropic
 

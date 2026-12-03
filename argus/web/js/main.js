@@ -274,12 +274,12 @@ function showReadOnly(text) {
   $("#readonly-banner").hidden = !text;
 }
 
-let accountService = false;
+let charging = false;
 let accountConfig = null; // set when the server signs people in with Argus accounts (no API key in the browser)
 
 async function setupSignInOptions() {
   const config = await authConfig();
-  accountService = !!config.account_service;
+  charging = !!config.charging;
   if (config.accounts?.enabled) {
     accountConfig = config;
     return;
@@ -364,7 +364,7 @@ async function enterApp(me) {
   chooseWorkspace(me);
   emit("onboarding-changed"); // signed in: load this workspace's getting-started progress
   $("#signin").hidden = true;
-  $(".nav-item[data-view=\"business\"]").hidden = !(accountService && me.platform_admin);
+  $(".nav-item[data-view=\"business\"]").hidden = !(charging && me.platform_admin);
   const shown = me.display_name || me.name;
   $("#user-name").textContent = shown;
   $("#user-initial").textContent = (shown || "?").trim().charAt(0).toUpperCase();

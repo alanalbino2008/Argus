@@ -339,33 +339,19 @@ automatically. Results:
   and `conflicts` when known details contradict the listing) and `offshore_leaks`;
 * relations: `OFFICER_OF`, `CONTROLS` (with `nature`), `SUBSIDIARY_OF`.
 
-## Argus Connect and credits (account service)
+## Billing accounts (a server that charges for Argus)
 
-* `POST /api/connect/balance` (`licence`): credits (`allowance`, `allowance_remaining`,
-  `purchased`, `available`, `month`) and the price of each lookup.
-* `POST /api/connect/{provider}` (`licence`, `operation`, `params`): one lookup from a fixed
-  menu (Companies House: `search_companies`, `company`, `officers`, `psc`, `search_officers`,
-  `appointments`). It returns `result` and the new `credits`. Not enough credits gives `402`;
-  invalid details give `422` and take no credits; failures and "not found" are refunded.
-* Platform admins: `GET /api/accounts/{id}/credits` (balance and ledger) and
-  `POST /api/accounts/{id}/credits` (`amount`, `kind`: `purchase` or `adjustment`).
+Each signed-up workspace has a billing account. Platform admins (the Business page):
+* `GET /api/accounts` and `GET /api/accounts/{id}` (with its recent payments, refunds and disputes).
+* `PATCH /api/accounts/{id}` (`plan`: `trial`, `personal`, `professional` or `business`; `status`;
+  `valid_until`; `billing_reference`): by hand. Stripe's webhook does this for payments.
+* `GET /api/accounts/{id}/credits` (balance and ledger) and `POST /api/accounts/{id}/credits`
+  (`amount`, `kind`: `purchase` or `adjustment`, `detail`).
+* `POST /api/billing/webhook`: Stripe's events (signed with `ARGUS_STRIPE_WEBHOOK_SECRET`).
 
-## Argus accounts (account service)
-
-Public (rate-limited):
-* `GET /api/accounts/public-key`: the key Argus Personal checks licences with, and the plans.
-* `POST /api/accounts/signup` (`email`, `password`, `name`): a trial account, when sign-up is open.
-* `POST /api/accounts/token` (`email`, `password`, `device_id`, `device_name`): a signed licence
-  for that computer.
-* `POST /api/accounts/refresh` (`licence`): a renewed licence with the account's current plan
-  and status.
-* `POST /api/accounts/sign-out` (`licence`): frees the computer's place on the account.
-
-Platform admins:
-* `GET /api/accounts` and `GET /api/accounts/{id}` (with its devices).
-* `PATCH /api/accounts/{id}` (`plan`, `status`, `valid_until`, `max_devices`,
-  `billing_reference`): what a payment provider's webhook calls.
-* `DELETE /api/accounts/{id}/devices/{device_id}`.
+All of these answer `404` unless *Charge for Argus on this server* (`ARGUS_HOSTED_PLANS`) is on. The
+desktop app's account service (licences, `/api/accounts/token`, `/signup`, `/refresh`, `/sign-out`,
+password resets, teams and `/api/connect/*`) was removed in 1.139.0.
 
 ## Investigator safety (routes)
 

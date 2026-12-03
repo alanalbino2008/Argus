@@ -7,10 +7,7 @@ from __future__ import annotations
 
 import io
 import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
-from typing import Any
 
 import anthropic
 import httpx2
@@ -19,7 +16,6 @@ import pytest
 from argus.core.settings import get_settings
 from argus.intel import analyst
 from tests.test_cases import new_case
-from tests.test_companies import broker  # noqa: F401 - the account service fixture
 
 DOC = "Minutes. Jane Doe, treasurer of Hope Relief Ltd, met Tom Roe on 4 March 2024. Payment to wallet bc1qexample."
 
@@ -318,56 +314,3 @@ def test_only_chosen_documents_are_sent(analyst_client, claude):
     c.post(f"/api/cases/{case['id']}/analyst", json={"task": "report", "acknowledged": True, "documents": [keep["id"]]})
     sent = claude.requests[-1]["messages"][0]["content"][0]["text"]
     assert "Keep this" in sent and "Private bit" not in sent
-
-
-# ---------------------------------------------------------------------------- Argus Connect
-def test_argus_connect_runs_the_analyst_for_credits(broker, claude, monkeypatch):  # noqa: F811
-    c, _ch, licence = broker
-    monkeypatch.setattr(c.app.state.settings, "anthropic_api_key", SimpleNamespace(get_secret_value=lambda: "op-key"))
-    r = c.post("/api/connect/ai/brief", json={"licence": licence, "material": "case material"})
-    assert r.status_code == 200 and r.json()["credits"]["charged"] == 10 and r.json()["credits"]["available"] == 40
-    assert r.json()["result"]["output"]["summary"].startswith("Jane Doe")
-    assert c.post("/api/connect/ai/poem", json={"licence": licence, "material": "x"}).status_code == 404
-    assert c.post("/api/connect/ai/brief", json={"licence": licence, "material": " "}).status_code == 422
-    assert c.post("/api/connect/ai/brief", json={"licence": "argus1.forged.x", "material": "x"}).status_code == 401
-    monkeypatch.setattr(analyst, "_client", lambda key: FakeClaude(lambda r: ("refusal", "")))
-    declined = c.post("/api/connect/ai/report", json={"licence": licence, "material": "case material"})
-    assert declined.status_code == 422
-    balance = c.post("/api/connect/balance", json={"licence": licence}).json()
-    assert balance["credits"]["available"] == 40  # the declined request was refunded
-    assert balance["prices"]["ai"]["lookups"] == {"brief": 10, "extract": 10, "report": 20, "dossier": 10, "learn": 5}
-    ledger = c.get(f"/api/accounts/{_account_id(c, licence)}/credits").json()["ledger"]
-    assert {e["detail"] for e in ledger} >= {"ai/brief", "ai/report", "ai/report failed"}
-    assert "case material" not in json.dumps(ledger)
-
-
-def _account_id(c, licence):
-    from argus.accounts import licence as lic
-
-    key = lic.load_private_key(c.app.state.settings.licence_signing_key.get_secret_value())
-    return lic.verify(licence, key.public_key())["sub"]
-
-
-class AccountService(ThreadingHTTPServer):
-    def __init__(self, status: int, answer: dict[str, Any]):
-        super().__init__(("127.0.0.1", 0), ConnectHandler)
-        self.status, self.answer, self.received = status, answer, []
-        threading.Thread(target=self.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server_address[1]}"
-
-
-class ConnectHandler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.server.received.append((self.path, body))
-        data = json.dumps(self.server.answer).encode()
-        self.send_response(self.server.status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, *args):
-        pass
-
-

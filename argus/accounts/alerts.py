@@ -32,7 +32,7 @@ REMIND_EVERY = timedelta(hours=24)
 PAST_DUE_QUIET = timedelta(days=3)
 HISTORY = 50
 PAYMENT_EVENTS = ("billing.dispute_opened", "billing.dispute_lost", "billing.subscription")
-SUMMARY_EVENTS = ("account.signup", "billing.subscription", "billing.credits_purchased", "billing.refund",
+SUMMARY_EVENTS = ("account.signup", "billing.subscription", "billing.refund",
                   "billing.dispute_opened", "billing.dispute_lost", "billing.dispute_won")  # fmt: skip
 
 
@@ -140,7 +140,7 @@ class OwnerAlerts:
         events = await audit.events(after_id=int(state["cursor"]), actions=PAYMENT_EVENTS, limit=500)
         if events:
             state["cursor"] = events[-1]["id"]
-        if not self.settings.account_service_enabled:
+        if not self.settings.hosted_plans:
             return []
         quiet: dict[str, str] = state.setdefault("past_due", {})
         customers: list[str] = state.setdefault("customers", [])
@@ -166,7 +166,7 @@ class OwnerAlerts:
                         quiet[account_id] = now.isoformat()
                         emails.append((f"Payment failed: {who}",
                                        [f"{who}'s payment for the {plan} plan failed. Stripe retries it and "
-                                        "they've been emailed; they keep full access meanwhile."]))  # fmt: skip
+                                        "they keep full access meanwhile."]))  # fmt: skip
                 elif status == "active" and plan not in (None, "trial") and account_id and account_id not in customers:
                     customers.append(account_id)
                     if self.settings.owner_alert_new_customers:
@@ -206,10 +206,9 @@ class OwnerAlerts:
         problems = [c for c in checks if c["status"] == "error"]
         warnings = [c for c in checks if c["status"] == "warn"]
         lines = ["The last 24 hours:"]
-        if self.settings.account_service_enabled:
+        if self.settings.hosted_plans:
             lines += [f"• New accounts: {counts['account.signup']}",
                       f"• Subscription payments and renewals: {paying}" + (f" (failed: {failed})" if failed else ""),
-                      f"• Credit packs bought: {counts['billing.credits_purchased']}",
                       f"• Refunds: {counts['billing.refund']}",
                       f"• Disputes: {counts['billing.dispute_opened']} opened, {counts['billing.dispute_won']} won, "
                       f"{counts['billing.dispute_lost']} lost"]  # fmt: skip

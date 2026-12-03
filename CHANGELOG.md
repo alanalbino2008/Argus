@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.139.0] — Billing is hosted billing
+
+### Removed
+- **The desktop app's account service**: licences, desktop sign-up and sign-in, Argus Connect lookups
+  and AI requests (`/api/connect/*`), desktop team plans and invitations (`/api/teams/*`, `/join-team`),
+  desktop account emails and password resets (`/reset-password`), and their privacy endpoints.
+- The Bring-your-own-keys plan and credit packs for sale; the Computers column and sign-out on the
+  Business page.
+- Settings `ARGUS_ACCOUNT_SERVICE_ENABLED`, `ARGUS_ACCOUNT_SIGNUP_ENABLED`, `ARGUS_LICENCE_OFFLINE_DAYS`,
+  `ARGUS_STRIPE_PRICE_BYOK`, `ARGUS_STRIPE_CREDIT_PACKS`, `ARGUS_BILLING_RETURN_URL`,
+  `ARGUS_ACCOUNT_EMAILS_ENABLED` (ignored if still set).
+
+### Changed
+- The Business page, billing account administration, the owner's payment alerts and the legal
+  documents' health check follow *Charge for Argus on this server* (`ARGUS_HOSTED_PLANS`).
+- Stripe's webhook answers only on a server that charges for Argus.
+
+### Fixed
+- The legal pages the public home page links to (Terms, Privacy, Acceptable use) no longer answer
+  "not found" on a server that charges for Argus or has sign-up open.
+
+### Upgrading
+- A server without `ARGUS_ENCRYPTION_KEY` keeps `ARGUS_LICENCE_SIGNING_KEY` only to read owner console
+  secrets saved with it. Setting up a new owner needs an encryption key.
+
 ## [1.138.0] — One edition: Argus is a server
 
 ### Removed

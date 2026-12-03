@@ -189,7 +189,7 @@ async def _setup_checks(request: Request, body: SetupStart) -> str:
         raise HTTPException(status_code=403, detail="Set ARGUS_OWNER_EMAIL to your email address first")
     if not owner_mod.box(settings).available:
         raise HTTPException(status_code=503, detail="This server needs an encryption key (ARGUS_ENCRYPTION_KEY) "
-                                                    "or a licence signing key to protect the owner's secrets")  # fmt: skip
+                                                    "to protect the owner's secrets")  # fmt: skip
     email = body.email.strip().lower()
     principal = await request.app.state.keys.authenticate(body.setup_key.strip()) if body.setup_key.strip() else None
     if email != settings.owner_email.strip().lower() or principal is None or not principal.platform_admin:

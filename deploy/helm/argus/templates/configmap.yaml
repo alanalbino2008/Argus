@@ -23,19 +23,12 @@ data:
   ARGUS_UK_SANCTIONS_URL: {{ .Values.config.ukSanctionsUrl | quote }}
   ARGUS_UN_SANCTIONS_URL: {{ .Values.config.unSanctionsUrl | quote }}
   ARGUS_SEC_USER_AGENT: {{ .Values.config.secUserAgent | quote }}
-  ARGUS_ACCOUNT_SERVICE_ENABLED: {{ .Values.config.accountService | quote }}
   ARGUS_OWNER_EMAIL: {{ .Values.config.ownerEmail | default "" | quote }}
-  ARGUS_ACCOUNT_SIGNUP_ENABLED: {{ .Values.config.accountSignup | quote }}
   ARGUS_TRIAL_DAYS: {{ .Values.config.trialDays | quote }}
-  ARGUS_LICENCE_OFFLINE_DAYS: {{ .Values.config.licenceOfflineDays | quote }}
   ARGUS_STRIPE_PRICE_PERSONAL: {{ .Values.config.stripePricePersonal | default "" | quote }}
   ARGUS_STRIPE_PRICE_PROFESSIONAL: {{ .Values.config.stripePriceProfessional | default "" | quote }}
-  ARGUS_STRIPE_PRICE_BYOK: {{ .Values.config.stripePriceByok | default "" | quote }}
   ARGUS_STRIPE_PRICE_BUSINESS: {{ .Values.config.stripePriceBusiness | default "" | quote }}
   ARGUS_STRIPE_PRICE_BUSINESS_SETUP: {{ .Values.config.stripePriceBusinessSetup | default "" | quote }}
-  ARGUS_STRIPE_CREDIT_PACKS: {{ .Values.config.stripeCreditPacks | default "" | quote }}
-  ARGUS_BILLING_RETURN_URL: {{ .Values.config.billingReturnUrl | default "" | quote }}
-  ARGUS_ACCOUNT_EMAILS_ENABLED: {{ .Values.config.accountEmails | default true | quote }}
   ARGUS_ACCOUNT_EMAIL_FROM: {{ .Values.config.accountEmailFrom | default "" | quote }}
   ARGUS_SUPPORT_EMAIL: {{ .Values.config.supportEmail | default "" | quote }}
   ARGUS_NOTIFICATIONS_ENABLED: {{ .Values.notifications.enabled | quote }}

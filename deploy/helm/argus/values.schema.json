@@ -259,16 +259,19 @@
           "type": "string"
         },
         "accountService": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Ignored since 1.139.0 (the desktop app's account service was removed)."
         },
         "accountSignup": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Ignored since 1.139.0 (the desktop app's account service was removed)."
         },
         "trialDays": {
           "type": "integer"
         },
         "licenceOfflineDays": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Ignored since 1.139.0 (the desktop app's account service was removed)."
         },
         "bitcoinApiUrl": {
           "type": "string"
@@ -298,13 +301,16 @@
           "type": "string"
         },
         "stripeCreditPacks": {
-          "type": "string"
+          "type": "string",
+          "description": "Ignored since 1.139.0 (the desktop app's account service was removed)."
         },
         "billingReturnUrl": {
-          "type": "string"
+          "type": "string",
+          "description": "Ignored since 1.139.0 (the desktop app's account service was removed)."
         },
         "accountEmails": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Ignored since 1.139.0 (the desktop app's account service was removed)."
         },
         "accountEmailFrom": {
           "type": "string"
@@ -313,7 +319,8 @@
           "type": "string"
         },
         "stripePriceByok": {
-          "type": "string"
+          "type": "string",
+          "description": "Ignored since 1.139.0 (the desktop app's account service was removed)."
         },
         "stripePriceBusiness": {
           "type": "string"

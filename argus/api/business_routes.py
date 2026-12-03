@@ -1,11 +1,11 @@
-"""The operator's business dashboard (account service, platform admins only).
+"""The owner's business dashboard, on a server that charges for Argus (platform admins only).
 
 * ``GET /api/business/summary?days=30``: customers, monthly recurring revenue, sign-ups and
-  conversion, credits used by source, credit packs sold, and accounts needing attention;
+  conversion, credits used by source, and accounts needing attention;
 * ``GET /api/business/accounts``: the accounts, searchable and filterable;
 * ``GET /api/business/accounts.csv``: the same as a spreadsheet (for accounts and tax).
 
-Changing an account (plan, status, credits, computers) uses the existing ``/api/accounts``
+Changing an account (plan, status, credits) uses the existing ``/api/accounts``
 endpoints, which are audited.
 """
 
@@ -30,25 +30,23 @@ router = APIRouter(prefix="/api/business", tags=["business"])
 STATUSES = ("trialing", "active", "past_due", "cancelled", "suspended")
 
 
-async def _prices(settings: Any) -> tuple[dict[str, Any], dict[int, Any]]:
+async def _prices(settings: Any) -> dict[str, Any]:
     if not stripe.enabled(settings):
-        return {}, {}
-    plans = {plan: await _price(settings, pid) for plan, pid in stripe.plan_prices(settings).items()}
-    packs = {credits: await _price(settings, pid) for credits, pid in stripe.credit_packs(settings).items()}
-    return plans, packs
+        return {}
+    return {plan: await _price(settings, pid) for plan, pid in stripe.plan_prices(settings).items()}
 
 
 @router.get("/summary")
 async def business_summary(request: Request, days: int = Query(30, ge=7, le=365),
                            _: Principal = Depends(require_platform_admin)):  # fmt: skip
     """The business at a glance."""
-    repo, _private = _service(request)
+    repo = _service(request)
     settings = request.app.state.settings
     accounts = await repo.overview()
     now = datetime.now(timezone.utc)
     ledger = await request.app.state.credits.since(now - timedelta(days=days))
-    plans, packs = await _prices(settings)
-    out = business.summary(accounts, ledger, plan_prices=plans, pack_prices=packs, days=days,
+    plans = await _prices(settings)
+    out = business.summary(accounts, ledger, plan_prices=plans, pack_prices={}, days=days,
                            trial_days=settings.trial_days, now=now, payments=await repo.payments(limit=10_000))  # fmt: skip
     out["payments_enabled"] = stripe.enabled(settings)
     return out
@@ -65,7 +63,7 @@ def _public(account: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _filtered(request: Request, q: str, status: str, plan: str) -> list[dict[str, Any]]:
-    repo, _private = _service(request)
+    repo = _service(request)
     accounts = sorted(await repo.overview(), key=lambda a: a["created_at"] or "", reverse=True)
     return [_public(a) for a in accounts if _matches(a, q.strip(), status, plan)]
 
@@ -73,7 +71,7 @@ async def _filtered(request: Request, q: str, status: str, plan: str) -> list[di
 @router.get("/accounts")
 async def business_accounts(request: Request, q: str = Query("", max_length=200),
                             status: str = Query("", pattern=r"^(|trialing|active|past_due|cancelled|suspended)$"),
-                            plan: str = Query("", pattern=r"^(|trial|byok|personal|professional|business)$"),
+                            plan: str = Query("", pattern=r"^(|trial|personal|professional|business)$"),
                             limit: int = Query(200, ge=1, le=1000),
                             _: Principal = Depends(require_platform_admin)):  # fmt: skip
     """Accounts, newest first, with search (email, name, id or Stripe customer) and filters."""
@@ -89,12 +87,12 @@ def _cell(value: Any) -> str:
 @router.get("/accounts.csv")
 async def business_accounts_csv(request: Request, q: str = Query("", max_length=200),
                                 status: str = Query("", pattern=r"^(|trialing|active|past_due|cancelled|suspended)$"),
-                                plan: str = Query("", pattern=r"^(|trial|byok|personal|professional|business)$"),
+                                plan: str = Query("", pattern=r"^(|trial|personal|professional|business)$"),
                                 principal: Principal = Depends(require_platform_admin)):  # fmt: skip
     """The accounts as a CSV file. Contains customers' emails: handle it as personal data."""
     found = await _filtered(request, q, status, plan)
     columns = ["id", "email", "name", "plan", "status", "valid_until", "created_at", "last_login_at",
-               "billing_reference", "allowance_remaining", "purchased_credits", "max_devices"]  # fmt: skip
+               "billing_reference", "allowance_remaining", "purchased_credits"]  # fmt: skip
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(columns)

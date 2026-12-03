@@ -30,7 +30,7 @@ from argus.core import runtime_config
 from argus.storage import backup as backup_files
 
 router = APIRouter(prefix="/api/owner/console", tags=["owner"], dependencies=[Depends(console_door)])
-BACKGROUND = {"account-emails": "Customer emails", "owner-config-sync": "Settings sync",
+BACKGROUND = {"owner-config-sync": "Settings sync",
               "notification-dispatcher": "Notifications", "monitor-scheduler": "Scheduled scans"}  # fmt: skip
 
 
@@ -66,15 +66,8 @@ async def health(app: Any) -> list[dict[str, str]]:
     public = (s.public_url or "").strip()
     checks.append(_check("Public address", "ok" if public.startswith("https://") else "warn" if public else "error",
                          public or "Not set", "" if public.startswith("https://") else
-                         "Set ARGUS_PUBLIC_URL to this server's https:// address: licences and email links use it"))  # fmt: skip
-    if s.account_service_enabled:
-        checks.append(_check("Account service", "ok" if s.licence_signing_key else "error",
-                             "Signing licences" if s.licence_signing_key else "No licence signing key",
-                             "" if s.licence_signing_key else "Set ARGUS_LICENCE_SIGNING_KEY"))  # fmt: skip
-    else:
-        checks.append(_check("Account service", "off", "This server doesn't run the Argus account service",
-                             "Set ARGUS_ACCOUNT_SERVICE_ENABLED=true on the server that sells Argus"))  # fmt: skip
-    if s.account_service_enabled:
+                         "Set ARGUS_PUBLIC_URL to this server's https:// address: email links and Stripe use it"))  # fmt: skip
+    if s.hosted_plans:
         status, detail, fix = legal.health(s)
         checks.append(_check("Legal documents", status, detail, fix))
     checks.append(_check("Encryption", "ok" if owner_box(s).available else "error",
@@ -101,12 +94,9 @@ async def health(app: Any) -> list[dict[str, str]]:
         )
     # email
     if s.smtp_host:
-        counts = await app.state.account_mail.counts()
-        status = "error" if counts["failed"] else "warn" if counts["pending"] > 20 else "ok"
-        checks.append(_check("Email", status, f"{s.smtp_host}: {counts['sent']} sent, {counts['pending']} waiting, "
-                                              f"{counts['failed']} failed", "Use Send test email to check it"))  # fmt: skip
+        checks.append(_check("Email", "ok", f"Sending through {s.smtp_host}", "Use Send test email to check it"))
     else:
-        checks.append(_check("Email", "off", "Not set up: no welcome, payment or password emails",
+        checks.append(_check("Email", "off", "Not set up: no sign-in links or owner alerts by email",
                              "Add your mail server under Email"))  # fmt: skip
     backups = getattr(app.state, "backups", None)
     if backups is not None:
@@ -122,8 +112,6 @@ async def health(app: Any) -> list[dict[str, str]]:
             checks.append(_disk(db_file.parent))
     running = {t.get_name() for t in asyncio.all_tasks() if not t.done()}
     for task, label in BACKGROUND.items():
-        if task == "account-emails" and not s.account_service_enabled:
-            continue
         if task == "monitor-scheduler" and not s.monitors_enabled:
             continue
         if task == "notification-dispatcher" and not s.notifications_enabled:
@@ -150,7 +138,7 @@ async def console_overview(request: Request):
     await require_owner(request)
     s = request.app.state.settings
     summary = None
-    if s.account_service_enabled:
+    if s.hosted_plans:
         accounts = await request.app.state.subscribers.overview()
         ledger = await request.app.state.credits.since(datetime.now(timezone.utc) - timedelta(days=30))
         summary = business.summary(accounts, ledger, plan_prices={}, pack_prices={}, days=30, trial_days=s.trial_days,
@@ -170,7 +158,7 @@ async def console_ai_usage(request: Request):
     s = request.app.state.settings
     month = await request.app.state.ai_usage.month()
     values = [{"plan": p["label"], "per_credit_usd": round(p["price_monthly"] / p["monthly_credits"], 4)}
-              for p in plans_view(s.account_service_enabled) if p["monthly_credits"] and p["price_monthly"]]  # fmt: skip
+              for p in plans_view() if p["monthly_credits"] and p["price_monthly"]]  # fmt: skip
     charged_cost = sum(t["cost_usd"] for t in month["by_task"].values() if t["credits"])
     return {**month, "model": s.analyst_model or "newest Claude Opus", "reading_model": s.analyst_model_reading or "",
             "effort": s.analyst_effort, "charging": bool(s.hosted_plans),
@@ -257,8 +245,11 @@ async def _stored(request: Request) -> dict[str, Any] | None:
 async def console_config(request: Request):
     await require_owner(request)
     s = request.app.state.settings
-    return {"sections": runtime_config.SECTIONS, "settings": runtime_config.describe(s, await _stored(request)),
-            "encryption": owner_box(s).available, "account_service": bool(s.account_service_enabled)}  # fmt: skip
+    return {
+        "sections": runtime_config.SECTIONS,
+        "settings": runtime_config.describe(s, await _stored(request)),
+        "encryption": owner_box(s).available,
+    }
 
 
 @router.put("/config")
@@ -283,12 +274,12 @@ async def console_config_save(body: ConfigChange, request: Request):
 @router.get("/plans")
 async def console_plans(request: Request):
     await require_owner(request)
-    return {"plans": runtime_config.plans_view(request.app.state.settings.account_service_enabled)}
+    return {"plans": runtime_config.plans_view()}
 
 
 @router.put("/plans")
 async def console_plans_save(body: PlansChange, request: Request):
-    """Change each plan's monthly credits and computers (applies at once; licences at their next renewal)."""
+    """Change each plan's price and monthly credits (applies at once)."""
     await require_owner(request, fresh=True)
     s = request.app.state.settings
     try:
@@ -298,7 +289,7 @@ async def console_plans_save(body: PlansChange, request: Request):
     await request.app.state.app_state.set(runtime_config.STATE_KEY, stored)
     runtime_config.apply(s, stored, owner_box(s))
     await audit(request, OWNER, "owner.plans", "plans", details={"plans": body.plans})
-    return {"plans": runtime_config.plans_view(request.app.state.settings.account_service_enabled)}
+    return {"plans": runtime_config.plans_view()}
 
 
 # ---------------------------------------------------------------------------- admin keys and the log

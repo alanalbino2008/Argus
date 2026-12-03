@@ -74,7 +74,7 @@ async def auth_config(request: Request):
         if accounts
         else {"enabled": False},
         "api_keys": not accounts,
-        "account_service": bool(request.app.state.settings.account_service_enabled),
+        "charging": bool(request.app.state.settings.hosted_plans),
     }
 
 

@@ -1,9 +1,9 @@
-// The business dashboard (account service operators): customers, revenue, sign-ups, credits,
+// The business dashboard (the owner of a server that charges for Argus): customers, revenue, sign-ups, credits,
 // who needs attention, and every account, with the tools to look after them.
 
 import { api, download, enc } from "../api.js";
 import { empty, ico } from "../components.js";
-import { confirmDialog, formatDate, formatDay, html, on, setHTML, timeAgo, toast } from "../dom.js";
+import { formatDate, formatDay, html, on, setHTML, timeAgo, toast } from "../dom.js";
 
 let root;
 let days = 30;
@@ -14,7 +14,7 @@ let selected = null; // the account open in the detail card
 let searchTimer = null;
 
 const STATUS = { trialing: ["accent", "Trial"], active: ["ok", "Active"], past_due: ["warn", "Payment due"], cancelled: ["", "Cancelled"], suspended: ["critical", "Suspended"] };
-const PLAN = { trial: "Free trial", byok: "Bring your own keys", personal: "Personal", professional: "Professional", business: "Business" };
+const PLAN = { trial: "Free trial", personal: "Personal", professional: "Professional", business: "Business" };
 const statusPill = (s) => html`<span class="pill ${(STATUS[s] || [""])[0]}">${(STATUS[s] || ["", s])[1]}</span>`;
 
 function money(amount, currency) {
@@ -58,8 +58,7 @@ function sourceBars(rows) {
 function refundsLine(r) {
   if (!r) return "";
   const amounts = Object.entries(r.refunded).map(([cur, amt]) => money(amt, cur === "?" ? null : cur)).join(" + ");
-  return html`<div class="section-title" style="margin-top:12px">Refunds and disputes</div>
-    <p class="small" style="margin:0">${r.refunds ? `${r.refunds} refund${r.refunds === 1 ? "" : "s"} (${amounts})` : "No refunds"} in this period ·
+  return html`<p class="small" style="margin:0">${r.refunds ? `${r.refunds} refund${r.refunds === 1 ? "" : "s"} (${amounts})` : "No refunds"} in this period ·
       ${r.disputes_open ? html`<b style="color:var(--sev-critical-text)">${r.disputes_open} dispute${r.disputes_open === 1 ? "" : "s"} open</b>` : "no open disputes"}${r.disputes_won || r.disputes_lost ? ` · ${r.disputes_won} won, ${r.disputes_lost} lost` : ""}</p>
     <p class="muted small" style="margin:4px 0 0">Answer disputes in Stripe's dashboard (Payments → Disputes) with your evidence. Argus puts the account on hold meanwhile and lifts it if you win.</p>`;
 }
@@ -109,11 +108,7 @@ function detailCard() {
         </form>
       </div>
       <div>
-        <div class="section-title">Computers</div>
-        ${(a.device_list || []).length ? html`<table class="table"><tbody>${a.device_list.map((d) => html`<tr style="${d.revoked ? "opacity:.5" : ""}">
-          <td>${d.name || d.device_id.slice(0, 10)}<div class="muted small">last seen ${timeAgo(d.last_seen)}</div></td>
-          <td class="actions">${d.revoked ? html`<span class="pill">signed out</span>` : html`<button class="btn sm ghost danger" data-act="device-out" data-id="${d.device_id}">Sign out</button>`}</td></tr>`)}</tbody></table>` : html`<p class="muted small">Never signed in.</p>`}
-        ${(a.payments || []).length ? html`<div class="section-title" style="margin-top:12px">Refunds and disputes</div>
+        ${(a.payments || []).length ? html`<div class="section-title">Refunds and disputes</div>
           ${a.status === "suspended" ? html`<p class="muted small" style="margin:0 0 6px">On hold. Once a dispute is settled (or if you decide to), set the status back above.</p>` : ""}
           <table class="table"><tbody>${a.payments.slice(0, 10).map((p) => html`<tr>
             <td class="muted small">${formatDate(p.created_at)}</td>
@@ -143,12 +138,11 @@ function accountsCard() {
       <select class="select" id="biz-status" aria-label="Status" style="max-width:170px"><option value="">Any status</option>${Object.entries(STATUS).map(([k, [, l]]) => html`<option value="${k}" ${k === query.status ? "selected" : ""}>${l}</option>`)}</select>
       <select class="select" id="biz-plan-filter" aria-label="Plan" style="max-width:170px"><option value="">Any plan</option>${Object.entries(PLAN).map(([k, l]) => html`<option value="${k}" ${k === query.plan ? "selected" : ""}>${l}</option>`)}</select>
     </div>
-    ${rows.length ? html`<div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>Plan</th><th>Paid until</th><th>Computers</th><th>Joined</th><th>Last sign-in</th></tr></thead><tbody>
+    ${rows.length ? html`<div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>Plan</th><th>Paid until</th><th>Joined</th><th>Last sign-in</th></tr></thead><tbody>
       ${rows.map((a) => html`<tr class="clickable" data-open="${a.id}">
         <td><b>${a.email}</b>${a.name ? html`<div class="muted small">${a.name}</div>` : ""}</td>
         <td>${PLAN[a.plan] || a.plan} ${statusPill(a.status)}</td>
         <td>${a.valid_until ? formatDay(a.valid_until) : "—"}</td>
-        <td>${a.max_devices}</td>
         <td>${formatDay(a.created_at)}</td>
         <td>${a.last_login_at ? timeAgo(a.last_login_at) : "never"}</td></tr>`)}</tbody></table></div>`
       : html`<p class="muted">${list ? "No accounts match." : ""}</p>`}
@@ -162,15 +156,12 @@ function render() {
   const mrr = d.mrr;
   const mrrText = mrr.currency ? money(mrr.amount, mrr.currency) : c.paying ? "—" : money(0, "USD");
   const conv = d.signups.conversion;
-  const packs = d.credits.pack_sales;
-  const packRevenue = packs.filter((p) => p.revenue != null);
-  const packCurrency = packRevenue[0]?.currency;
   setHTML(root, html`<div class="page">
     <div class="page-head">
       <div><h1>Business</h1><p>Your Argus customers at a glance: who pays, what it brings in, how people use their credits, and who needs a hand.</p></div>
       <div class="page-actions"><div class="segmented" role="group" aria-label="Period">${[30, 90, 365].map((n) => html`<button class="${days === n ? "active" : ""}" aria-pressed="${days === n}" data-days="${n}">${n === 365 ? "12 months" : `${n} days`}</button>`)}</div></div>
     </div>
-    ${d.payments_enabled ? "" : html`<div class="callout warn" style="margin-bottom:16px">${ico("info")}<span>Payments aren't set up on this account service yet, so revenue can't be shown. See "Payments with Stripe" in the deployment guide.</span></div>`}
+    ${d.payments_enabled ? "" : html`<div class="callout warn" style="margin-bottom:16px">${ico("info")}<span>Payments aren't set up on this server yet, so revenue can't be shown. See "Payments with Stripe" in the deployment guide.</span></div>`}
     <div class="grid kpis">
       ${kpi("Paying customers", c.paying, (Object.entries(c.plans).map(([p, n]) => `${n} ${PLAN[p] || p}`).join(" · ") || "none yet") + (c.team_seats ? ` · ${c.team_seats} team seats, ${c.team_members} members` : ""))}
       ${kpi("Monthly recurring revenue", mrrText, mrr.complete ? "from subscriptions, at Stripe's prices" : "some plans have no price in Stripe")}
@@ -187,14 +178,13 @@ function render() {
     </div>
     <div class="grid two" style="align-items:start;margin-top:16px">
       <div class="card card-pad">
-        <div class="card-head"><div><h2>Credits used</h2><p class="muted small">Last ${d.period_days} days, by source: <b>${d.credits.used}</b> credits. Refunded lookups (failed or found nothing) don't count.</p></div></div>
-        ${d.credits.by_source.length ? sourceBars(d.credits.by_source) : empty("sparkle", "No credits used yet", "Lookups through Argus Connect will show here.")}
+        <div class="card-head"><div><h2>Credits used</h2><p class="muted small">Last ${d.period_days} days, by source: <b>${d.credits.used}</b> credits. Refunded requests (ones that failed) don't count.</p></div></div>
+        ${d.credits.by_source.length ? sourceBars(d.credits.by_source) : empty("sparkle", "No credits used yet", "AI analyst requests will show here.")}
         ${d.credits.top_accounts.length ? html`<div class="section-title" style="margin-top:12px">Using the most</div><table class="table"><tbody>${d.credits.top_accounts.map((t) => html`<tr class="clickable" data-open="${t.id}"><td>${t.email}</td><td class="mono" style="text-align:right">${t.credits}</td></tr>`)}</tbody></table>` : ""}
       </div>
       <div class="card card-pad">
-        <div class="card-head"><div><h2>Credit packs sold</h2><p class="muted small">Last ${d.period_days} days: <b>${d.credits.bought}</b> credits bought${packRevenue.length && packCurrency ? `, about ${money(packRevenue.reduce((s, p) => s + p.revenue, 0), packCurrency)} at today's prices` : ""}.</p></div></div>
-        ${packs.length ? html`<table class="table"><thead><tr><th>Pack</th><th>Sold</th><th>Takings</th></tr></thead><tbody>${packs.map((p) => html`<tr><td>${p.credits} credits</td><td>${p.sold}</td><td>${money(p.revenue, p.currency)}</td></tr>`)}</tbody></table>` : html`<p class="muted">No credit packs sold in this period.</p>`}
-        ${refundsLine(d.refunds_and_disputes)}
+        <div class="card-head"><div><h2>Refunds and disputes</h2><p class="muted small">Last ${d.period_days} days.</p></div></div>
+        ${refundsLine(d.refunds_and_disputes) || html`<p class="muted">None in this period.</p>`}
         <p class="muted small" style="margin-top:8px">Stripe's dashboard is the record of what was actually paid, refunded and paid out; these figures are for steering.</p>
       </div>
     </div>
@@ -236,19 +226,12 @@ export function initBusiness(el) {
   on(root, "click", "[data-days]", (_e, btn) => { days = Number(btn.dataset.days); refreshBusiness(); });
   on(root, "click", "[data-open]", (_e, row) => openAccount(row.dataset.open));
   on(root, "click", "[data-act]", async (_e, btn) => {
-    const { act, id } = btn.dataset;
+    const { act } = btn.dataset;
     try {
       if (act === "close") { selected = null; render(); }
       if (act === "csv") {
         const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v));
         await download(`/api/business/accounts.csv?${params}`, `argus-accounts-${new Date().toISOString().slice(0, 10)}.csv`);
-      }
-      if (act === "device-out") {
-        const ok = await confirmDialog({ title: "Sign this computer out?", message: "It frees a place on the account. The person keeps their cases and can sign in again.", confirm: "Sign out", danger: true });
-        if (!ok) return;
-        await api.del(`/api/accounts/${enc(selected.id)}/devices/${enc(id)}`);
-        toast("Computer signed out", "success");
-        await openAccount(selected.id);
       }
     } catch (err) {
       toast(err.message, "error");

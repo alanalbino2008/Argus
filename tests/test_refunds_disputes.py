@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from tests import test_account_emails, test_billing
-from tests.test_accounts import GOOD_PHRASE, sign_in
-from tests.test_billing import deliver, event, subscription
+from tests import test_billing
+from tests.test_billing import account, deliver, event, subscription
 
-fake_stripe, service = test_billing.fake_stripe, test_account_emails.service  # same fixtures (with email)
-flush = test_account_emails.flush
+fake_stripe, service = test_billing.fake_stripe, test_billing.service  # the same fixtures
 
 
 def setup(c, fake_stripe):
-    acc = c.post("/api/accounts/signup", json={"email": "jane@example.org", "password": GOOD_PHRASE}).json()["id"]
+    acc = account(c)
     sub = subscription(account_id=acc)
     fake_stripe.subscriptions["sub_1"] = sub
     deliver(c, event("customer.subscription.created", sub))
@@ -55,10 +53,6 @@ def test_refunding_credit_packs(service, fake_stripe):
     ledger = c.get(f"/api/accounts/{acc}/credits").json()["ledger"]
     assert [e["delta"] for e in ledger if e["kind"] == "reversal"] == [-100, -250, -250]
     assert c.get(f"/api/accounts/{acc}").json()["status"] == "active"  # a refund doesn't end the subscription
-    flush(c)
-    assert sum(m["Subject"] == "Your Argus refund" for m in c.outbox) == 3
-    refund_mail = next(m for m in c.outbox if m["Subject"] == "Your Argus refund").get_body(("plain",)).get_content()
-    assert "5.00 GBP" in refund_mail and "250 credits" in refund_mail
 
 
 def test_refunding_a_subscription_payment(service, fake_stripe):
@@ -75,14 +69,12 @@ def test_refunding_a_subscription_payment(service, fake_stripe):
 def test_a_dispute_won(service, fake_stripe):
     c = service
     acc = setup(c, fake_stripe)
-    licence = sign_in(c).json()["licence"]
     buy(c, acc, "pi_3")
     dispute = {"id": "dp_1", "object": "dispute", "charge": "ch_pi_3", "payment_intent": "pi_3", "amount": 1000,
                "currency": "gbp", "reason": "fraudulent", "status": "needs_response"}  # fmt: skip
     assert deliver(c, event("charge.dispute.created", dispute)).json()["applied"]
     got = c.get(f"/api/accounts/{acc}").json()
     assert got["status"] == "suspended" and purchased(c, acc) == 0
-    assert c.post("/api/accounts/refresh", json={"licence": licence}).status_code == 403  # read-only, cases kept
     # Stripe carries on reporting the subscription meanwhile: the hold stays
     deliver(c, event("customer.subscription.updated", fake_stripe.subscriptions["sub_1"]))
     assert c.get(f"/api/accounts/{acc}").json()["status"] == "suspended"
@@ -95,10 +87,6 @@ def test_a_dispute_won(service, fake_stripe):
     deliver(c, event("charge.dispute.closed", {**dispute, "status": "won"}))
     got = c.get(f"/api/accounts/{acc}").json()
     assert got["status"] == "active" and purchased(c, acc) == 500
-    assert c.post("/api/accounts/refresh", json={"licence": licence}).status_code == 200
-    flush(c)
-    subjects = [m["Subject"] for m in c.outbox]
-    assert "Your Argus account is on hold" in subjects and "Your Argus account is active again" in subjects
     actions = [e["action"] for e in c.get("/api/audit?limit=100").json()]
     assert {"billing.dispute_opened", "billing.dispute_won"} <= set(actions)
 

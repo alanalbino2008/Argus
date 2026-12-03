@@ -11,7 +11,6 @@ from argus.core.settings import get_settings
 from argus.intel import playbooks
 from argus.modules.identity.phone_recon import PhoneReconModule, describe
 from argus.modules.identity.web_mentions import WebMentionsModule, kind_of, phone_pattern
-from tests.test_companies import broker  # noqa: F401 - the account service fixture
 from tests.test_modules_offline import FakeResponse, FakeSession, collect
 
 
@@ -154,16 +153,3 @@ def test_the_phone_playbook_reports_line_type_and_mentions():
         "https://www.tellows.co.uk/num/05612345678",
         "https://www.gumtree.com/p/van/1",
     ]
-
-
-def test_argus_connect_brokers_web_searches_for_credits(broker, monkeypatch):  # noqa: F811
-    c, ch, licence = broker
-    monkeypatch.setitem(connectors.BASES, "web_search", ch.url)
-    monkeypatch.setattr(c.app.state.settings, "web_search_api_key",
-                        type("K", (), {"get_secret_value": staticmethod(lambda: "operator-search-key")})())  # fmt: skip
-    ask = lambda q: c.post("/api/connect/web_search", json={"licence": licence, "operation": "web", "params": {"q": q}})  # noqa: E731
-    nothing = ask('"+44 20 7946 0000"')  # the stand-in has no search page: "not found", refunded
-    assert nothing.status_code == 200 and nothing.json()["credits"]["charged"] == 0
-    assert ask("x" * 200).status_code == 422  # refused before any credit is taken
-    balance = c.post("/api/connect/balance", json={"licence": licence}).json()
-    assert balance["credits"]["available"] == 50 and balance["prices"]["web_search"]["lookups"] == {"web": 1}

@@ -43,7 +43,7 @@ __all__ = [
     "WebhookVerificationError",
     "verify_webhook",
 ]
-__version__ = "1.138.0"
+__version__ = "1.139.0"
 
 FINISHED = {"completed", "cancelled", "failed"}
 TAXII_MEDIA_TYPE = "application/taxii+json;version=2.1"
@@ -770,15 +770,15 @@ class ArgusClient:
         return self.post("/api/vault/lock")
 
     def subscription_accounts(self) -> list[dict[str, Any]]:
-        """Account service (platform admins): every subscription account."""
+        """Platform admins, on a server that charges for Argus: every workspace's billing account."""
         return self.get("/api/accounts")
 
     def set_subscription(self, account_id: str, **changes: Any) -> dict[str, Any]:
-        """Account service: change plan, status or valid_until, e.g. from a payment provider's webhook handler."""
+        """Change a billing account's plan, status or valid_until by hand (Stripe's webhook does it for payments)."""
         return self.patch(f"/api/accounts/{account_id}", changes)
 
     def add_credits(self, account_id: str, amount: int, *, detail: str = "") -> dict[str, Any]:
-        """Account service: add purchased Argus credits (e.g. from a payment provider's webhook handler)."""
+        """Add Argus credits to a billing account (a goodwill gesture, or a payment taken elsewhere)."""
         return self.post(
             f"/api/accounts/{account_id}/credits", {"amount": amount, "kind": "purchase", "detail": detail}
         )

@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from argus.accounts import hosted
 from argus.accounts import stripe_billing as stripe
-from argus.accounts.licence import PLANS
+from argus.accounts.plans import PLANS
 from argus.api.account_auth_routes import enabled_providers
 from argus.api.billing_routes import _error, _price, _subscription, create_checkout, create_portal
 from argus.api.deps import WorkspaceContext, audit, get_principal, in_workspace, public_base_url

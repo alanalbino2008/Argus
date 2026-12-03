@@ -31,9 +31,8 @@ paying for their own Argus.
 Everything on a server works as before: cases, evidence, monitoring, reports, workspaces, sign-in with
 Argus accounts, single sign-on, hosted plans and billing.
 
-The account service is still in this version: the part of a server that sold desktop licences, Argus
-Connect lookups and team plans. It goes in 1.139.0, and its back office (payment emails, legal pages, the
-Business dashboard) moves onto hosted billing.
+The account service (desktop licences, Argus Connect, team plans) followed in 1.139.0: see
+[139](139-hosted-billing-only.md).
 
 ## Upgrading
 

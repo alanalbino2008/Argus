@@ -14,7 +14,7 @@ For a **person** (a name typed in), it searches the register of officers. A matc
 only a possibility (many people share names), so these are marked possible, with the date of
 birth the register shows (month and year) to tell them apart.
 
-Lookups use the investigator's own Companies House key when set, or Argus Connect (credits).
+Lookups use the server's Companies House key (``ARGUS_COMPANIES_HOUSE_API_KEY``); without one it is off.
 """
 
 from __future__ import annotations

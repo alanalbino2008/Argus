@@ -179,7 +179,7 @@ class WorkspaceMemberRow(Base):
 
 
 class SubscriberAccountRow(Base):
-    """An Argus subscription account (account service): who may use the personal edition, on which plan."""
+    """A billing account: a signed-up workspace's plan, status, Stripe customer and credits."""
 
     __tablename__ = "subscriber_accounts"
 
@@ -273,7 +273,7 @@ class TeamInviteRow(Base):
 
 
 class AccountEmailRow(Base):
-    """An email to an account holder (account service): queued, sent once, retried if the mail server fails."""
+    """An email to a desktop account holder (until 1.139.0; the table is kept, nothing writes it now)."""
 
     __tablename__ = "account_emails"
     __table_args__ = (Index("ix_account_emails_due", "status", "next_attempt_at"),

@@ -4,8 +4,7 @@ CourtListener holds the dockets of US federal courts (from PACER, through the RE
 millions of court opinions. Argus searches for cases where the company or person is named and
 records each case's name, court, filing date, docket number, nature of suit and link.
 
-Reached with the investigator's own CourtListener key (free account; direct, no credits) or
-through Argus Connect (credits). Runs on the scan's own target only. A person's name can belong
+Reached with the server's CourtListener key (a free account). Runs on the scan's own target only. A person's name can belong
 to many people: cases are possible matches until checked.
 """
 

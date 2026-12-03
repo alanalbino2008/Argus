@@ -1,4 +1,4 @@
-"""The operator's business dashboard: customers, revenue, sign-ups, credits and attention."""
+"""The owner's business dashboard on a server that charges for Argus: customers, revenue, sign-ups, credits."""
 
 from __future__ import annotations
 
@@ -83,11 +83,12 @@ def test_the_figures():
 
 def test_the_dashboard_endpoints(service, fake_stripe):
     c = service
-    licence, acc_id = account(c)
+    acc_id = account(c)
     fake_stripe.subscriptions["sub_1"] = subscription(account_id=acc_id)
     deliver(c, event("customer.subscription.created", fake_stripe.subscriptions["sub_1"]))
-    c.post("/api/accounts/signup", json={"email": "=cmd|evil@example.org", "password": "correct horse battery"})
-    c.post("/api/connect/balance", json={"licence": licence})
+    c.portal.call(lambda: c.app.state.subscribers.create(
+        email="=cmd|evil@example.org", name="", password_hash="", plan="trial", status="trialing",
+        valid_until=datetime.now(timezone.utc) + timedelta(days=14)))  # fmt: skip
     c.post(f"/api/accounts/{acc_id}/credits", json={"amount": 25, "kind": "adjustment", "detail": "goodwill"})
 
     summary = c.get("/api/business/summary?days=30").json()
@@ -109,13 +110,13 @@ def test_the_dashboard_endpoints(service, fake_stripe):
     assert "business.export_accounts" in [e["action"] for e in c.get("/api/audit?limit=50").json()]
 
 
-def test_only_platform_admins_on_an_account_service(service):
+def test_only_platform_admins(service):
     key = service.post("/api/keys", json={"name": "ana", "role": "analyst"}).json()["key"]
     for path in ("/api/business/summary", "/api/business/accounts", "/api/business/accounts.csv"):
         assert service.get(path, headers={"Authorization": f"Bearer {key}"}).status_code == 403
-    assert service.get("/api/auth/config").json()["account_service"] is True
+    assert service.get("/api/auth/config").json()["charging"] is True
 
 
 def test_not_on_other_installations(client):
-    assert client.get("/api/business/summary").status_code == 404  # not an account service
-    assert client.get("/api/auth/config").json()["account_service"] is False
+    assert client.get("/api/business/summary").status_code == 404  # not charging for Argus
+    assert client.get("/api/auth/config").json()["charging"] is False

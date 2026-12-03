@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 import re
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
 
 import pytest
 
@@ -379,111 +378,42 @@ class CHHandler(BaseHTTPRequestHandler):
         pass
 
 
+# ---------------------------------------------------------------------------- Argus credits
 @pytest.fixture
-def broker(make_client, monkeypatch):
-    from argus.accounts.licence import generate_keypair
-    from argus.api import account_routes, connect_routes
-    from argus.security.ratelimit import SlidingWindowLimiter
-
-    ch = FakeCompaniesHouse()
-    monkeypatch.setitem(connectors.BASES, "companies_house", ch.url)
-    monkeypatch.setattr(account_routes, "_per_ip", SlidingWindowLimiter(limit=50, window=60))
-    monkeypatch.setattr(account_routes, "_signups", SlidingWindowLimiter(limit=50, window=3600))
-    monkeypatch.setattr(connect_routes, "_per_account", SlidingWindowLimiter(limit=500, window=60))
-    private, _public = generate_keypair()
-    c = make_client(account_service_enabled="true", licence_signing_key=private, account_signup_enabled="true",
-                    public_url="http://testserver", monitors_enabled="false", companies_house_api_key="central-key")  # fmt: skip
-    c.post("/api/accounts/signup", json={"email": "jane@example.org", "password": GOOD_PHRASE})
-    licence = c.post("/api/accounts/token", json={"email": "jane@example.org", "password": GOOD_PHRASE,
-                                                  "device_id": "device-0123456789abcdef"}).json()["licence"]  # fmt: skip
-    yield c, ch, licence
-    ch.shutdown()
+def credits(make_client):
+    """A workspace's billing account on the trial (50 credits a month), and its credit ledger."""
+    c = make_client(hosted_plans="true", monitors_enabled="false")
+    made = c.portal.call(lambda: c.app.state.subscribers.create(
+        email="jane@example.org", name="Jane", password_hash="", plan="trial", status="trialing",
+        valid_until=datetime.now(timezone.utc) + timedelta(days=14)))  # fmt: skip
+    return c, made["id"]
 
 
-def lookup(c, licence, operation="company", **params: Any):
-    return c.post("/api/connect/companies_house", json={"licence": licence, "operation": operation,
-                                                         "params": params or {"number": "01234567"}})  # fmt: skip
-
-
-def test_credits_pay_for_brokered_lookups(broker):
-    c, ch, licence = broker
-    balance = c.post("/api/connect/balance", json={"licence": licence}).json()
-    assert balance["credits"] == {"allowance": 50, "allowance_remaining": 50, "purchased": 0, "available": 50,
-                                  "month": datetime.now(timezone.utc).strftime("%Y-%m")}  # fmt: skip
-    assert balance["prices"]["companies_house"]["lookups"]["officers"] == 1
-    r = lookup(c, licence)
-    assert r.status_code == 200 and r.json()["result"]["company_name"] == "ACME WIDGETS LIMITED"
-    assert r.json()["credits"] == {"charged": 1, "available": 49, "allowance_remaining": 49, "purchased": 0}
-    assert ch.calls[0][1].startswith("Basic ")  # the operator's key, never the customer's
-    not_found = lookup(c, licence, number="00000001")
-    assert not_found.json()["result"] == {"not_found": True} and not_found.json()["credits"]["charged"] == 0
-    failed = lookup(c, licence, number="09999999")
-    assert failed.status_code == 502
-    refused = lookup(c, licence, number="../../admin")
-    assert refused.status_code == 422 and len(ch.calls) == 3  # invalid details never reach the source
-    assert c.post("/api/connect/balance", json={"licence": licence}).json()["credits"]["available"] == 49  # refunds
-
-
-def test_running_out_and_buying_more(broker, monkeypatch):
-    from argus.accounts import licence as lic
-
-    c, _ch, licence = broker
-    account_id = lic.verify(
-        licence, lic.load_private_key(c.app.state.settings.licence_signing_key.get_secret_value()).public_key()
-    )["sub"]
-    monkeypatch.setitem(lic.PLANS, "trial", {**lic.PLANS["trial"], "monthly_credits": 1})
-    c.app.state.subscribers  # noqa: B018 - the same app serves the admin endpoints
-    adjust = c.post(f"/api/accounts/{account_id}/credits", json={"amount": -100, "kind": "adjustment"})
-    assert adjust.status_code == 200 and adjust.json()["purchased"] == 0
-    for _ in range(50):
-        if lookup(c, licence).status_code == 402:
-            break
-    out = lookup(c, licence)
-    assert out.status_code == 402 and "Not enough Argus credits" in out.json()["detail"]
-    bought = c.post(
-        f"/api/accounts/{account_id}/credits", json={"amount": 10, "kind": "purchase", "detail": "pack of 10"}
-    )
-    assert bought.json()["purchased"] == 10
-    paid = lookup(c, licence)
-    assert paid.status_code == 200 and paid.json()["credits"]["purchased"] == 9  # allowance spent: purchased used
-    ledger = c.get(f"/api/accounts/{account_id}/credits").json()["ledger"]
-    kinds = [row["kind"] for row in ledger]
-    assert {"allowance", "usage", "purchase", "adjustment"} <= set(kinds) and ledger[0][
-        "detail"
-    ] == "companies_house/company"
-    assert all("01234567" not in row["detail"] for row in ledger)  # what was looked up is not kept
-
-
-def test_only_current_subscribers_on_this_computer_can_spend(broker):
-    from argus.accounts import licence as lic
-
-    c, _ch, licence = broker
-    account_id = lic.verify(
-        licence, lic.load_private_key(c.app.state.settings.licence_signing_key.get_secret_value()).public_key()
-    )["sub"]
-    c.patch(f"/api/accounts/{account_id}", json={"status": "cancelled"})
-    assert lookup(c, licence).status_code == 402
-    c.patch(f"/api/accounts/{account_id}", json={"status": "active"})
-    c.post("/api/accounts/sign-out", json={"licence": licence})
-    assert lookup(c, licence).status_code == 401
-    assert lookup(c, "argus1.forged.licence").status_code == 401
-
-
-def test_a_new_month_renews_the_allowance(broker):
+def test_spending_running_out_and_refunds(credits):
     from functools import partial
 
-    from argus.accounts import licence as lic
+    c, account_id = credits
+    repo = c.app.state.credits
+    first = c.portal.call(partial(repo.charge, account_id, 30, "ai/summarise"))
+    assert first["charged"] == 30 and first["allowance_remaining"] == 20
+    assert c.portal.call(partial(repo.charge, account_id, 21, "ai/summarise")) is None  # not enough: nothing taken
+    c.portal.call(partial(repo.refund, account_id, first, "ai/summarise failed"))
+    assert c.portal.call(partial(repo.balance, account_id))["available"] == 50
+    bought = c.post(f"/api/accounts/{account_id}/credits", json={"amount": 10, "kind": "purchase", "detail": "x"})
+    assert bought.json()["purchased"] == 10 and bought.json()["available"] == 60
+    kinds = {row["kind"] for row in c.get(f"/api/accounts/{account_id}/credits").json()["ledger"]}
+    assert {"allowance", "usage", "refund", "purchase"} <= kinds
 
-    c, _ch, licence = broker
-    key = lic.load_private_key(c.app.state.settings.licence_signing_key.get_secret_value())
-    account_id = lic.verify(licence, key.public_key())["sub"]
-    credits = c.app.state.credits
+
+def test_a_new_month_renews_the_allowance(credits):
+    from functools import partial
+
+    c, account_id = credits
+    repo = c.app.state.credits
     january = datetime(2027, 1, 15, tzinfo=timezone.utc)
-    first = c.portal.call(partial(credits.charge, account_id, 30, "companies_house/company", now=january))
+    first = c.portal.call(partial(repo.charge, account_id, 30, "ai/summarise", now=january))
     assert first["allowance_remaining"] == 20
     february = datetime(2027, 2, 2, tzinfo=timezone.utc)
-    renewed = c.portal.call(partial(credits.balance, account_id, now=february))
-    assert (
-        renewed["allowance_remaining"] == 50 and renewed["month"] == "2027-02"
-    )  # unused allowance does not carry over
+    renewed = c.portal.call(partial(repo.balance, account_id, now=february))
+    assert renewed["allowance_remaining"] == 50 and renewed["month"] == "2027-02"  # unused allowance doesn't carry over
     assert re.fullmatch(r"\d{4}-\d{2}", renewed["month"])

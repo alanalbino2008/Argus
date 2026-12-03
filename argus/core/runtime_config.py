@@ -23,7 +23,7 @@ from typing import Any
 
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
-from argus.accounts.licence import PLANS
+from argus.accounts.plans import PLANS
 from argus.core.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -74,14 +74,6 @@ FIELDS: list[Setting] = [
         "secret",
         pattern=r"^whsec_\S+$",
     ),
-    Setting(
-        "stripe_price_byok",
-        "payments",
-        "Price: Bring your own keys",
-        "The plan's recurring price id (price_...). Leave empty not to sell this plan.",
-        pattern=PRICE,
-        placeholder="price_...",
-    ),
     Setting("stripe_price_personal", "payments", "Price: Personal", pattern=PRICE, placeholder="price_..."),
     Setting("stripe_price_professional", "payments", "Price: Professional", pattern=PRICE, placeholder="price_..."),
     Setting(
@@ -101,14 +93,6 @@ FIELDS: list[Setting] = [
         placeholder="price_...",
     ),
     Setting(
-        "stripe_credit_packs",
-        "payments",
-        "Credit packs",
-        "Credits and their one-off price, e.g. 500=price_abc,2000=price_def.",
-        pattern=r"^(\s*\d+\s*=\s*price_[A-Za-z0-9]+\s*)?(,\s*\d+\s*=\s*price_[A-Za-z0-9]+\s*)*$",
-        placeholder="500=price_...,2000=price_...",
-    ),
-    Setting(
         "smtp_host",
         "email",
         "Mail server (SMTP host)",
@@ -120,9 +104,8 @@ FIELDS: list[Setting] = [
     Setting("smtp_username", "email", "Username"),
     Setting("smtp_password", "email", "Password", "", "secret"),
     Setting("smtp_from", "email", "Sender", "e.g. Argus <hello@yourdomain.com>. Set up SPF and DKIM for its domain."),
-    Setting("account_email_from", "email", "Sender of customer emails", "Leave empty to use the sender above."),
-    Setting("support_email", "email", "Support address", "Shown in customer emails; replies go here.", "email"),
-    Setting("account_emails_enabled", "email", "Send customer emails", "Welcome, payments, reminders, resets.", "bool"),
+    Setting("account_email_from", "email", "Sender of sign-in emails", "Leave empty to use the sender above."),
+    Setting("support_email", "email", "Support address", "The contact in the legal documents.", "email"),
     Setting(
         "public_signup",
         "accounts",
@@ -174,20 +157,12 @@ FIELDS: list[Setting] = [
         "secret",
         pattern=r"^\S{8,256}$",
     ),
-    Setting(
-        "account_signup_enabled",
-        "accounts",
-        "Anyone can create an Argus Personal account",
-        "Accounts for the downloadable desktop app (the account service). Off: only accounts you create.",
-        "bool",
-    ),
     Setting("trial_days", "accounts", "Free trial length (days)", "", "int", low=0, high=90),
-    Setting("licence_offline_days", "accounts", "Days Argus Personal works offline", "", "int", low=1, high=90),
     Setting(
         "companies_house_api_key",
         "sources",
         "UK Companies House API key",
-        "Pays for customers' Companies House lookups (Argus Connect).",
+        "UK company register lookups (a free key).",
         "secret",
         pattern=r"^\S{8,256}$",
     ),
@@ -435,7 +410,7 @@ FIELDS: list[Setting] = [
     ),
 ]
 BY_NAME = {f.name: f for f in FIELDS}
-PLAN_LIMITS = {"monthly_credits": (0, 1_000_000), "max_devices": (1, 20), "price_monthly": (0, 100_000)}
+PLAN_LIMITS = {"monthly_credits": (0, 1_000_000), "price_monthly": (0, 100_000)}
 # each server's own (deployment) values, to go back to; the weak reference makes sure a new
 # settings object never inherits the values of an old one that happened to share its id
 _defaults_by: dict[int, tuple[weakref.ref[Settings], dict[str, Any]]] = {}
@@ -537,21 +512,12 @@ def version() -> str:
     return _version
 
 
-# Only for the Argus Personal account service (desktop app licences, bring-your-own-keys, credit packs): not
-# shown in the console of a server that doesn't run it.
-ACCOUNT_SERVICE_ONLY = frozenset({"stripe_price_byok", "stripe_credit_packs", "account_signup_enabled",
-                                  "licence_offline_days"})  # fmt: skip
-ACCOUNT_SERVICE_PLANS = frozenset({"trial", "byok"})
-
-
 def describe(settings: Settings, stored: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Every setting for the console: current value (never a secret's), and where it comes from."""
     stored = stored or {}
     console = set((stored.get("values") or {}).keys()) | set(stored.get("secret_names") or [])
     out = []
     for spec in FIELDS:
-        if spec.name in ACCOUNT_SERVICE_ONLY and not settings.account_service_enabled:
-            continue
         value = _raw(getattr(settings, spec.name))
         row: dict[str, Any] = {"name": spec.name, "section": spec.section, "label": spec.label, "help": spec.help,
                                "kind": spec.kind, "choices": list(spec.choices), "placeholder": spec.placeholder,
@@ -565,13 +531,11 @@ def describe(settings: Settings, stored: dict[str, Any] | None) -> list[dict[str
     return out
 
 
-def plans_view(account_service: bool = True) -> list[dict[str, Any]]:
-    """The plans for the console (without the desktop app's trial and bring-your-own-keys when that isn't run)."""
+def plans_view() -> list[dict[str, Any]]:
+    """The plans for the console and the plans page."""
     return [{"plan": p, "label": v["label"], "monthly_credits": int(v.get("monthly_credits", 0)),
-             "max_devices": int(v.get("max_devices", 1)), "per_seat": bool(v.get("per_seat")),
-             "price_monthly": int(v.get("price_monthly", 0)),
-             "features": list(v.get("features", []))} for p, v in PLANS.items()
-            if account_service or p not in ACCOUNT_SERVICE_PLANS]  # fmt: skip
+             "per_seat": bool(v.get("per_seat")), "price_monthly": int(v.get("price_monthly", 0)),
+             "features": list(v.get("features", []))} for p, v in PLANS.items()]  # fmt: skip
 
 
 def updated(stored: dict[str, Any] | None, changes: dict[str, Any], box: Any) -> dict[str, Any]:

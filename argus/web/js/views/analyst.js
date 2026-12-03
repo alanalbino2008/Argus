@@ -46,7 +46,7 @@ function materialNote(m) {
 }
 
 function header(answer) {
-  return html`<p class="muted small">${formatDate(answer.generated_at)} · ${answer.model || ""} · ${answer.via === "connect" ? `Argus Connect${answer.credits ? `, ${answer.credits.charged} credits (${answer.credits.available} left)` : ""}` : "your own Anthropic key"} · ${materialNote(answer.material)}</p>
+  return html`<p class="muted small">${formatDate(answer.generated_at)} · ${answer.model || ""} · ${answer.credits ? `${answer.credits.charged} credits (${answer.credits.available} left)` : "Claude, by Anthropic"} · ${materialNote(answer.material)}</p>
     ${answer.cut_off ? html`<p class="error-text">The answer was too long and stopped early.</p>` : ""}
     <p class="muted small">${ico("info")} Written by AI from this case's material. Check every finding against its sources before relying on it.</p>`;
 }
@@ -110,7 +110,7 @@ function draw() {
   }
   const done = results.get(caseRef.id) || {};
   setHTML(el, html`<div class="card card-pad">
-      <div class="card-head"><h2>${ico("sparkle")}AI analyst</h2><span class="muted small">${status.via === "connect" ? "Argus Connect (credits)" : "your own Anthropic key"} · ${status.model}</span></div>
+      <div class="card-head"><h2>${ico("sparkle")}AI analyst</h2><span class="muted small">Claude · ${status.model}</span></div>
       <p class="muted small">Reads this case and helps you think. It is sent to Anthropic, the company that makes Claude, only when you confirm. Its findings cite their sources; check them before relying on them.</p>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px">
         ${Object.entries(TASKS).map(([task, [label, text]]) => html`<div class="note">
@@ -124,12 +124,12 @@ async function run(task) {
   const p = await api.get(`/api/cases/${enc(caseRef.id)}/analyst/preview?task=${enc(task)}`);
   const ok = await confirmDialog({
     title: `${TASKS[task][0]}: send this case to the AI analyst?`,
-    message: html`<p>About <b>${size(p.characters)}</b> from <b>${p.sources}</b> source${p.sources === 1 ? "" : "s"} (notes, entities, events${p.documents.length ? ` and ${p.documents.length} document${p.documents.length === 1 ? "" : "s"}` : ""}) will be sent to <b>Anthropic</b>, the company that makes Claude${p.via === "connect" ? ", through the Argus account service, which keeps none of it" : p.charged ? "" : ", using your own key"}.</p>
+    message: html`<p>About <b>${size(p.characters)}</b> from <b>${p.sources}</b> source${p.sources === 1 ? "" : "s"} (notes, entities, events${p.documents.length ? ` and ${p.documents.length} document${p.documents.length === 1 ? "" : "s"}` : ""}) will be sent to <b>Anthropic</b>, the company that makes Claude.</p>
       ${p.shortened.length || p.left_out.length ? html`<p class="small">${p.shortened.length ? `Shortened to fit: ${p.shortened.join(", ")}. ` : ""}${p.left_out.length ? `Left out (too large): ${p.left_out.join(", ")}.` : ""}</p>` : ""}
       ${p.unreadable.length ? html`<p class="muted small">Not readable as text, so not sent: ${p.unreadable.join(", ")}.</p>` : ""}
       ${p.anonymous_case ? html`<p class="error-text">${ico("shield")} This is an anonymous case. Its material, including what you know about the subjects, will leave this computer. Only continue if that is safe.</p>` : ""}
-      <p>${p.via === "connect" || p.charged ? html`Cost: <b>${p.price} credits</b>${p.credits_available != null ? ` of the ${p.credits_available} left` : ""} (refunded if it fails).` : "Billed to your Anthropic account."} Each document sent is recorded in its chain of custody.</p>`,
-    confirm: p.via === "connect" || p.charged ? `Send (${p.price} credits)` : "Send",
+      <p>${p.charged ? html`Cost: <b>${p.price} credits</b>${p.credits_available != null ? ` of the ${p.credits_available} left` : ""} (refunded if it fails).` : "Billed to this server's Anthropic account."} Each document sent is recorded in its chain of custody.</p>`,
+    confirm: p.charged ? `Send (${p.price} credits)` : "Send",
     danger: p.anonymous_case,
   });
   if (!ok) return;

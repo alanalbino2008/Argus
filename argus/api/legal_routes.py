@@ -1,4 +1,4 @@
-"""The legal documents, as public web pages (on the server that runs the Argus account service)."""
+"""The legal documents, as public web pages (on a server that charges for Argus or shows its home page)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ router = APIRouter(tags=["legal"])
 
 
 def _enabled(request: Request) -> None:
-    if not request.app.state.settings.account_service_enabled:
+    settings = request.app.state.settings
+    if not (settings.hosted_plans or (settings.home_page and settings.public_signup)):  # what the home page links to
         raise HTTPException(status_code=404, detail="Not found")
 
 

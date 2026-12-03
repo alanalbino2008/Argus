@@ -1,11 +1,9 @@
 """The legal documents customers see: filled in with the owner's details, served as web pages.
 
 The documents are templates (``argus/data/legal/*.md``) written for Argus as it actually works:
-cases stay on the investigator's computer; the account service holds only account, device,
-payment and credit records; lookups and AI requests pass through without being kept. The owner
-fills in their business details in the owner console (Legal), and **publishes** a version (a
-date): from then on, new accounts must accept it, and existing customers are asked to accept
-again whenever a newer version is published.
+a server that keeps each workspace's cases separate, payments through Stripe, and AI requests sent to
+Anthropic without being kept. The owner fills in their business details in the owner console (Legal),
+and **publishes** a version (a date): the pages then show it instead of the draft notice.
 
 They're a starting point, not legal advice: the console says so until the owner confirms a
 lawyer has reviewed them.
@@ -35,11 +33,6 @@ _PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 def published(settings: Any) -> str:
     """The published version (a date), or "" while the owner hasn't published the documents."""
     return str(settings.legal_terms_version or "")
-
-
-def needs_acceptance(settings: Any, account: dict[str, Any] | None) -> bool:
-    version = published(settings)
-    return bool(version and account and account.get("terms_version") != version)
 
 
 def values(settings: Any) -> dict[str, str]:

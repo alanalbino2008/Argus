@@ -137,3 +137,4 @@ designed that way, and how it was tested. Newest last.
 | 136 | [The AI model, and what AI costs: Opus 5.5 pinned, credits, AI usage](136-ai-model-and-billing.md) |
 | 137 | [A simpler left rail: six everyday pages, Settings and More](137-simpler-navigation.md) |
 | 138 | [One edition: Argus is a server (the desktop app and Argus Personal are removed)](138-one-edition.md) |
+| 139 | [Billing is hosted billing: the desktop account service is gone](139-hosted-billing-only.md) |

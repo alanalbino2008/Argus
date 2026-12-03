@@ -1,7 +1,7 @@
 """Deeper sources about a person: the same picture elsewhere, deleted accounts, old "about" pages and documents.
 
-* ``reverse_image``: where a confirmed profile picture appears on the web (TinEye: your own key or
-  Argus Connect credits). The same picture on another account is strong evidence of the same person,
+* ``reverse_image``: where a confirmed profile picture appears on the web (TinEye: needs the server's
+  TinEye key). The same picture on another account is strong evidence of the same person,
   even under another name. This matches the *same picture*, never a face.
 * ``archived_accounts``: for a username, whether the Internet Archive kept copies of that profile on
   the big networks, so accounts deleted or renamed years ago are found again.

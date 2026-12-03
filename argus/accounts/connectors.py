@@ -1,18 +1,9 @@
-"""Argus Connect: premium data sources, reached with the operator's keys and paid for in credits.
-
-Some intelligence sources need an account and an API key. With Argus Connect the customer needs
-neither: the Argus account service holds the keys, and each lookup costs **Argus credits** from
-the customer's plan (a monthly allowance, plus credits they buy).
+"""Premium data sources: a fixed menu of lookups, reached with the server's own API keys.
 
 **A fixed menu, never a proxy.** Each source exposes a short list of named lookups ("company",
-"officers"...). Their parameters are validated against strict patterns and placed into
-fixed URLs on the source's own host. A customer cannot make the service call any other address,
-so a stolen licence can't turn the account service into a free proxy for someone's keys.
-
-**Privacy.** A brokered lookup tells the account service what was looked up (a company number, an
-officer's name). Investigators who must not reveal even that can set their own key for the
-source (for example ``ARGUS_COMPANIES_HOUSE_API_KEY``): lookups then go directly from their own
-Argus to the source and cost no credits.
+"officers"...). Their parameters are validated against strict patterns and placed into fixed URLs
+on the source's own host, so nothing a user types can make Argus call any other address or path
+with the server's keys.
 """
 
 from __future__ import annotations

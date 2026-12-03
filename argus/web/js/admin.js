@@ -248,12 +248,11 @@ async function viewAccounts() {
   await loadConfig();
   const plans = (cache.plans = await call("GET", "/api/owner/console/plans")).plans;
   shell(html`<div class="card card-pad"><h2>Accounts and trials</h2><p class="muted small">Who can join and for how long trials last.</p>${settingsForm("accounts")}</div>
-    <div class="card card-pad" style="margin-top:16px"><h2>Plans</h2><p class="muted small">The price shown on the home page and plans page, and the credits each plan includes a month (spent on AI analyst requests${cache.config.account_service ? "; Argus Personal also spends them on lookups, and limits computers" : ""}). Changes apply at once. What customers are charged is the Stripe price (Payments); set the shown price to match it.</p>
-      <form id="plans-form"><table class="table"><thead><tr><th>Plan</th><th>Price a month</th><th>Monthly credits</th>${cache.config.account_service ? html`<th>Computers</th>` : ""}</tr></thead><tbody>
+    <div class="card card-pad" style="margin-top:16px"><h2>Plans</h2><p class="muted small">The price shown on the home page and plans page, and the credits each plan includes a month (spent on AI analyst requests). Changes apply at once. What customers are charged is the Stripe price (Payments); set the shown price to match it.</p>
+      <form id="plans-form"><table class="table"><thead><tr><th>Plan</th><th>Price a month</th><th>Monthly credits</th></tr></thead><tbody>
         ${plans.map((p) => html`<tr><td><b>${p.label}</b>${p.per_seat ? html`<div class="muted small">per seat</div>` : ""}</td>
           <td><input class="input" type="number" min="0" max="100000" data-plan="${p.plan}" data-key="price_monthly" value="${p.price_monthly}" style="max-width:110px" aria-label="${p.label} price a month"></td>
-          <td><input class="input" type="number" min="0" max="1000000" data-plan="${p.plan}" data-key="monthly_credits" value="${p.monthly_credits}" style="max-width:130px" aria-label="${p.label} monthly credits"></td>
-          ${cache.config.account_service ? html`<td><input class="input" type="number" min="1" max="20" data-plan="${p.plan}" data-key="max_devices" value="${p.max_devices}" style="max-width:90px" aria-label="${p.label} computers"></td>` : ""}</tr>`)}
+          <td><input class="input" type="number" min="0" max="1000000" data-plan="${p.plan}" data-key="monthly_credits" value="${p.monthly_credits}" style="max-width:130px" aria-label="${p.label} monthly credits"></td></tr>`)}
       </tbody></table><button class="btn primary" type="submit" style="margin-top:8px">Save plans</button></form></div>`);
 }
 
@@ -292,7 +291,7 @@ const VIEWS = {
   payments: viewPayments,
   email: () => viewSection("email", "Email", "The mail server Argus sends customer emails and your security alerts through. Ask your email provider for these details.", html`<button class="btn" type="button" data-act="test-email">Send test email</button>`),
   accounts: viewAccounts,
-  sources: () => viewSection("sources", "Data sources (API keys)", "The API keys of the data sources this server's scans use (and, for Argus Connect, the ones customers pay for with their credits). Each source is off until its key is set; a new key applies from the next scan. Keys are encrypted and never shown again."),
+  sources: () => viewSection("sources", "Data sources (API keys)", "The API keys of the data sources this server's scans use. Each source is off until its key is set; a new key applies from the next scan. Keys are encrypted and never shown again."),
   ai: viewAi,
   legal: () => viewSection("legal", "Legal documents", "Your Terms of Service, Privacy Policy, Acceptable Use Policy, Refunds, Data Processing Agreement and Subprocessors, written for how Argus works and filled in with your details. They're a starting point, not legal advice: have a lawyer review them before you rely on them. Publish them by setting a version date; change the date whenever they change, and customers are asked to accept again.",
     html`<div class="small" style="display:flex;gap:10px;flex-wrap:wrap">${["terms", "privacy", "acceptable-use", "refunds", "dpa", "subprocessors"].map((d) => html`<a href="/legal/${d}" target="_blank" rel="noopener">${d.replace("-", " ")} ↗</a>`)}</div>`),

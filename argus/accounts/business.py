@@ -1,7 +1,7 @@
-"""The business at a glance, for the operator of the account service.
+"""The business at a glance, for the owner of a server that charges for Argus.
 
 Worked out from the accounts, the credit ledger and Stripe's prices; nothing here touches
-customers' cases (the account service never has them).
+customers' cases.
 
 * **Customers**: how many are paying, on trial, behind with a payment, cancelled or suspended,
   and on which plan.

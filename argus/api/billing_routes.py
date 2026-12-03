@@ -1,20 +1,21 @@
-"""Payments on the account service: subscribe, buy credits, manage billing, and Stripe's webhook.
+"""Stripe's webhook, and the payment pages the Plan and billing page opens, on a server that charges for Argus.
 
-* ``GET  /api/billing/catalogue``: what can be bought, at Stripe's prices (no sign-in needed);
-* ``POST /api/billing/checkout``: a Stripe payment page for a plan or a credit pack, for the
-  account holding the licence sent;
-* ``POST /api/billing/portal``: Stripe's billing page for that account (card, invoices, cancel);
-* ``POST /api/billing/webhook``: Stripe reports payments, renewals, failed payments and
+* ``POST /api/billing/webhook``: Stripe reports payments, renewals, failed payments, refunds, disputes and
   cancellations. Signed, applied once each, and recorded in the audit log.
+* ``create_checkout`` and ``create_portal``: Stripe's payment page for a plan, and its billing page (card,
+  invoices, seats, cancel), for a workspace's billing account (``plan_routes``).
 
 What a payment changes:
 
-| Event | Effect on the account |
+| Event | Effect on the billing account |
 |---|---|
 | subscription paid or renewed | plan from the price, status ``active``, paid until the period's end |
 | payment failed | ``past_due``: still fully usable while Stripe retries (a grace period) |
 | cancelled | stays usable to the end of the period already paid, then read-only |
-| credit pack paid | the credits are added (purchased credits never expire) |
+| refund | credits bought with the refunded part are taken back (never below zero) |
+| dispute | the account goes on hold (read-only, data kept) until the dispute is settled |
+
+Stripe sends customers their own receipts and failed-payment emails (turn them on in Stripe's settings).
 """
 
 from __future__ import annotations
@@ -22,56 +23,27 @@ from __future__ import annotations
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
 
 from argus.accounts import stripe_billing as stripe
-from argus.api.account_routes import SERVICE, _licence_account, _service
+from argus.api.account_routes import SERVICE
 from argus.api.deps import audit
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
 MAX_SEATS = 100
 GRACE = timedelta(days=7)  # a failed renewal keeps working at least this long while Stripe retries
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
 _prices: dict[str, tuple[float, dict[str, Any] | None]] = {}  # price id -> (fetched at, price)
 
 
-class CheckoutRequest(BaseModel):
-    licence: str = Field(max_length=8192)
-    item: str = Field(max_length=64, pattern=r"^(plan:(byok|personal|professional|business)|credits:\d{1,7})$")
-    return_url: str = Field(default="", max_length=500)
-    seats: int = Field(default=2, ge=2, le=MAX_SEATS)  # business plan only; adjustable on Stripe's page too
-
-
-class PortalRequest(BaseModel):
-    licence: str = Field(max_length=8192)
-    return_url: str = Field(default="", max_length=500)
-
-
 def _settings(request: Request) -> Any:
-    if not request.app.state.settings.hosted_plans:  # payments for this server's own workspaces need no licences
-        _service(request)  # the account service must be on
+    if not request.app.state.settings.hosted_plans:
+        raise HTTPException(status_code=404, detail="Not found")
     return request.app.state.settings
 
 
 def _error(exc: stripe.BillingError) -> HTTPException:
     return HTTPException(status_code=exc.status, detail=exc.detail)
-
-
-def _return_url(request: Request, asked: str) -> str:
-    """Where Stripe sends the customer back: Argus Personal on their own computer, or the operator's page."""
-    configured = request.app.state.settings.billing_return_url
-    if asked:
-        parts = urlsplit(asked)
-        allowed = {urlsplit(configured).netloc} if configured else set()
-        if parts.scheme in ("http", "https") and (parts.hostname in LOCAL_HOSTS or parts.netloc in allowed):
-            return asked
-        raise HTTPException(status_code=422, detail="That return address is not allowed")
-    if configured:
-        return configured
-    raise HTTPException(status_code=422, detail="No return address: set ARGUS_BILLING_RETURN_URL")
 
 
 async def _price(settings: Any, price_id: str) -> dict[str, Any] | None:
@@ -90,66 +62,9 @@ async def _price(settings: Any, price_id: str) -> dict[str, Any] | None:
     return price
 
 
-# ---------------------------------------------------------------------------- customers
-@router.get("/catalogue")
-async def billing_catalogue(request: Request):
-    """The plans and credit packs on sale, with their prices."""
-    return await _catalogue(request)
-
-
-@router.post("/catalogue")
-async def billing_catalogue_for_account(request: Request):
-    """The same, plus whether the account sending its licence can open Manage billing."""
-    return await _catalogue(request)
-
-
-async def _catalogue(request: Request) -> dict[str, Any]:
-    settings = _settings(request)
-    if not stripe.enabled(settings):
-        return {"enabled": False, "plans": [], "credit_packs": []}
-    from argus.accounts.licence import PLANS
-
-    plans = [{"item": f"plan:{plan}", "plan": plan, "label": PLANS[plan]["label"],
-              "monthly_credits": PLANS[plan].get("monthly_credits", 0), "max_devices": PLANS[plan].get("max_devices", 1),
-              "per_seat": bool(PLANS[plan].get("per_seat")),
-              "price": await _price(settings, price)} for plan, price in stripe.plan_prices(settings).items()]  # fmt: skip
-    has_billing = False
-    if request.method == "POST":  # from Argus Personal, with the licence: can this account manage billing?
-        try:
-            token = str((await request.json() or {}).get("licence") or "")
-        except ValueError:
-            token = ""
-        if token:
-            _payload, account, _private = await _licence_account(request, token)
-            has_billing = account["billing_reference"].startswith("cus_")
-    packs = [{"item": f"credits:{credits}", "credits": credits, "price": await _price(settings, price)}
-             for credits, price in sorted(stripe.credit_packs(settings).items())]  # fmt: skip
-    for plan in plans:
-        plan["features"] = list(PLANS[plan["plan"]].get("features", []))
-        if plan["plan"] == "business" and settings.stripe_price_business_setup:
-            plan["setup_price"] = await _price(settings, settings.stripe_price_business_setup)
-    return {"enabled": True, "plans": plans, "credit_packs": packs, "has_billing": has_billing}
-
-
-@router.post("/checkout")
-async def checkout(body: CheckoutRequest, request: Request):
-    """A Stripe payment page for a plan or a credit pack. Works for lapsed accounts too (to renew)."""
-    settings = _settings(request)
-    if not stripe.enabled(settings):
-        raise HTTPException(status_code=503, detail="Payments are not set up on this account service")
-    _payload, account, _private = await _licence_account(request, body.licence)
-    if account["status"] == "suspended":
-        raise HTTPException(status_code=403, detail="This account is suspended: contact support")
-    if account.get("team_id"):
-        raise HTTPException(status_code=409, detail="You're on a team: its owner looks after the plan and credits")
-    page = await create_checkout(request, account, body.item, body.seats, _return_url(request, body.return_url))
-    await audit(request, SERVICE, "billing.checkout", account["id"], details={"item": body.item})
-    return page
-
-
 async def create_checkout(request: Request, account: dict[str, Any], item_name: str, seats: int, back: str,
                           metadata: dict[str, str] | None = None) -> dict[str, Any]:  # fmt: skip
-    """A Stripe payment page for ``plan:<name>`` or ``credits:<n>``, for this billing account."""
+    """A Stripe payment page for ``plan:<name>``, for this billing account."""
     settings = _settings(request)
     if not stripe.enabled(settings):
         raise HTTPException(status_code=503, detail="Payments are not set up on this server yet")
@@ -161,44 +76,27 @@ async def create_checkout(request: Request, account: dict[str, Any], item_name: 
         "cancel_url": back + ("&" if "?" in back else "?") + "billing=cancelled",
     }  # fmt: skip
     session.update({"customer": customer} if customer else {"customer_email": account["email"]})
-    if kind == "plan":
-        price = stripe.plan_prices(settings).get(what)
-        if not price:
-            raise HTTPException(status_code=404, detail="That plan is not on sale")
-        if customer and account["status"] in ("active", "past_due") and account["plan"] != "trial":
-            raise HTTPException(
-                status_code=409, detail="You already have a subscription: use Manage billing to change it"
-            )
-        item: dict[str, Any] = {"price": price, "quantity": 1}
-        if what == "business":  # priced per seat; the buyer can change the number on Stripe's page
-            item = {"price": price, "quantity": seats,
-                    "adjustable_quantity": {"enabled": True, "minimum": 2, "maximum": MAX_SEATS}}  # fmt: skip
-        items = [item]
-        if what == "business" and settings.stripe_price_business_setup:
-            items.append({"price": settings.stripe_price_business_setup, "quantity": 1})  # one-off, first invoice only
-        session.update(mode="subscription", line_items=items,
-                       subscription_data={"metadata": {"account_id": account["id"]}})  # fmt: skip
-    else:
-        price = stripe.credit_packs(settings).get(int(what))
-        if not price:
-            raise HTTPException(status_code=404, detail="That credit pack is not on sale")
-        session.update(mode="payment", line_items=[{"price": price, "quantity": 1}],
-                       metadata={"account_id": account["id"], "credits": what})  # fmt: skip
-        if not customer:
-            session["customer_creation"] = "always"  # so Manage billing can show the receipt later
+    if kind != "plan":
+        raise HTTPException(status_code=404, detail="That is not on sale")
+    price = stripe.plan_prices(settings).get(what)
+    if not price:
+        raise HTTPException(status_code=404, detail="That plan is not on sale")
+    if customer and account["status"] in ("active", "past_due") and account["plan"] != "trial":
+        raise HTTPException(status_code=409, detail="You already have a subscription: use Manage billing to change it")
+    item: dict[str, Any] = {"price": price, "quantity": 1}
+    if what == "business":  # priced per seat; the buyer can change the number on Stripe's page
+        item = {"price": price, "quantity": seats,
+                "adjustable_quantity": {"enabled": True, "minimum": 2, "maximum": MAX_SEATS}}  # fmt: skip
+    items = [item]
+    if what == "business" and settings.stripe_price_business_setup:
+        items.append({"price": settings.stripe_price_business_setup, "quantity": 1})  # one-off, first invoice only
+    session.update(mode="subscription", line_items=items,
+                   subscription_data={"metadata": {"account_id": account["id"]}})  # fmt: skip
     try:
         page = await stripe.call(settings, "POST", "/v1/checkout/sessions", session)
     except stripe.BillingError as exc:
         raise _error(exc) from exc
     return {"url": page.get("url"), "id": page.get("id")}
-
-
-@router.post("/portal")
-async def portal(body: PortalRequest, request: Request):
-    """Stripe's billing page for this account: card, invoices, change plan or cancel."""
-    _settings(request)
-    _payload, account, _private = await _licence_account(request, body.licence)
-    return await create_portal(request, account, _return_url(request, body.return_url))
 
 
 async def create_portal(request: Request, account: dict[str, Any], back: str) -> dict[str, Any]:
@@ -232,7 +130,7 @@ async def webhook(request: Request):
     repo = request.app.state.subscribers
     key = settings.stripe_secret_key.get_secret_value() if settings.stripe_secret_key else ""
     if event.get("livemode") is True and key.startswith("sk_test_"):
-        raise HTTPException(status_code=400, detail="A live event sent to a test-mode account service")
+        raise HTTPException(status_code=400, detail="A live event sent to a server using a Stripe test key")
     if not await repo.claim_event(str(event["id"]), str(event["type"])):
         return {"received": True, "duplicate": True}
     try:
@@ -314,8 +212,6 @@ async def _credits_paid(request: Request, account: dict[str, Any], obj: dict[str
             currency=str(obj.get("currency") or ""))  # fmt: skip
     await audit(request, SERVICE, "billing.credits_purchased", account["id"],
                 details={"credits": int(credits), "event": event["id"]})  # fmt: skip
-    await request.app.state.mailer.notify(account, "credits_added", str(obj.get("id") or event["id"]),
-                                          credits=int(credits))  # fmt: skip
     return str(account["id"])
 
 
@@ -350,29 +246,7 @@ async def _subscription(request: Request, account: dict[str, Any], sub: dict[str
     await audit(request, SERVICE, "billing.subscription", account["id"],
                 details={"event": event["type"], "status": status, "plan": (updated or account)["plan"],
                          "valid_until": until.isoformat() if until else None})  # fmt: skip
-    await _tell(request, account, updated or account, sub)
     return str(account["id"])
-
-
-async def _tell(request: Request, before: dict[str, Any], after: dict[str, Any], sub: dict[str, Any]) -> None:
-    """The email this change deserves, if any (each sent once, however often Stripe repeats itself)."""
-    mailer = request.app.state.mailer
-    sid, period = str(sub.get("id") or "sub"), (after.get("valid_until") or "")[:10]
-    was_paying = before["status"] in ("active", "past_due") and before["plan"] != "trial"
-    if after["status"] == "cancelled":
-        if was_paying or before["status"] == "trialing":
-            await mailer.notify(after, "subscription_ended", sid)
-        return
-    if after["status"] == "past_due" and before["status"] != "past_due":
-        await mailer.notify(after, "payment_failed", f"{sid}:{period}")
-    elif after["status"] == "active" and before["status"] == "past_due":
-        await mailer.notify(after, "payment_recovered", f"{sid}:{period}")
-    elif after["status"] in ("active", "trialing") and not was_paying:
-        await mailer.notify(after, "subscription_started", sid)
-    elif after["plan"] != before["plan"] and was_paying:
-        await mailer.notify(after, "plan_changed", f"{sid}:{after['plan']}:{period}")
-    if sub.get("cancel_at_period_end") and after["status"] in ("active", "trialing", "past_due"):
-        await mailer.notify(after, "cancellation_scheduled", f"{sid}:{period}")
 
 
 # ---------------------------------------------------------------------------- refunds and disputes
@@ -413,10 +287,6 @@ async def _refunded(request: Request, charge: dict[str, Any], event: dict[str, A
     await audit(request, SERVICE, "billing.refund", account_id,
                 details={"payment": payment["id"], "refunded": refunded, "currency": payment["currency"],
                          "credits_taken": taken, "already_spent": to_take - taken})  # fmt: skip
-    account = await repo.get(account_id)
-    if account:
-        await request.app.state.mailer.notify(account, "refund_issued", f"{payment['id']}:{refunded}",
-                                              amount=refunded, currency=payment["currency"], credits=taken)  # fmt: skip
     return account_id
 
 
@@ -467,7 +337,6 @@ async def _dispute_opened(request: Request, dispute: dict[str, Any], event: dict
     await audit(request, SERVICE, "billing.dispute_opened", account_id,
                 details={"payment": payment["id"], "dispute": dispute.get("id"), "reason": dispute.get("reason"),
                          "credits_held": taken})  # fmt: skip
-    await request.app.state.mailer.notify(account, "account_on_hold", str(dispute.get("id") or payment["id"]))
     return account_id
 
 
@@ -498,8 +367,6 @@ async def _dispute_closed(request: Request, dispute: dict[str, Any], event: dict
         for p in await repo.payments(account_id):
             if p["status_before_hold"]:
                 await repo.update_payment(p["id"], status_before_hold="")
-        if account:
-            await request.app.state.mailer.notify(account, "hold_lifted", str(dispute.get("id") or payment["id"]))
     await audit(request, SERVICE, "billing.dispute_won", account_id,
                 details={"payment": payment["id"], "dispute": dispute.get("id"), "restored": restore or None})  # fmt: skip
     return account_id

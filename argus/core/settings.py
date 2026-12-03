@@ -175,13 +175,11 @@ class Settings(BaseSettings):
     )
     companies_house_api_key: SecretStr | None = Field(
         default=None,
-        description="UK Companies House API key: your own (lookups stay private, no credits), or the account "
-        "service's key that it uses for Argus Connect",
+        description="UK Companies House API key (without it the source is off)",
     )
     web_search_api_key: SecretStr | None = Field(
         default=None,
-        description="Brave Search API key for web mentions of phone numbers and emails: your own (searches stay "
-        "private, no credits), or the account service's key that it uses for Argus Connect",
+        description="Brave Search API key for web mentions of phone numbers and emails (without it: off)",
     )
     companies_house_officer_limit: int = Field(
         default=8, ge=0, le=35, description="Directors whose other companies are looked up per company (1 credit each)"
@@ -211,8 +209,7 @@ class Settings(BaseSettings):
     # ---------------------------------------------------------------- AI analyst
     anthropic_api_key: SecretStr | None = Field(
         default=None,
-        description="Claude API key for the AI analyst: your own (case material goes straight to Anthropic and "
-        "costs no credits), or the account service's key that it uses for Argus Connect",
+        description="Claude API key for the AI analyst (case material goes straight to Anthropic)",
     )
     analyst_model: str = Field(
         default="claude-opus-5-5",
@@ -268,21 +265,13 @@ class Settings(BaseSettings):
     username_catalog_extra_file: str | None = Field(
         default=None, description="A local copy of the second catalog (offline installs); used instead of the URL"
     )
-    # ---------------------------------------------------------------- editions and accounts
-    account_service_enabled: bool = Field(
-        default=False, description="Run the Argus account service here (subscription accounts and licences)"
-    )
+    # ---------------------------------------------------------------- charging for Argus
     licence_signing_key: SecretStr | None = Field(
         default=None,
-        description="Account service: Ed25519 private key that signs licences (argus --generate-licence-keys)",
+        description="Before 1.139.0: kept only to read owner-console secrets saved with it (servers without "
+        "ARGUS_ENCRYPTION_KEY). Nothing new uses it.",
     )
-    account_signup_enabled: bool = Field(
-        default=False, description="Account service: anyone may create a trial account"
-    )
-    trial_days: int = Field(default=14, ge=1, le=90, description="Account service: length of a new account's trial")
-    licence_offline_days: int = Field(
-        default=14, ge=1, le=90, description="Account service: how long a licence works without reaching the service"
-    )
+    trial_days: int = Field(default=14, ge=1, le=90, description="Charging for Argus: length of a free trial")
     opencorporates_api_key: SecretStr | None = Field(
         default=None, description="OpenCorporates API token: company registers of about 140 countries"
     )
@@ -310,27 +299,23 @@ class Settings(BaseSettings):
         default="https://www.thegazette.co.uk", description="The UK Gazette (insolvency notices); '' = off"
     )
     stripe_secret_key: SecretStr | None = Field(
-        default=None, description="Account service: Stripe secret key (sk_live_... or sk_test_...) for payments"
+        default=None, description="Charging for Argus: Stripe secret key (sk_live_... or sk_test_...) for payments"
     )
     stripe_webhook_secret: SecretStr | None = Field(
-        default=None, description="Account service: the signing secret of the Stripe webhook (whsec_...)"
+        default=None, description="Charging for Argus: the signing secret of the Stripe webhook (whsec_...)"
     )
     stripe_api_url: str = Field(default="https://api.stripe.com", description="Stripe's API (changed only in tests)")
-    stripe_price_personal: str = Field(default="", description="Account service: Stripe price id of the Personal plan")
-    stripe_price_professional: str = Field(
-        default="", description="Account service: Stripe price id of the Professional plan"
+    stripe_price_personal: str = Field(
+        default="", description="Charging for Argus: Stripe price id of the Personal plan"
     )
-    stripe_price_byok: str = Field(
-        default="", description="Account service: Stripe price id of the Bring-your-own-keys plan"
+    stripe_price_professional: str = Field(
+        default="", description="Charging for Argus: Stripe price id of the Professional plan"
     )
     stripe_price_business: str = Field(
-        default="", description="Account service: Stripe price id of the Business plan (priced per seat)"
+        default="", description="Charging for Argus: Stripe price id of the Business plan (priced per seat)"
     )
     stripe_price_business_setup: str = Field(
-        default="", description="Account service: optional one-off Stripe price charged when a Business plan starts"
-    )
-    stripe_credit_packs: str = Field(
-        default="", description="Account service: credit packs for sale, as credits=price id (500=price_1,2000=price_2)"
+        default="", description="Charging for Argus: optional one-off Stripe price charged when a Business plan starts"
     )
     owner_email: str = Field(
         default="", description="The email of this server's owner: the only person who can open the owner console"
@@ -340,13 +325,13 @@ class Settings(BaseSettings):
     )
     owner_session_hours: float = Field(default=8, ge=0.25, le=24, description="Owner console: longest session")
     owner_idle_minutes: float = Field(default=30, ge=5, le=240, description="Owner console: ends after this idle time")
-    account_emails_enabled: bool = Field(
-        default=True, description="Account service: email account holders (needs ARGUS_SMTP_HOST)"
-    )
     account_email_from: str = Field(
-        default="", description="Account service: sender of account emails (default: ARGUS_SMTP_FROM)"
+        default="",
+        description="Sender of the email Argus sends itself: sign-in links, owner alerts (default: ARGUS_SMTP_FROM)",
     )
-    support_email: str = Field(default="", description="Account service: support address shown in emails and replies")
+    support_email: str = Field(
+        default="", description="Charging for Argus: support address shown in emails and replies"
+    )
     legal_company_name: str = Field(default="", description="Legal documents: your business's legal name")
     legal_company_number: str = Field(default="", description="Legal documents: company registration number")
     legal_company_address: str = Field(default="", description="Legal documents: registered address")
@@ -389,10 +374,6 @@ class Settings(BaseSettings):
     )
     backup_every_hours: int = Field(default=24, ge=1, le=168, description="Automatic backups: how often")
     backup_keep: int = Field(default=14, ge=1, le=365, description="Automatic backups: how many to keep")
-    billing_return_url: str = Field(
-        default="",
-        description="Account service: page customers return to after paying, when not paying from Argus Personal",
-    )
     # ---------------------------------------------------------------- cryptocurrency
     bitcoin_api_url: str = Field(
         default="https://mempool.space/api", description="Esplora-compatible Bitcoin API (mempool.space, Blockstream)"

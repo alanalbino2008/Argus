@@ -8,11 +8,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from argus.accounts import stripe_billing
-from argus.accounts.licence import PLANS
+from argus.accounts.plans import PLANS
 from argus.core import runtime_config
 from argus.security import totp
 from tests.conftest import ADMIN_KEY
-from tests.test_accounts import PRIVATE
 from tests.test_billing import fake_stripe  # noqa: F401 - the stand-in for Stripe
 
 OWNER = "owner@argus.test"
@@ -43,7 +42,7 @@ def console(make_client, monkeypatch, fake_stripe):  # noqa: F811
     from argus.security.ratelimit import SlidingWindowLimiter
 
     monkeypatch.setattr(owner_routes, "_attempts", SlidingWindowLimiter(limit=1000, window=600))
-    c = make_client(account_service_enabled="true", licence_signing_key=PRIVATE, public_url="http://testserver",
+    c = make_client(hosted_plans="true", encryption_key="owner-console-test-encryption-key-0123456789", public_url="http://testserver",
                     monitors_enabled="false", owner_email=OWNER, smtp_host="smtp.test", stripe_api_url=fake_stripe.url)  # fmt: skip
     c.headers["Origin"] = "http://testserver"
     c.outbox = []
@@ -166,7 +165,7 @@ def test_settings_change_live(console, clock, fake_stripe):  # noqa: F811
     assert bad.status_code == 422 and "Stripe secret key" in bad.json()["detail"]
     saved = c.put("/api/owner/console/config", json={"values": {
         "stripe_secret_key": "sk_test_argus", "stripe_price_personal": "price_personal", "trial_days": 21,
-        "account_signup_enabled": True, "support_email": "help@argus.test"}})  # fmt: skip
+        "public_signup": True, "support_email": "help@argus.test"}})  # fmt: skip
     assert saved.status_code == 200
     rows = {r["name"]: r for r in saved.json()["settings"]}
     assert rows["stripe_secret_key"] == {
@@ -176,7 +175,7 @@ def test_settings_change_live(console, clock, fake_stripe):  # noqa: F811
         "source": "console",
     }
     assert "sk_test_argus" not in saved.text  # never shown back
-    assert stripe_billing.enabled(settings) and settings.trial_days == 21 and settings.account_signup_enabled
+    assert stripe_billing.enabled(settings) and settings.trial_days == 21 and settings.public_signup
     stored = c.portal.call(c.app.state.app_state.get, runtime_config.STATE_KEY)
     assert "sk_test_argus" not in str(stored)  # encrypted at rest
     audit = c.portal.call(c.app.state.audit.list, 50, "owner.config")
@@ -190,11 +189,13 @@ def test_settings_change_live(console, clock, fake_stripe):  # noqa: F811
     back = c.put("/api/owner/console/config", json={"values": {"trial_days": None}})  # the deployment's again
     assert back.status_code == 200 and settings.trial_days == 14
 
-    plans = c.put("/api/owner/console/plans", json={"plans": {"personal": {"monthly_credits": 750, "max_devices": 3}}})
+    plans = c.put(
+        "/api/owner/console/plans", json={"plans": {"personal": {"monthly_credits": 750, "price_monthly": 21}}}
+    )
     assert (
         plans.status_code == 200
         and PLANS["personal"]["monthly_credits"] == 750
-        and PLANS["personal"]["max_devices"] == 3
+        and PLANS["personal"]["price_monthly"] == 21
     )
     assert c.put("/api/owner/console/plans", json={"plans": {"personal": {"monthly_credits": -5}}}).status_code == 422
 
@@ -222,7 +223,8 @@ def test_health_and_the_main_app(console, clock):
     overview = c.get("/api/owner/console/overview").json()
     names = {h["name"]: h for h in overview["health"]}
     assert names["Database"]["status"] == "ok" and names["Payments"]["status"] == "off"
-    assert names["Email"]["status"] == "ok" and names["Background: Customer emails"]["status"] == "ok"
+    assert names["Email"]["status"] == "ok" and names["Background: Settings sync"]["status"] == "ok"
+    assert "Account service" not in names and "Background: Customer emails" not in names
     assert overview["business"]["customers"]["accounts"] == 0
     # the owner's session opens the main app as its administrator, with no API key
     assert (
@@ -329,17 +331,17 @@ def test_a_forged_or_expired_gate_is_refused(console):
     assert portal.call(owner_gate.valid, console.app, fresh)
 
 
-def test_a_server_without_the_account_service_hides_the_desktop_apps_settings():
-    """Bring-your-own-keys, credit packs, licences and the desktop installer belong to Argus Personal's account
-    service: a server that doesn't run it doesn't show them (1.134.0)."""
+def test_the_desktop_apps_settings_are_gone():
+    """Licences, bring-your-own-keys, credit packs and customer emails were for the desktop app's account
+    service, removed in 1.139.0: the console shows none of them, and every plan is on offer."""
     from argus.core.settings import Settings
 
-    hosted = {row["name"] for row in runtime_config.describe(Settings(account_service_enabled=False), None)}
-    service = {row["name"] for row in runtime_config.describe(Settings(account_service_enabled=True), None)}
-    assert service >= runtime_config.ACCOUNT_SERVICE_ONLY and not runtime_config.ACCOUNT_SERVICE_ONLY & hosted
-    assert {"stripe_secret_key", "hosted_plans", "shodan_api_key", "home_page"} <= hosted
-    assert [p["plan"] for p in runtime_config.plans_view(False)] == ["personal", "professional", "business"]
-    assert {"trial", "byok"} <= {p["plan"] for p in runtime_config.plans_view(True)}
+    names = {row["name"] for row in runtime_config.describe(Settings(), None)}
+    assert {"stripe_secret_key", "hosted_plans", "shodan_api_key", "home_page", "trial_days"} <= names
+    gone = {"account_signup_enabled", "licence_offline_days", "stripe_price_byok", "stripe_credit_packs",
+            "account_emails_enabled"}  # fmt: skip
+    assert not gone & names
+    assert [p["plan"] for p in runtime_config.plans_view()] == ["trial", "personal", "professional", "business"]
 
 
 def test_the_owner_console_shows_ai_usage(console, clock):

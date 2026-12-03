@@ -95,12 +95,11 @@ secrets:
   #   - {name: tor, kind: tor, url: "http://tor.argus.svc:9080", description: "Tor"}
   #   - {name: vpn-de, kind: proxy, url: "http://user:pass@de.vpn.example:3128", anonymous: true}
   egressRoutes: []
-  # Account service only: the Ed25519 key that signs Argus Personal licences
-  # (argus --generate-licence-keys). Keep it secret and back it up: a new key means every
-  # Argus Personal installation must be given the new public key.
+  # Before 1.139.0 only: the old licence signing key. Keep it set only if the owner console's secrets
+  # were saved with it (servers without encryptionKey); nothing new uses it.
   licenceSigningKey: ""
-  # Account service payments: Stripe's secret API key (sk_live_...) and the signing secret of the
-  # webhook endpoint https://<account service>/api/billing/webhook (whsec_...).
+  # Charging for Argus: Stripe's secret API key (sk_live_...) and the signing secret of the
+  # webhook endpoint https://<this server>/api/billing/webhook (whsec_...).
   stripeSecretKey: ""
   stripeWebhookSecret: ""
   # UK Companies House API key: on the account service it pays for Argus Connect lookups; on any
@@ -146,22 +145,15 @@ config:
   ukSanctionsUrl: https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.csv   # "" = off
   unSanctionsUrl: https://scsanctions.un.org/resources/xml/en/consolidated.xml   # "" = off
   secUserAgent: ""               # "Organisation contact@email": the SEC requires it; "" = EDGAR off
-  accountService: false          # run the Argus account service (subscriptions for Argus Personal) here
   ownerEmail: ""                 # your email: the only person who can open the owner console (account menu → Owner console)
-  accountSignup: false           # anyone may create a trial account
   trialDays: 14
-  licenceOfflineDays: 14         # how long Argus Personal works without reaching the account service
-  # Payments (account service): the Stripe price ids on sale. Prices themselves are set in Stripe.
-  stripePriceByok: ""            # Bring-your-own-keys plan (the cheapest: no included credits)
+  # Charging for Argus: the Stripe price ids on sale. Prices themselves are set in Stripe.
   stripePricePersonal: ""        # e.g. price_1Q...
   stripePriceProfessional: ""
   stripePriceBusiness: ""        # the Business plan's price, per seat
   stripePriceBusinessSetup: ""   # optional one-off fee charged when a Business plan starts
-  stripeCreditPacks: ""          # credits=price id, comma-separated: "500=price_1...,2000=price_2..."
-  billingReturnUrl: ""           # page customers return to when not paying from Argus Personal
-  accountEmails: true            # email account holders (welcome, payments, reminders, password resets); needs SMTP
-  accountEmailFrom: ""           # sender of account emails (default: the notifications sender)
-  supportEmail: ""               # support address shown in account emails and used as Reply-To
+  accountEmailFrom: ""           # sender of sign-in emails (default: the notifications sender)
+  supportEmail: ""               # the contact address in the legal documents
   ransomwareFeedUrl: https://api.ransomware.live/v2   # ransomware leak-site research feed; "" turns it off
   scanStaleSeconds: 120          # a scan whose replica stops heart-beating this long is failed
   allowPrivateTargets: false     # keep false: scanning private networks from a cluster is SSRF-prone
