@@ -51,7 +51,7 @@ jobs:
       # desktop Chrome, which can stall for over a minute on the runner's D-Bus before it starts.
       - name: Chrome headless shell (the browser Argus ships for evidence capture)
         run: |
-          python packaging/desktop/fetch_browser.py "$RUNNER_TEMP/browser" linux64
+          python tools/fetch_browser.py "$RUNNER_TEMP/browser" linux64
           echo "ARGUS_CAPTURE_BROWSER=$RUNNER_TEMP/browser/chrome-headless-shell-linux64/chrome-headless-shell" >> "$GITHUB_ENV"
       - name: pytest (coverage gate in pyproject.toml)
         run: pytest --cov=argus --cov-report=term --cov-report=xml --durations=5
@@ -86,7 +86,7 @@ jobs:
       - run: pip install -r requirements-dev.txt "asyncpg>=0.29"
       - name: Chrome headless shell (the browser Argus ships for evidence capture)
         run: |
-          python packaging/desktop/fetch_browser.py "$RUNNER_TEMP/browser" linux64
+          python tools/fetch_browser.py "$RUNNER_TEMP/browser" linux64
           echo "ARGUS_CAPTURE_BROWSER=$RUNNER_TEMP/browser/chrome-headless-shell-linux64/chrome-headless-shell" >> "$GITHUB_ENV"
       - name: pytest against PostgreSQL (incl. multi-replica coordination tests)
         env:

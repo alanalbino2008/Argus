@@ -173,7 +173,7 @@ _public: dict[str, Any] = {}
 def home_page_on(request: Request) -> bool:
     """The public home page is shown at / (to visitors who aren't signed in)."""
     s = request.app.state.settings
-    return bool(s.home_page) and s.edition != "personal" and (bool(s.public_signup) or hosted.charging(request))
+    return bool(s.home_page) and (bool(s.public_signup) or hosted.charging(request))
 
 
 @router.get("/api/pricing")

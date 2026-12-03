@@ -567,17 +567,10 @@ the addresses published on a website) and it follows the money.
   ([`docs/explained/51-plans.md`](docs/explained/51-plans.md),
   [`docs/explained/50-team-plans.md`](docs/explained/50-team-plans.md)).
 
-**Argus Personal and Argus accounts** (subscription-ready): Argus can run on an investigator's own
-laptop (`argus --personal`), with cases kept on that computer.
-
-- It is unlocked by an **Argus account**, created and checked by an account service you run
-  centrally. The service issues a signed licence per computer.
-- The licence is checked offline (it can't be forged or edited), renews itself in the background,
-  and keeps working offline for two weeks.
-- Plans, trials, a two-computer limit and subscription status are built in, ready for a payment
-  provider.
-- If a subscription lapses, cases stay readable, verifiable and exportable; only new work waits
-  ([`docs/explained/33-accounts-and-argus-personal.md`](docs/explained/33-accounts-and-argus-personal.md)).
+**One way to run it: a server.** Argus runs on a server that people reach in their browser, for one
+team or, with *Charge for Argus on this server*, as a paid service with sign-up, plans and Stripe. The
+desktop edition (Argus Personal) and its installers were removed in 1.138.0
+([`docs/explained/138-one-edition.md`](docs/explained/138-one-edition.md)).
 
 **Investigator safety**: the people you investigate can see every visit in their logs.
 

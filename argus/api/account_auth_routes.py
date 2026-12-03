@@ -110,8 +110,6 @@ def _box(request: Request) -> Any:
 
 
 def _guard(request: Request) -> None:
-    if request.app.state.settings.edition == "personal":
-        raise HTTPException(status_code=404, detail="Not found")
     if not _same_origin(request):
         raise HTTPException(status_code=403, detail="Cross-site request refused")
 

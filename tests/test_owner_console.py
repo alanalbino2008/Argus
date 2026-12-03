@@ -263,11 +263,6 @@ def test_the_owners_own_security(console, clock):
     assert c.post("/api/owner/verify", json={"code": clock.code(new_secret)}).status_code == 200
 
 
-def test_not_in_argus_personal(make_client):
-    c = make_client(edition="personal", monitors_enabled="false", capture_browser="off")
-    assert c.get("/api/owner/state").status_code in (401, 404)  # never reachable on someone's own computer
-
-
 def test_a_new_server_never_inherits_an_old_ones_values():
     import weakref
 

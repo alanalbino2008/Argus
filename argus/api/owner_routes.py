@@ -38,8 +38,6 @@ async def owner_account(request: Request) -> dict[str, Any] | None:
 async def console_door(request: Request) -> None:
     """The owner console does not exist for anyone without the gate cookie or an owner session: every
     call answers 404, exactly like a path that was never there (see argus.security.owner_gate)."""
-    if request.app.state.settings.edition == "personal":
-        raise HTTPException(status_code=404, detail="Not found")
     if request.cookies.get(COOKIE) and (await owner_session(request) or await owner_session(request, stage="code")):
         return
     if await owner_gate.valid(request.app, request.cookies.get(owner_gate.COOKIE)):
@@ -88,10 +86,7 @@ class EndSession(BaseModel):
 
 # ---------------------------------------------------------------------------- helpers
 def _enabled(request: Request) -> Any:
-    settings = request.app.state.settings
-    if settings.edition == "personal":
-        raise HTTPException(status_code=404, detail="Not found")
-    return settings
+    return request.app.state.settings
 
 
 async def _guard(request: Request) -> None:
@@ -117,7 +112,7 @@ def _who(request: Request) -> tuple[str, str]:
 async def owner_session(request: Request, *, stage: str = "full") -> dict[str, Any] | None:
     """The caller's live owner session at ``stage``, if any (never raises)."""
     token = request.cookies.get(COOKIE)
-    if not token or request.app.state.settings.edition == "personal":
+    if not token:
         return None
     settings = request.app.state.settings
     idle = timedelta(minutes=settings.owner_idle_minutes) if stage == "full" else None
@@ -435,7 +430,7 @@ async def owner_authenticator_finish(body: Code, request: Request):
 async def open_console_gate(request: Request, response: Response, principal: Principal = Depends(get_principal)):
     """Let a signed-in platform administrator reach /owner for 15 minutes (the console still asks for the
     owner's password and authenticator code). Anyone else: 404, as if there were no console."""
-    if request.app.state.settings.edition == "personal" or not principal.platform_admin:
+    if not principal.platform_admin:
         raise HTTPException(status_code=404, detail="Not found")
     value, ttl = await owner_gate.issue(request.app)
     secure = public_base_url(request).startswith("https://")

@@ -106,7 +106,6 @@ export async function request(path, { method = "GET", body, raw = false } = {}) 
     return res;
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (res.status === 403 && data?.terms) window.argusAskTerms?.(); // updated terms to accept first
   if (!res.ok) {
     const error = new ApiError(res.status, describe(data, res.status));
     if (data && typeof data.detail === "object") error.detail = data.detail; // structured errors (e.g. query position)
@@ -140,13 +139,6 @@ export async function authConfig() {
 }
 
 /** Argus Personal: sign in (or create an account) with an Argus account; the server sets a session cookie. */
-export async function personalSignIn(path, body) {
-  const res = await fetch(`/api/personal/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, describe(data, res.status));
-  return data;
-}
-
 /** End an SSO session. Returns the provider's sign-out URL if it offers single logout. */
 export async function endSession() {
   try {

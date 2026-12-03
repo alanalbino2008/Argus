@@ -349,7 +349,6 @@ automatically. Results:
   invalid details give `422` and take no credits; failures and "not found" are refunded.
 * Platform admins: `GET /api/accounts/{id}/credits` (balance and ledger) and
   `POST /api/accounts/{id}/credits` (`amount`, `kind`: `purchase` or `adjustment`).
-* Argus Personal: `GET /api/personal/credits`.
 
 ## Argus accounts (account service)
 
@@ -367,10 +366,6 @@ Platform admins:
 * `PATCH /api/accounts/{id}` (`plan`, `status`, `valid_until`, `max_devices`,
   `billing_reference`): what a payment provider's webhook calls.
 * `DELETE /api/accounts/{id}/devices/{device_id}`.
-
-Argus Personal (on the investigator's computer): `GET /api/personal/status`, and `POST` to
-`/api/personal/sign-in`, `/sign-up`, `/refresh` and `/sign-out`. While a subscription is not
-current, any other write answers `402` with `{"detail": "...", "read_only": true}`.
 
 ## Investigator safety (routes)
 

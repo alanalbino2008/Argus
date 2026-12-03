@@ -54,11 +54,10 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
 
 from argus import __version__
-from argus.accounts import own_keys, privacy
+from argus.accounts import privacy
 from argus.accounts.alerts import OwnerAlerts
 from argus.accounts.mailer import AccountMailer
 from argus.accounts.owner import box as owner_box
-from argus.accounts.personal import PersonalLicence
 from argus.api import remediation_hooks
 from argus.api.account_auth_routes import router as account_auth_router
 from argus.api.account_routes import router as account_router
@@ -111,8 +110,6 @@ from argus.api.owner_routes import gate_router as owner_gate_router
 from argus.api.owner_routes import router as owner_router
 from argus.api.people_routes import auto_import
 from argus.api.people_routes import router as people_router
-from argus.api.personal_routes import licence_gate
-from argus.api.personal_routes import router as personal_router
 from argus.api.plan_routes import router as plan_router
 from argus.api.playbook_routes import RUNS as PLAYBOOK_RUNS
 from argus.api.playbook_routes import router as playbook_router
@@ -289,8 +286,8 @@ async def lifespan(app: FastAPI):
         await upgrade_database(db)
     repo = InvestigationRepository(db, graph_cache_size=settings.graph_cache_size)
     app.state.app_state = AppStateRepository(db)
-    if settings.edition != "personal":  # the owner console's settings win over the deployment's
-        runtime_config.apply(settings, await app.state.app_state.get(runtime_config.STATE_KEY), owner_box(settings))
+    # the owner console's settings win over the deployment's
+    runtime_config.apply(settings, await app.state.app_state.get(runtime_config.STATE_KEY), owner_box(settings))
     app.state.vault = VaultService(db, app.state.app_state)
     await app.state.vault.load()  # a vault set up here starts locked: the key is only in memory once unlocked
 
@@ -380,9 +377,6 @@ async def lifespan(app: FastAPI):
         app.state.vault.on_unlock.append(recover_playbooks)
     else:
         await recover_playbooks()
-    app.state.personal = PersonalLicence(settings, app.state.app_state)
-    if settings.edition == "personal":
-        await app.state.personal.load()
     app.state.remediation_clock = RemediationClock(app.state.remediation, settings)
     app.state.rescan = partial(_rescan, app)
     app.state.exposure_monitor = ExposureMonitor(
@@ -398,11 +392,9 @@ async def lifespan(app: FastAPI):
         await app.state.audit.record(SYSTEM, "backup.restored", None, details={"previous_data_kept_in": restored})
     backup_task = (
         asyncio.create_task(app.state.backups.run_forever(), name="backups")
-        if app.state.backups.available and (settings.edition == "personal" or settings.backup_dir)
+        if app.state.backups.available and settings.backup_dir
         else None
     )
-    if settings.edition == "personal":
-        await own_keys.load(app.state.app_state, app.state.secret_box)
     app.state.notifications = NotificationRepository(db, app.state.secret_box)
     app.state.notifier = NotificationDispatcher(
         app.state.notifications,
@@ -483,11 +475,7 @@ async def lifespan(app: FastAPI):
         else None
     )
     app.state.owner_alerts = OwnerAlerts(app)
-    alerts_task = (
-        asyncio.create_task(app.state.owner_alerts.run_forever(), name="owner-alerts")
-        if settings.edition != "personal"
-        else None
-    )
+    alerts_task = asyncio.create_task(app.state.owner_alerts.run_forever(), name="owner-alerts")
     from argus.intel.retention import Retention
     from argus.security.audit_stream import AuditStreams
 
@@ -514,12 +502,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(key_expiry.run_forever(app), name="key-expiry") if settings.monitors_enabled else None
     )
     config_task = (
-        asyncio.create_task(_config_sync(app), name="owner-config-sync") if settings.edition != "personal" else None
-    )
-    licence_task = (
-        asyncio.create_task(app.state.personal.run_forever(), name="licence-renewal")
-        if settings.edition == "personal"
-        else None
+        asyncio.create_task(_config_sync(app), name="owner-config-sync")
     )
     janitor_task = asyncio.create_task(_janitor(app), name="crashed-scan-janitor")
     vault_task = asyncio.create_task(_vault_idle_lock(app), name="vault-idle-lock")
@@ -546,7 +529,6 @@ async def lifespan(app: FastAPI):
                 subject_watch_task,
                 fingerprint_task,
                 brand_task,
-                licence_task,
                 mailer_task,
                 config_task,
                 vault_task,
@@ -638,9 +620,7 @@ async def _install_bootstrap_key(app: FastAPI, settings: Settings) -> None:
     await app.state.audit.record(
         SYSTEM, "key.bootstrap", record["id"], details={"source": "env" if supplied else "generated"}
     )
-    if not supplied and settings.edition == "personal":
-        logger.info("Created this installation's admin API key (not shown: Argus Personal signs in with an account)")
-    elif not supplied:
+    if not supplied:
         banner = "=" * 72
         logger.warning(
             "\n%s\n No admin API key existed, so one was generated. It will NOT be shown again:\n\n"
@@ -725,7 +705,6 @@ if get_settings().compress_responses:
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 # Inside the function-style middlewares below: their task groups would wrap its 413 in an ExceptionGroup.
 app.add_middleware(BodyLimitMiddleware)  # oversized bodies are refused before anything buffers them
-app.middleware("http")(licence_gate)  # personal edition: the subscription decides what is allowed
 app.middleware("http")(vault_gate)  # a locked case vault: nothing but unlocking until it is open
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(ObservabilityMiddleware)  # outermost: times and labels everything, incl. errors
@@ -771,7 +750,6 @@ app.include_router(owner_router)
 app.include_router(owner_gate_router)
 app.include_router(owner_console_router)
 app.include_router(connect_router)
-app.include_router(personal_router)
 app.include_router(analyst_router)
 app.include_router(query_router)
 app.include_router(annotation_router)

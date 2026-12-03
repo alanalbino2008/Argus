@@ -3,18 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from pydantic import SecretStr
 
-from argus.cli import console
 from argus.storage import backup
-from argus.storage.backup_service import BackupService
 from tests.conftest import PG_URL
-from tests.test_plans import on_plan, personal  # noqa: F401 - the Argus Personal fixture
 
 PASSWORD = "a long backup password"
 sqlite_only = pytest.mark.skipif(bool(PG_URL), reason="backups made here are of SQLite databases")
@@ -128,28 +124,26 @@ class Memory:
         self.values[key] = value
 
 
+# ---------------------------------------------------------------------------- in Argus Personal
 async def test_the_schedule(install, tmp_path):
-    from argus.security.crypto import SecretBox
+    from datetime import timedelta
 
-    settings, data, _live = install
+    from argus.security.crypto import SecretBox
+    from argus.storage.backup_service import BackupService
+
+    settings, _data, _live = install
     settings.backup_dir, settings.backup_password, settings.backup_every_hours, settings.backup_keep = "", None, 24, 3
     service = BackupService(settings, Memory(), SecretBox("b" * 40))
     assert not await service.due() and (await service.health())[0] == "warn"  # off: said so
-    with pytest.raises(backup.BackupError, match="password"):
-        await service.configure(folder=str(tmp_path / "b"), every_hours=24, keep=3, password=None)
-    with pytest.raises(backup.BackupError, match="outside Argus's own data folder"):
-        await service.configure(folder=str(data / "backups"), every_hours=24, keep=3, password=PASSWORD)
-    with pytest.raises(backup.BackupError, match="full path"):
-        await service.configure(folder="relative/folder", every_hours=24, keep=3, password=PASSWORD)
-    await service.configure(folder=str(tmp_path / "b"), every_hours=24, keep=3, password=PASSWORD)
-    assert "a long" not in str(service.state.values)  # the password is never stored
+    settings.backup_dir, settings.backup_password = str(tmp_path / "b"), SecretStr(PASSWORD)  # the configuration
     assert await service.due()
     await service.run_now("scheduled")
     assert not await service.due() and (await service.health())[0] == "ok"
+    assert PASSWORD not in str(service.state.values)  # the password is never stored
     stored = service.state.values["backups"]
     later = backup.datetime.fromisoformat(stored["last_attempt_at"]) + timedelta(hours=25)
     assert await service.due(later)
-    (tmp_path / "b").rename(tmp_path / "unplugged")  # the USB drive is gone...
+    (tmp_path / "b").rename(tmp_path / "unplugged")  # the drive is gone...
     (tmp_path / "b").write_text("now a file")  # ...and something else is in its place
     with pytest.raises(backup.BackupError):
         await service.run_now("scheduled")
@@ -157,49 +151,6 @@ async def test_the_schedule(install, tmp_path):
     assert level == "error" and "failed" in text
     retry = backup.datetime.fromisoformat(service.state.values["backups"]["last_attempt_at"]) + timedelta(hours=1)
     assert await service.due(retry)  # failures are retried within the hour
-
-
-# ---------------------------------------------------------------------------- in Argus Personal
-@sqlite_only
-def test_backups_from_settings(personal, tmp_path_factory, monkeypatch):  # noqa: F811
-    c, accounts = personal
-    on_plan(c, accounts, "personal")
-    status = c.get("/api/backups").json()
-    assert status["available"] and not status["enabled"] and status["health"] == "warn"
-    folder = tmp_path_factory.mktemp("usb-drive") / "Argus backups"  # outside Argus's data folder
-    assert c.put("/api/backups", json={"folder": str(folder), "password": "short"}).status_code == 422
-    r = c.put("/api/backups", json={"folder": str(folder), "password": PASSWORD, "every_hours": 24, "keep": 5})
-    assert r.status_code == 200 and r.json()["enabled"] and r.json()["password_set"]
-    assert (
-        c.post("/api/cases", json={"title": "Story", "purpose": "Checking a story", "confirmed": True}).status_code
-        == 201
-    )
-    made = c.post("/api/backups/run").json()
-    assert made["health"] == "ok" and len(made["backups"]) == 1
-    file = made["backups"][0]["file"]
-    checked = c.post("/api/backups/check", json={"file": file, "password": PASSWORD}).json()
-    assert checked["ok"] and checked["backup"]["counts"]["cases"] == 1
-    assert c.post("/api/backups/check", json={"file": file, "password": "wrong one!!"}).status_code == 422
-    assert c.post("/api/backups/check", json={"file": "/etc/passwd", "password": PASSWORD}).status_code == 422
-
-    accounts.refuse_refresh = (401, "This computer was signed out")  # the subscription lapses...
-    c.post("/api/personal/refresh")
-    assert c.post("/api/cases", json={"title": "x", "purpose": "y", "confirmed": True}).status_code == 402
-    assert c.post("/api/backups/run").status_code == 200  # ...backups still work
-
-    restore = c.post("/api/backups/restore", json={"file": file, "password": PASSWORD}).json()
-    assert restore["restarting"] is False and "Restart Argus" in restore["detail"]
-    assert c.get("/api/backups").json()["restore_pending"] is True
-    assert c.post("/api/backups/restore/cancel").json()["restore_pending"] is False
-    stopping = SimpleNamespace(should_exit=False)
-    monkeypatch.setattr(console, "SERVER", stopping)
-    monkeypatch.setattr(console, "RESTART", False)
-    again = c.post("/api/backups/restore", json={"file": file, "password": PASSWORD}).json()
-    assert again["restarting"] and stopping.should_exit and console.RESTART  # the desktop app restarts itself
-    c.post("/api/backups/restore/cancel")
-    actions = [e["action"] for e in c.get("/api/audit?limit=50").json()]
-    assert {"backup.configured", "backup.created", "backup.checked", "backup.restore"} <= set(actions)
-    assert PASSWORD not in str(c.get("/api/audit?limit=50").json())
 
 
 def test_only_administrators(make_client):
@@ -213,8 +164,9 @@ def test_a_server_sets_backups_in_its_configuration(make_client, tmp_path):
     c = make_client(monitors_enabled="false", backup_dir=str(tmp_path / "server-backups"), backup_password=PASSWORD)
     status = c.get("/api/backups").json()
     assert status["managed"] and status["enabled"] == status["available"]
-    assert c.put("/api/backups", json={"folder": str(tmp_path / "x"), "password": PASSWORD}).status_code == 403
+    # set up in the configuration and restored on the command line: the browser can't change either
+    assert c.put("/api/backups", json={"folder": str(tmp_path / "x"), "password": PASSWORD}).status_code == 405
     assert (
         c.post("/api/backups/restore", json={"file": str(tmp_path / "x.argusbackup"), "password": PASSWORD}).status_code
-        == 403
+        == 404
     )

@@ -57,11 +57,10 @@ def _fail(code: str) -> RedirectResponse:
 async def auth_config(request: Request):
     """Public: which sign-in methods the web app should offer."""
     provider = getattr(request.app.state, "oidc", None)
-    personal = request.app.state.settings.edition == "personal"
     settings = request.app.state.settings
-    accounts = not personal and bool(settings.owner_email or settings.public_signup)
+    accounts = bool(settings.owner_email or settings.public_signup)
     return {
-        "sso": {"enabled": provider is not None and not personal, "name": request.app.state.settings.oidc_display_name},
+        "sso": {"enabled": provider is not None, "name": request.app.state.settings.oidc_display_name},
         # Argus accounts (email and password, an authenticator for everyone): the sign-in page offers these
         # instead of an API key. Keys stay for programs (Authorization: Bearer), never for the browser.
         "accounts": {
@@ -74,8 +73,7 @@ async def auth_config(request: Request):
         }
         if accounts
         else {"enabled": False},
-        "api_keys": not personal and not accounts,
-        "personal": request.app.state.personal.status() if personal else None,
+        "api_keys": not accounts,
         "account_service": bool(request.app.state.settings.account_service_enabled),
     }
 

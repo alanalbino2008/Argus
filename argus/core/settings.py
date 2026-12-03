@@ -269,10 +269,6 @@ class Settings(BaseSettings):
         default=None, description="A local copy of the second catalog (offline installs); used instead of the URL"
     )
     # ---------------------------------------------------------------- editions and accounts
-    edition: Literal["server", "personal"] = Field(
-        default="server",
-        description="'personal': one person's Argus on their own computer, unlocked by their Argus account",
-    )
     account_service_enabled: bool = Field(
         default=False, description="Run the Argus account service here (subscription accounts and licences)"
     )
@@ -286,12 +282,6 @@ class Settings(BaseSettings):
     trial_days: int = Field(default=14, ge=1, le=90, description="Account service: length of a new account's trial")
     licence_offline_days: int = Field(
         default=14, ge=1, le=90, description="Account service: how long a licence works without reaching the service"
-    )
-    account_server_url: str = Field(
-        default="", description="Personal edition: the Argus account service it signs in to (https://...)"
-    )
-    licence_public_key: str = Field(
-        default="", description="Personal edition: the account service's public key, to check licences offline"
     )
     opencorporates_api_key: SecretStr | None = Field(
         default=None, description="OpenCorporates API token: company registers of about 140 countries"
@@ -399,17 +389,10 @@ class Settings(BaseSettings):
     )
     backup_every_hours: int = Field(default=24, ge=1, le=168, description="Automatic backups: how often")
     backup_keep: int = Field(default=14, ge=1, le=365, description="Automatic backups: how many to keep")
-    desktop_latest_version: str = Field(
-        default="", description="Account service: the newest Argus Personal desktop version (e.g. 1.55.0)"
-    )
-    desktop_download_url: str = Field(
-        default="", description="Account service: the page where investigators download the desktop installer"
-    )
     billing_return_url: str = Field(
         default="",
         description="Account service: page customers return to after paying, when not paying from Argus Personal",
     )
-    licence_refresh_seconds: float = Field(default=6 * 3600, ge=60, description="Personal edition: renewal attempts")
     # ---------------------------------------------------------------- cryptocurrency
     bitcoin_api_url: str = Field(
         default="https://mempool.space/api", description="Esplora-compatible Bitcoin API (mempool.space, Blockstream)"

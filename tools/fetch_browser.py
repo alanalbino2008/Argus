@@ -1,10 +1,10 @@
-"""Download Chrome's headless shell (Chrome for Testing) into the app, for evidence screenshots.
+"""Download Chrome's headless shell (Chrome for Testing), for evidence screenshots.
 
-The headless shell is a small Chrome without a window, made for automated page captures. Argus
-uses it to save web pages as evidence; shipping it means investigators don't need Chrome
-installed (Argus falls back to an installed Chrome or Edge if it is missing).
+The headless shell is a small Chrome without a window, made for automated page captures. Argus uses it
+to save web pages as evidence (``ARGUS_CAPTURE_BROWSER`` points to it; without it Argus falls back to an
+installed Chrome or Edge). CI uses it for the evidence-capture tests.
 
-    python packaging/desktop/fetch_browser.py build/browser [win64|mac-arm64|mac-x64|linux64]
+    python tools/fetch_browser.py build/browser [win64|mac-arm64|mac-x64|linux64]
 """
 
 from __future__ import annotations

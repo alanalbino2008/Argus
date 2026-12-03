@@ -16,40 +16,11 @@ const checks = {}; // route name -> result of its last test
 let data = { keys: null, audit: null, plugins: null, health: null, verify: null, users: null, members: null };
 
 const VAULT_FORMS = {
-  "own-key-form": async () => {
-    const provider = $("#own-key-provider").value;
-    data.ownKeys = await api.put(`/api/personal/keys/${enc(provider)}`, { key: $("#own-key-value").value.trim() });
-    toast("Key saved: lookups with it go straight to the source and use no credits", "success", 5000);
-  },
-  "team-invite-form": async () => {
-    const r = await api.post("/api/personal/team/add", { email: $("#team-invite-email").value.trim(), name: $("#team-invite-name").value.trim() });
-    toast(r.detail, "success");
-    data.team = await api.get("/api/personal/team").catch(() => data.team);
-  },
-  "backup-form": async () => {
-    const password = $("#backup-pass").value;
-    if (password !== $("#backup-pass2").value) throw new Error("The two passwords don't match");
-    data.backups = await api.put("/api/backups", { enabled: true, folder: $("#backup-folder").value.trim(), every_hours: Number($("#backup-every").value),
-      keep: Number($("#backup-keep").value), password: password || null });
-    toast(data.backups.last_success_at ? "Backup settings saved" : "Backups are on: the first one runs within a few minutes", "success", 6000);
-  },
   "backup-file-form": async (e) => {
     const body = { file: $("#backup-file").value.trim(), password: $("#backup-file-pass").value };
-    if (e.submitter?.value !== "restore") {
       const r = await api.post("/api/backups/check", body);
       const counts = r.backup.counts || {};
       toast(`The backup is complete and readable: made ${formatDate(r.backup.created_at)}, ${counts.cases ?? 0} case(s), ${counts.evidence_captures ?? 0} evidence capture(s)`, "success", 9000);
-      return;
-    }
-    if (!await confirmDialog({ title: "Restore this backup?", message: "Argus restarts with the data from the backup. What's on this computer now is kept in a 'before-restore' folder in Argus's data folder, not deleted.", confirm: "Restore and restart", danger: true })) return;
-    const r = await api.post("/api/backups/restore", body);
-    if (r.restarting) return waitForRestart(r.detail);
-    toast(r.detail, "success", 10000);
-  },
-  "account-delete-form": async () => {
-    await api.post("/api/personal/delete-account", { password: $("#account-delete-pass").value, confirm: $("#account-delete-confirm").value });
-    toast("Your account is deleted. Your cases are still on this computer.", "success", 8000);
-    setTimeout(() => location.reload(), 2500);
   },
   "vault-enable-form": async () => {
     if ($("#vault-new").value !== $("#vault-new2").value) throw new Error("The two passphrases don't match");
@@ -107,45 +78,6 @@ export function initSettings(el) {
         window.dispatchEvent(new CustomEvent("argus:vault-locked"));
         return;
       }
-      if (act === "key-remove") {
-        data.ownKeys = await api.del(`/api/personal/keys/${enc(id)}`);
-        toast("Key removed: that source now uses credits", "success");
-        render();
-        return;
-      }
-      if (act === "team-signout") {
-        if (!(await confirmDialog({ title: `Sign ${btn.dataset.email} out of every computer?`, message: "Use this for a lost or stolen laptop. Their cases stay on their computers; they can sign in again with their password.", confirm: "Sign out", danger: true }))) return;
-        toast((await api.post("/api/personal/team/sign-out-member", { member_id: id })).detail, "success");
-        return;
-      }
-      if (act === "team-remove" || act === "team-cancel" || act === "team-leave") {
-        const leaving = act === "team-leave";
-        const ok = act === "team-cancel" || await confirmDialog({
-          title: leaving ? "Leave the team?" : `Remove ${btn.dataset.email} from your team?`,
-          message: leaving ? "Your cases stay on this computer. You'll need your own plan to start new work." : "Their account and their cases are theirs and stay on their computer; they lose the team's plan and credits, and a seat is freed.",
-          confirm: leaving ? "Leave" : "Remove", danger: true,
-        });
-        if (!ok) return;
-        const r = act === "team-remove" ? await api.post("/api/personal/team/remove", { member_id: id })
-          : act === "team-cancel" ? await api.post("/api/personal/team/cancel-invite", { email: btn.dataset.email })
-            : await api.post("/api/personal/team/leave");
-        toast(r.detail, "success");
-        await refresh();
-        return;
-      }
-      if (act === "buy" || act === "billing-portal") {
-        btn.disabled = true;
-        try {
-          const seats = btn.dataset.item === "plan:business" ? Math.max(2, Math.min(100, Number($("#team-seats")?.value) || 2)) : undefined;
-          const page = act === "buy" ? await api.post("/api/personal/billing/checkout", { item: btn.dataset.item, ...(seats ? { seats } : {}) })
-            : await api.post("/api/personal/billing/portal");
-          if (page.url?.startsWith("https://")) { location.assign(page.url); return; }
-          toast("The payment page could not be opened", "error");
-        } finally {
-          btn.disabled = false;
-        }
-        return;
-      }
       if (act === "plan-trial") {
         btn.disabled = true;
         try {
@@ -199,12 +131,6 @@ export function initSettings(el) {
         refresh();
         return;
       }
-      if (act === "account-data") {
-        await download("/api/personal/account-data", "argus-account-data.json");
-        return;
-      }
-      if (act === "account-delete-show") { $("#account-delete-form").hidden = false; $("#account-delete-pass").focus(); return; }
-      if (act === "terms-review") { window.argusAskTerms?.(); return; }
       if (act === "backup-now") {
         btn.disabled = true;
         btn.textContent = "Backing up…";
@@ -231,7 +157,6 @@ export function initSettings(el) {
         render();
         return;
       }
-      if (act === "backup-folder") { $("#backup-folder").value = btn.dataset.path; return; }
       if (act === "backup-pick") {
         $("#backup-file-details").open = true;
         $("#backup-file").value = btn.dataset.file;
@@ -240,22 +165,6 @@ export function initSettings(el) {
       }
       if (act === "backup-restore-cancel") {
         data.backups = await api.post("/api/backups/restore/cancel");
-        render();
-        return;
-      }
-      if (act === "quit-argus") {
-        if (!await confirmDialog({ title: "Quit Argus?", message: "Argus closes on this computer. Your cases stay saved; open Argus again from its icon whenever you need it.", confirm: "Quit Argus" })) return;
-        const r = await api.post("/api/personal/quit");
-        document.body.innerHTML = "";
-        const note = document.createElement("p");
-        note.style.cssText = "font:16px system-ui;margin:20vh auto;max-width:480px;text-align:center";
-        note.textContent = r.detail;
-        document.body.append(note);
-        return;
-      }
-      if (act === "licence-check") {
-        data.personal = await api.post("/api/personal/refresh");
-        toast(data.personal.access === "full" ? "Your subscription is active" : data.personal.reason, data.personal.access === "full" ? "success" : "error", 6000);
         render();
         return;
       }
@@ -527,7 +436,6 @@ export async function refresh() {
     wsAdmin && ws ? api.get(`/api/workspaces/${ws}/members`).catch(() => null) : null,
     wsAdmin ? api.get("/api/reports/branding").catch(() => null) : null,
     api.get("/api/opsec/routes").catch(() => null),
-    fetch("/api/personal/status").then((r) => (r.ok ? r.json() : null)).catch(() => null),
     platform ? api.get("/api/vault/status").catch(() => null) : null,
     platform ? api.get("/api/backups").catch(() => null) : null,
     wsAdmin ? api.get("/api/approval-policy").catch(() => null) : null,
@@ -544,14 +452,8 @@ export async function refresh() {
     state.workspace && state.me?.auth === "session" ? api.get("/api/plan").catch(() => null) : null,
     state.me?.onboarding?.customer ? api.get("/api/account/details").catch(() => null) : null,
   ];
-  const [health, keys, audit, plugins, users, members, branding, opsec, personal, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details] = await Promise.all(tasks);
-  const [credits, billing, team, ownKeys] = personal?.signed_in ? await Promise.all([
-    api.get("/api/personal/credits").catch(() => null),
-    api.get("/api/personal/billing").catch(() => null),
-    api.get("/api/personal/team").catch(() => null),
-    api.get("/api/personal/keys").catch(() => null),
-  ]) : [null, null, null, null];
-  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, personal, credits, billing, team, ownKeys, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details };
+  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details] = await Promise.all(tasks);
+  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details };
   if (logoUrl) URL.revokeObjectURL(logoUrl);
   logoUrl = null;
   if (branding?.has_logo) {
@@ -934,22 +836,6 @@ function verifyCard() {
 
 let recoveryCode = null; // shown once, right after it is created
 
-function waitForRestart(message) {
-  document.body.innerHTML = "";
-  const note = document.createElement("p");
-  note.style.cssText = "font:16px system-ui;margin:20vh auto;max-width:480px;text-align:center";
-  note.textContent = message;
-  document.body.append(note);
-  const started = Date.now();
-  const poll = async () => {
-    try {
-      if ((await fetch("/api/live", { cache: "no-store" })).ok && Date.now() - started > 2500) { location.reload(); return; }
-    } catch { /* still restarting */ }
-    setTimeout(poll, 1000);
-  };
-  setTimeout(poll, 1500);
-}
-
 const sizeText = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
 function backupsCard() {
@@ -960,23 +846,9 @@ function backupsCard() {
   if (!b.available) return html`<div class="card card-pad" style="margin-top:16px">${head}<p class="small">${b.summary}</p></div>`;
   const list = b.backups.length ? html`<table class="table" style="margin-top:8px"><thead><tr><th>Made</th><th>Size</th><th>Argus</th><th></th></tr></thead><tbody>
     ${b.backups.slice(0, 8).map((x) => html`<tr><td>${formatDate(x.created_at)} <span class="muted small">${timeAgo(x.created_at)}</span></td><td>${sizeText(x.size)}</td><td class="small">${x.argus_version}</td>
-      <td class="actions"><button class="btn sm ghost" data-act="backup-pick" data-file="${x.file}">Check or restore…</button></td></tr>`)}</tbody></table>` : "";
+      <td class="actions"><button class="btn sm ghost" data-act="backup-pick" data-file="${x.file}">Check…</button></td></tr>`)}</tbody></table>` : "";
   const setup = b.managed ? html`<dl class="kv"><dt>Folder</dt><dd class="mono small">${b.folder}</dd><dt>How often</dt><dd>every ${b.every_hours} hours, keeping ${b.keep}</dd></dl>
-      <p class="muted small">Set by this server's configuration (ARGUS_BACKUP_DIR, ARGUS_BACKUP_PASSWORD).</p>` : html`<details ${b.enabled ? "" : "open"} style="margin-top:10px"><summary>${b.enabled ? "Change where and how often" : "Set up automatic backups"}</summary>
-      <form id="backup-form" style="display:grid;gap:8px;max-width:560px;margin-top:8px">
-        <label class="label" for="backup-folder">Backup folder <span class="muted small">best: a cloud folder that syncs (OneDrive, iCloud Drive, Dropbox, Google Drive) or an external drive</span></label>
-        <input class="input mono" id="backup-folder" value="${b.folder || b.suggestions[0]?.path || ""}" placeholder="Full path, e.g. D:\\Argus backups" required>
-        ${b.suggestions.length ? html`<div class="small" style="display:flex;gap:6px;flex-wrap:wrap">${b.suggestions.map((f) => html`<button type="button" class="btn sm ghost" data-act="backup-folder" data-path="${f.path}">${f.label}</button>`)}</div>` : ""}
-        <label class="label" for="backup-pass">Backup password ${b.password_set ? html`<span class="muted small">leave empty to keep the current one</span>` : html`<span class="muted small">at least 10 characters; you'll need it to restore</span>`}</label>
-        <input class="input" type="password" id="backup-pass" autocomplete="new-password" minlength="10" maxlength="256" ${b.password_set ? "" : "required"}>
-        <label class="label" for="backup-pass2">Type it again</label>
-        <input class="input" type="password" id="backup-pass2" autocomplete="new-password" maxlength="256">
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <label class="small">Every <select class="select" id="backup-every" style="width:auto">${[[6, "6 hours"], [12, "12 hours"], [24, "day"], [168, "week"]].map(([v, l]) => html`<option value="${v}" ${b.every_hours === v ? "selected" : ""}>${l}</option>`)}</select></label>
-          <label class="small">keep the last <input class="input" type="number" id="backup-keep" min="1" max="365" value="${b.keep}" style="width:80px"></label></div>
-        <p class="muted small">Keep the password somewhere safe (a password manager). Without it a backup can't be opened, by anyone: that's what makes it safe in a cloud folder.</p>
-        <p class="error-text"></p><div><button class="btn primary" type="submit">${b.enabled ? "Save" : "Turn on backups"}</button></div>
-      </form></details>`;
+      <p class="muted small">Set by this server's configuration (ARGUS_BACKUP_DIR, ARGUS_BACKUP_PASSWORD).</p>` : html`<p class="muted small">Turn backups on in this server's configuration: ARGUS_BACKUP_DIR and ARGUS_BACKUP_PASSWORD.</p>`;
   return html`<div class="card card-pad" style="margin-top:16px" id="backups-card">${head}
     ${b.restore_pending ? html`<div class="callout warn" style="margin-bottom:10px">${ico("alert")}<span>A restore is ready and takes over the next time Argus starts. <button class="btn sm" data-act="backup-restore-cancel">Cancel it</button></span></div>` : ""}
     <p class="small"${b.health === "error" ? ' style="color:var(--sev-high-text)"' : ""}>${b.summary}${b.last_backup && b.health !== "error" ? ` · ${sizeText(b.last_backup.size)}` : ""}</p>
@@ -987,7 +859,7 @@ function backupsCard() {
       ? html`<span class="pill ok">Restores</span> The newest backup was restored and checked ${timeAgo(b.last_drill.at)}.`
       : html`<span class="pill critical">Restore failed</span> ${b.last_drill.error} (${timeAgo(b.last_drill.at)})`}</p>` : ""}
     ${setup}${list}
-    <details style="margin-top:12px" id="backup-file-details"><summary>Check or restore a backup</summary>
+    <details style="margin-top:12px" id="backup-file-details"><summary>Check a backup</summary>
       <form id="backup-file-form" style="display:grid;gap:8px;max-width:560px;margin-top:8px">
         <label class="label" for="backup-file">Backup file <span class="muted small">full path to a .argusbackup file (from this list, a USB drive, or another computer's cloud folder)</span></label>
         <input class="input mono" id="backup-file" required>
@@ -995,8 +867,8 @@ function backupsCard() {
         <input class="input" type="password" id="backup-file-pass" autocomplete="off" required>
         <p class="error-text"></p>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="submit" value="check">${ico("check")}Check it</button>
-          ${data.personal ? html`<button class="btn danger" type="submit" value="restore">Restore it…</button>` : ""}</div>
-        <p class="muted small">Checking opens the whole backup and verifies every file's fingerprint without changing anything.${data.personal ? " Restoring replaces what's on this computer (kept aside, not deleted) and restarts Argus." : " On a server, restore with: argus --backup-restore FILE"}</p>
+</div>
+        <p class="muted small">Checking opens the whole backup and verifies every file's fingerprint without changing anything. To restore, use the command line on the server: argus backup restore.</p>
       </form></details>
   </div>`;
 }
@@ -1046,161 +918,6 @@ function vaultCard() {
         <p class="muted small">Everything is decrypted and stored readable on this computer again.</p>
         <input class="input" type="password" id="vault-off-pass" placeholder="Passphrase" autocomplete="current-password" required>
         <p class="error-text"></p><div><button class="btn sm danger" type="submit">Decrypt and turn off</button></div></form></details>
-  </div>`;
-}
-
-function appCard() {
-  const p = data.personal;
-  if (!p) return "";
-  return html`<div class="card card-pad" style="margin-top:16px" id="app-card">
-    <div class="card-head wrap"><div><h2>Argus on this computer</h2><p class="muted small">Version ${p.version}. Your cases are kept in Argus's data folder, so updating or reinstalling never touches them.</p></div>
-      ${p.desktop ? html`<span><button class="btn sm" data-act="quit-argus">${ico("x")}Quit Argus</button></span>` : ""}</div>
-    ${p.update ? html`<div class="callout accent">${ico("download")}<span><b>Argus ${p.update.version} is available.</b> Download and run the installer: it updates this copy and keeps your cases.
-      <a class="btn sm primary" style="margin-left:8px" href="${p.update.download_url}" target="_blank" rel="noopener noreferrer">Download the update</a></span></div>` : html`<p class="muted small">You have the latest version.</p>`}
-  </div>`;
-}
-
-function subscriptionCard() {
-  const p = data.personal;
-  if (!p) return "";
-  const status = { trialing: ["accent", "In trial"], active: ["ok", "Active"], past_due: ["warn", "Payment due"], cancelled: ["critical", "Cancelled"], suspended: ["critical", "Suspended"] }[p.status] || ["", p.status || "—"];
-  return html`<div class="card card-pad" style="margin-top:16px" id="subscription-card">
-    <div class="card-head wrap"><div><h2>Your Argus subscription</h2><p class="muted small">Argus Personal keeps your cases on this computer; your account unlocks it. The account service only learns that this computer signed in, never anything about your cases.</p></div>
-      <span style="display:flex;gap:6px"><button class="btn sm" data-act="licence-check">${ico("check")}Check now</button></span></div>
-    ${p.access !== "full" ? html`<div class="callout warn" style="margin-bottom:12px">${ico("alert")}<span>${p.reason}</span></div>` : ""}
-    <dl class="kv"><dt>Account</dt><dd>${p.account?.email || "—"}</dd><dt>Plan</dt><dd>${p.plan_label || "—"} <span class="pill ${status[0]}">${status[1]}</span></dd>
-      <dt>${p.status === "trialing" ? "Trial ends" : "Paid until"}</dt><dd>${p.valid_until ? formatDate(p.valid_until) : "—"}</dd>
-      <dt>Last renewed</dt><dd>${p.renewed_at ? timeAgo(p.renewed_at) : "—"}${p.renewal_problem ? html` <span class="muted small">(${p.renewal_problem})</span>` : ""}</dd>
-      <dt>Works offline until</dt><dd>${p.offline_until ? formatDate(p.offline_until) : "—"}</dd>
-      <dt>Account service</dt><dd class="mono small">${p.account_service || "not configured"}</dd></dl>
-    ${data.credits ? html`<div class="section-title" style="margin-top:14px">Argus credits</div>
-      <p class="muted small">Premium sources (such as UK Companies House) are included through Argus Connect: no accounts or API keys of your own needed. Each lookup uses credits; this month's allowance renews on the 1st, and purchased credits never expire.</p>
-      <dl class="kv"><dt>Available</dt><dd><b>${data.credits.credits.available}</b> credits${data.credits.shared_with_team ? " (shared with your team)" : ""}</dd><dt>This month</dt><dd>${data.credits.credits.allowance_remaining} of ${data.credits.credits.allowance} left</dd><dt>Purchased</dt><dd>${data.credits.credits.purchased}</dd>
-        ${Object.values(data.credits.prices).map((p) => { const costs = Object.entries(p.lookups); const same = costs.every(([, c]) => c === costs[0][1]);
-          return html`<dt>${p.label}</dt><dd>${same ? `${costs[0][1]} credit${costs[0][1] === 1 ? "" : "s"} per lookup` : costs.map(([n, c]) => `${n.replace(/_/g, " ")} ${c}`).join(" · ")}</dd>`; })}</dl>
-      <p class="muted small" style="margin-top:6px">A brokered lookup tells the Argus account service what was looked up (a company number or name). The AI analyst sends the case material you confirm through it to Anthropic; the service keeps none of it. To keep even that private, set your own key for the source (or your own Claude API key); requests then go directly and cost no credits.</p>` : ""}
-    ${teamSection()}
-    ${billingSection(p)}
-    <p class="muted small" style="margin-top:10px">If a subscription ends, nothing is lost: your cases stay readable, verifiable and exportable, and only new work waits until it is renewed.</p>
-    ${yourDataSection(p)}
-  </div>`;
-}
-
-function yourDataSection(p) {
-  const docs = p.terms?.documents || {};
-  const link = (doc, text) => (/^https?:\/\//.test(docs[doc] || "") ? html`<a href="${docs[doc]}" target="_blank" rel="noopener">${text} ↗</a>` : "");
-  return html`<div class="section-title" style="margin-top:16px">Your data and the legal side</div>
-    <p class="muted small">The Argus account service holds your account details, computers, plan, credits and payments; never your cases. ${p.terms?.accepted_version ? `You accepted the terms of ${p.terms.accepted_version}.` : ""}</p>
-    <div class="small" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">${link("terms", "Terms of Service")}${link("acceptable-use", "Acceptable Use Policy")}${link("privacy", "Privacy Policy")}${link("refunds", "Refunds")}${link("dpa", "Data Processing Agreement")}</div>
-    ${p.terms?.required ? html`<div class="callout warn" style="margin-bottom:8px">${ico("alert")}<span>The terms have been updated (version ${p.terms.version}). <button class="btn sm" data-act="terms-review">Review and accept</button></span></div>` : ""}
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="account-data">${ico("download")}Download my account data</button>
-      <button class="btn sm ghost danger" data-act="account-delete-show">Delete my account…</button></div>
-    <form id="account-delete-form" hidden style="display:grid;gap:8px;max-width:440px;margin-top:10px">
-      <p class="small">This deletes your Argus account: your name, email, password and computers are erased, and any subscription ends now, without a refund for the rest of the period. Payment records are kept anonymously, as tax law requires. <b>Your cases stay on this computer</b>; back them up first if you'll want them.</p>
-      <label class="label" for="account-delete-pass">Your password</label><input class="input" type="password" id="account-delete-pass" autocomplete="current-password" required>
-      <label class="label" for="account-delete-confirm">Type DELETE to confirm</label><input class="input" id="account-delete-confirm" autocomplete="off" required>
-      <p class="error-text"></p><div><button class="btn danger" type="submit">Delete my account</button></div>
-    </form>`;
-}
-
-function money(price) {
-  if (!price || price.amount == null) return "";
-  const amount = new Intl.NumberFormat(undefined, { style: "currency", currency: price.currency || "USD" }).format(price.amount / 100);
-  return price.interval ? `${amount} a ${price.interval}` : amount;
-}
-
-function teamSection() {
-  const t = data.team;
-  if (!t || t.role === "none") return "";
-  if (t.role === "member") {
-    return html`<div class="section-title" style="margin-top:14px">Your team</div>
-      <p class="small">You're on <b>${t.team || "a team"}</b>'s team${t.owner_email ? ` (${t.owner_email})` : ""}. The team's plan covers your use of Argus and its shared credits; your cases stay on this computer and nobody else on the team can see them.</p>
-      ${t.active ? "" : html`<div class="callout warn" style="margin:8px 0">${ico("alert")}<span>The team's plan isn't active. Ask its owner, or choose your own plan.</span></div>`}
-      <button class="btn sm ghost danger" data-act="team-leave">Leave the team</button>`;
-  }
-  const free = t.seats - t.used - t.pending;
-  return html`<div class="section-title" style="margin-top:14px">Your Business team · ${t.used} of ${t.seats} seats used</div>
-    <p class="muted small">Each member signs in with their own account on their own computers and shares the team's credits. You see who is on the team and how many credits each used, never their cases. Add or remove seats under Manage billing.</p>
-    <table class="table"><thead><tr><th>Member</th><th>Credits this month</th><th>Last sign-in</th><th></th></tr></thead><tbody>
-      ${t.members.map((m) => html`<tr><td><b>${m.name || m.email}</b>${m.name ? html`<div class="muted small">${m.email}</div>` : ""}${m.owner ? html` <span class="pill accent">owner</span>` : ""}</td>
-        <td>${m.credits_this_month}</td><td>${m.last_login_at ? timeAgo(m.last_login_at) : "never"}</td>
-        <td class="actions">${m.owner ? "" : html`<button class="btn sm ghost" data-act="team-signout" data-id="${m.id}" data-email="${m.email}" title="For a lost or stolen laptop: they can sign in again">Sign out computers</button><button class="btn sm ghost danger" data-act="team-remove" data-id="${m.id}" data-email="${m.email}">Remove</button>`}</td></tr>`)}
-      ${t.invites.map((i) => html`<tr><td>${i.email} <span class="pill">invited</span></td><td colspan="2" class="muted small">until ${formatDate(i.expires_at)}</td>
-        <td class="actions"><button class="btn sm ghost" data-act="team-cancel" data-email="${i.email}">Cancel</button></td></tr>`)}
-    </tbody></table>
-    ${free > 0 ? html`<form id="team-invite-form" class="filters" style="margin-top:10px">
-      <input class="input" id="team-invite-name" placeholder="Their name" maxlength="255" style="max-width:200px" aria-label="Their name">
-      <input class="input" id="team-invite-email" type="email" placeholder="colleague@example.org" maxlength="320" required style="max-width:260px" aria-label="Their email">
-      <button class="btn sm primary" type="submit">${ico("plus")}Add to team</button><p class="error-text"></p></form>
-      <p class="muted small">${free} seat${free === 1 ? "" : "s"} free. New to Argus: an account is created and they're emailed a link to choose their password. Already have an account: they're sent an invitation to join (it works for a week).</p>`
-      : html`<p class="muted small" style="margin-top:8px">All seats are taken or invited: add seats under Manage billing to invite more.</p>`}`;
-}
-
-const FEATURE_LABELS = { monitoring: "Monitoring and watches", branded_reports: "Branded reports", playbooks: "Playbooks", team: "Team tools: add members, shared credits" };
-const PLAN_BLURB = {
-  byok: "Every investigation tool, using your own API keys for paid sources. The lowest price.",
-  personal: "Every investigation tool, with monthly credits for premium sources and the AI analyst.",
-  professional: "Everything in Personal, plus monitoring and watches, branded reports and playbooks.",
-  business: "Everything in Professional for each person, plus team tools. Priced per seat.",
-};
-
-function planCard(x, p) {
-  const current = p.plan === x.plan;
-  const credits = x.monthly_credits ? `${x.monthly_credits.toLocaleString()} credits a month${x.per_seat ? " per seat, shared" : ""}` : "No included credits: your own keys, or credit packs";
-  const price = x.price ? `${money(x.price)}${x.per_seat ? " per seat" : ""}` : "";
-  const setup = x.setup_price ? ` + ${money({ ...x.setup_price, interval: null })} one-off set-up` : "";
-  return html`<div class="card card-pad plan-card${current ? " current" : ""}">
-    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b>${x.label}</b>${current ? html`<span class="pill accent">your plan</span>` : ""}</div>
-    ${price ? html`<div class="plan-price">${price}<span class="muted small">${setup}</span></div>` : ""}
-    <p class="muted small" style="margin:6px 0">${PLAN_BLURB[x.plan] || ""}</p>
-    <ul class="plan-list small">
-      <li>${credits}</li>
-      <li>${x.per_seat ? `${x.max_devices} computers per person` : `${x.max_devices} computer${x.max_devices === 1 ? "" : "s"}`}</li>
-      ${x.features.map((f) => html`<li>${FEATURE_LABELS[f] || f}</li>`)}
-    </ul>
-    ${current ? "" : x.per_seat
-      ? html`<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px"><input class="input" type="number" id="team-seats" min="2" max="100" value="3" style="width:72px" aria-label="Seats"><span class="muted small">seats</span>
-          <button class="btn sm primary" data-act="buy" data-item="${x.item}" style="width:100%">${ico("check")}Choose ${x.label}</button></div>`
-      : html`<button class="btn sm primary" data-act="buy" data-item="${x.item}" style="margin-top:8px">${ico("check")}Choose ${x.label}</button>`}
-  </div>`;
-}
-
-function includesLine(p) {
-  if (!p.features) return "";
-  const missing = Object.entries(p.features).filter(([f, ok]) => !ok && f !== "team").map(([f]) => FEATURE_LABELS[f]);
-  return missing.length ? html`<p class="muted small" style="margin:6px 0 0">${ico("info")} Not in your plan: ${missing.join(", ")}. They're in Professional and Business.</p>` : "";
-}
-
-function billingSection(p) {
-  const b = data.billing;
-  if (data.team?.role === "member") return "";
-  if (!b?.enabled) return includesLine(p);
-  const subscribed = ["active", "past_due"].includes(p.status) && p.plan && p.plan !== "trial";
-  return html`<div class="section-title" style="margin-top:14px">Plans and payment</div>
-    <p class="muted small">Payment is taken by Stripe on its own secure page: Argus never sees your card. ${subscribed ? "To switch plan, update your card, download invoices or cancel, use Manage billing; a cancelled plan keeps working to the end of the period you have paid for." : ""}</p>
-    ${includesLine(p)}
-    ${p.status === "past_due" ? html`<div class="callout warn" style="margin:8px 0">${ico("alert")}<span>Your last payment didn't go through. Argus keeps working while Stripe retries; update your card in Manage billing.</span></div>` : ""}
-    ${subscribed ? "" : html`<div class="plan-grid">${b.plans.map((x) => planCard(x, p))}</div>`}
-    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
-      ${b.credit_packs.map((x) => html`<button class="btn sm" data-act="buy" data-item="${x.item}">${ico("plus")}Buy ${x.credits} credits${x.price ? ` (${money(x.price)})` : ""}</button>`)}
-      ${b.has_billing ? html`<button class="btn sm ghost" data-act="billing-portal">${ico("external")}Manage billing</button>` : ""}
-    </div>`;
-}
-
-function ownKeysCard() {
-  const k = data.ownKeys;
-  if (!k) return "";
-  return html`<div class="card card-pad" style="margin-top:16px" id="own-keys-card">
-    <div class="card-head"><div><h2>Your own API keys</h2><p class="muted small">With your own key, lookups go straight from this computer to the source and use no Argus credits (this is how the Bring-your-own-keys plan works; any plan can use it). Keys are stored encrypted on this computer only and are never sent to the Argus account service.</p></div></div>
-    <table class="table"><tbody>${k.keys.map((x) => html`<tr>
-      <td><b>${x.label}</b><div class="muted small">Get a key at ${x.where}</div></td>
-      <td>${x.set ? html`<span class="pill ok">saved</span> <span class="mono small">…${x.ends_with}</span>` : html`<span class="muted small">not set: uses credits</span>`}</td>
-      <td class="actions">${x.set ? html`<button class="btn sm ghost danger" data-act="key-remove" data-id="${x.provider}">Remove</button>` : ""}</td></tr>`)}</tbody></table>
-    <form id="own-key-form" class="filters" style="margin-top:10px">
-      <select class="select" id="own-key-provider" aria-label="Source" style="max-width:260px">${k.keys.map((x) => html`<option value="${x.provider}">${x.label}</option>`)}</select>
-      <input class="input mono" id="own-key-value" type="password" placeholder="Paste the API key" autocomplete="off" maxlength="512" required style="max-width:300px" aria-label="API key">
-      <button class="btn sm primary" type="submit">Save key</button><p class="error-text"></p>
-    </form>
   </div>`;
 }
 
@@ -1336,12 +1053,9 @@ function render() {
           ${platform ? html`<dt>Version</dt><dd>${h ? `Argus ${h.version}` : "—"}</dd><dt>Database</dt><dd>${h ? `${h.database.backend} · ${h.database.reachable ? "reachable" : "unreachable"}` : "—"}</dd>` : ""}</dl>
       </div>
     </div>
-    ${appCard()}
-    ${subscriptionCard()}
-    ${data.personal?.signed_in ? ownKeysCard() : ""}
     ${backupsCard()}
     ${vaultCard()}
-    ${data.personal ? "" : workspacesCard()}
+    ${workspacesCard()}
     ${workspacePlanCard()}
     ${accountCard()}
     ${sessionsCard()}

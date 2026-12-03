@@ -9,10 +9,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from argus.accounts import connectors, own_keys
+from argus.accounts import connectors
 from argus.api.research_routes import matches
 from argus.intel import page_history
 from tests.test_cases import new_case
+from tests.test_legal_sources import set_key
 
 CDX_ROWS = [["timestamp", "original", "statuscode", "mimetype", "digest"],
             ["20150301120000", "https://acme.example/about", "200", "text/html", "AAA"],
@@ -74,8 +75,7 @@ def fake():
 def research(make_client, fake, monkeypatch):
     monkeypatch.setitem(connectors.BASES, "tineye", f"{fake.url}/rest")
     c = make_client(wayback_url=fake.url, allow_private_targets="true", monitors_enabled="false")
-    yield c
-    own_keys._keys.clear()
+    return c
 
 
 def test_reading_the_archive():
@@ -115,13 +115,13 @@ def test_tineye_matches():
                                   {"url": "https://photos.example/gallery/2", "crawled": "2014-07-08"}]}  # fmt: skip
 
 
-def test_reverse_image_search_from_a_case(research, fake):
+def test_reverse_image_search_from_a_case(research, fake, monkeypatch):
     c = research
     case = new_case(c).json()
     assert c.get("/api/image-search").json() == {"tineye": False}
     body = {"image_url": "https://cdn.example/avatar.jpg"}
-    assert c.post(f"/api/cases/{case['id']}/image-search", json=body).status_code == 409  # no key, no account
-    own_keys._keys["tineye"] = "tineye-key-123456"
+    assert c.post(f"/api/cases/{case['id']}/image-search", json=body).status_code == 409  # no key
+    set_key(monkeypatch, "tineye_api_key", "tineye-key-123456")
     assert c.get("/api/image-search").json() == {"tineye": True}
     r = c.post(f"/api/cases/{case['id']}/image-search", json=body)
     assert r.status_code == 200 and r.json()["total"] == 3 and r.json()["matches"][1]["domain"] == "forum.example"

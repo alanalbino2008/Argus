@@ -1,16 +1,13 @@
-"""Plans: what each includes (enforced from the licence), your own API keys, and Business accounts."""
+"""Plans: what each includes, and Business accounts on the account service."""
 
 from __future__ import annotations
 
-import pytest
-
-from argus.accounts import features, own_keys
+from argus.accounts import features, hosted
 from argus.accounts import licence as lic
-from argus.accounts.connect_client import anthropic_key, own_key
 from argus.storage.subscriber_repo import monthly_allowance
 from tests import test_teams
 from tests.test_account_emails import flush
-from tests.test_accounts import GOOD_PHRASE, PUBLIC, FakeAccountService
+from tests.test_accounts import GOOD_PHRASE
 
 fake_stripe, service = test_teams.fake_stripe, test_teams.service  # the same fixtures
 owner_with_team, payload, sign_in = test_teams.owner_with_team, test_teams.payload, test_teams.sign_in
@@ -18,112 +15,17 @@ owner_with_team, payload, sign_in = test_teams.owner_with_team, test_teams.paylo
 
 def test_what_each_plan_includes():
     assert monthly_allowance("byok") == 0 and lic.PLANS["byok"]["max_devices"] == 1
-    assert features.plan_features({"plan": "personal", "features": []}) == set()
-    assert features.plan_features({"plan": "professional"}) == {"monitoring", "branded_reports", "playbooks"}
-    assert "team" in features.plan_features({"plan": "business"}) and not features.plan_features(None)
+    assert set(lic.PLANS["professional"]["features"]) == {"monitoring", "branded_reports", "playbooks"}
     assert (
         features.needed("/api/monitors") == "monitoring" and features.needed("/api/cases/c1/playbooks") == "playbooks"
     )
     assert features.needed("/api/reports/branding") == "branded_reports" and features.needed("/api/cases") is None
-    message = features.upgrade_message("monitoring")
+    message = hosted.upgrade_message("monitoring")
     assert "Professional and Business plans" in message and "Free trial" not in message
     token = lic.issue({"id": "a", "email": "a@b.test", "plan": "byok", "status": "active",
                        "valid_until": "2099-01-01T00:00:00+00:00"}, device_id="d" * 16, issuer="x",
                       private=lic.load_private_key(test_teams.PRIVATE), offline_days=14)  # fmt: skip
     assert payload(token)["features"] == [] and payload(token)["plan_label"] == "Bring your own keys"
-
-
-# ---------------------------------------------------------------------------- Argus Personal enforces the plan
-@pytest.fixture
-def personal(make_client):
-    accounts = FakeAccountService()
-    c = make_client(edition="personal", account_server_url=accounts.url, licence_public_key=PUBLIC,
-                    monitors_enabled="false", capture_browser="off", encryption_key="k" * 40)  # fmt: skip
-    c.headers["Origin"] = "http://testserver"
-    yield c, accounts
-    own_keys._keys.clear()
-    accounts.shutdown()
-
-
-def on_plan(c, accounts, plan):
-    accounts.account = {**accounts.account, "plan": plan}
-    c.post("/api/personal/sign-in", json={"email": "jane@example.org", "password": GOOD_PHRASE})
-    c.post("/api/personal/refresh")
-
-
-def test_a_personal_plan_without_professional_features(personal):
-    c, accounts = personal
-    on_plan(c, accounts, "personal")
-    status = c.get("/api/personal/status").json()
-    assert status["features"] == {"monitoring": False, "branded_reports": False, "playbooks": False, "team": False}
-    case = c.post("/api/cases", json={"title": "Story", "purpose": "Checking a story", "confirmed": True}).json()
-    for method, path, body in (("post", "/api/monitors", {"target": "example.com"}),
-                               ("post", f"/api/cases/{case['id']}/playbooks", {"playbook": "person"}),
-                               ("put", "/api/reports/branding", {"name": "Acme"}),
-                               ("post", f"/api/cases/{case['id']}/watches", {"platform": "github"})):  # fmt: skip
-        r = getattr(c, method)(path, json=body)
-        assert r.status_code == 403 and r.json()["upgrade"] is True and "Professional" in r.json()["detail"], path
-    assert c.get("/api/monitors").status_code == 200  # what exists stays readable
-    assert c.post("/api/cases", json={"title": "Two", "purpose": "Another story", "confirmed": True}).status_code == 201
-    assert c.portal.call(c.app.state.scheduler.tick) == []  # scheduled scans pause
-    assert features.allows("monitoring") is False
-
-
-def test_professional_gets_them(personal):
-    c, accounts = personal
-    on_plan(c, accounts, "professional")
-    assert c.get("/api/personal/status").json()["features"]["playbooks"] is True
-    case = c.post("/api/cases", json={"title": "Story", "purpose": "Checking a story", "confirmed": True}).json()
-    r = c.post(f"/api/cases/{case['id']}/playbooks", json={"playbook": "nonsense"})
-    assert r.status_code != 403  # reaches the playbook itself (which refuses the unknown name)
-
-
-def test_your_own_api_keys(personal):
-    c, accounts = personal
-    on_plan(c, accounts, "byok")
-    listing = c.get("/api/personal/keys").json()["keys"]
-    assert {k["provider"] for k in listing} >= {
-        "companies_house",
-        "web_search",
-        "anthropic",
-        "opencorporates",
-        "courtlistener",
-        "tineye",
-    }
-    assert not any(k["set"] for k in listing)
-    assert c.put("/api/personal/keys/companies_house", json={"key": "has spaces in it"}).status_code == 422
-    assert c.put("/api/personal/keys/nonsense", json={"key": "abcdefgh1234"}).status_code == 422
-    saved = c.put("/api/personal/keys/companies_house", json={"key": "ch-key-0123456789abcd"}).json()["keys"]
-    row = next(k for k in saved if k["provider"] == "companies_house")
-    assert row["set"] and row["ends_with"] == "abcd" and "ch-key" not in str(saved)  # never shown back
-    c.put("/api/personal/keys/anthropic", json={"key": "sk-ant-api03-0123456789"})
-    assert own_key("companies_house") == "ch-key-0123456789abcd" and anthropic_key() == "sk-ant-api03-0123456789"
-    stored = c.portal.call(c.app.state.app_state.get, "own_keys")
-    assert "ch-key" not in str(stored)  # encrypted on disk
-    own_keys._keys.clear()
-    c.portal.call(own_keys.load, c.app.state.app_state, c.app.state.secret_box)  # as at the next start
-    assert own_key("companies_house") == "ch-key-0123456789abcd"
-    assert "ch-key" not in str(accounts.calls)  # never sent to the account service
-    assert c.delete("/api/personal/keys/companies_house").status_code == 200 and own_key("companies_house") == ""
-    assert c.delete("/api/personal/keys/companies_house").status_code == 404
-    cross = c.put(
-        "/api/personal/keys/web_search", json={"key": "abcdefgh1234"}, headers={"Origin": "https://evil.test"}
-    )
-    assert cross.status_code == 403
-    assert "settings.own_key_set" in [e["action"] for e in c.get("/api/audit?limit=20").json()]
-
-
-def test_keys_need_an_encryption_key(make_client):
-    accounts = FakeAccountService()
-    try:
-        c = make_client(edition="personal", account_server_url=accounts.url, licence_public_key=PUBLIC,
-                        monitors_enabled="false", capture_browser="off")  # fmt: skip
-        c.headers["Origin"] = "http://testserver"
-        c.post("/api/personal/sign-in", json={"email": "jane@example.org", "password": GOOD_PHRASE})
-        r = c.put("/api/personal/keys/companies_house", json={"key": "abcdefgh1234"})
-        assert r.status_code == 503 and "encryption key" in r.json()["detail"]
-    finally:
-        accounts.shutdown()
 
 
 # ---------------------------------------------------------------------------- Business

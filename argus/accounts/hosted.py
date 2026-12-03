@@ -40,7 +40,7 @@ _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 def charging(request: Request) -> bool:
     settings = request.app.state.settings
-    return bool(settings.hosted_plans) and settings.edition != "personal"
+    return bool(settings.hosted_plans)
 
 
 def forget(workspace_id: str | None = None) -> None:

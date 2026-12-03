@@ -25,7 +25,7 @@ OUT_OF_CREDITS = ("This workspace has used its credits for the month: they renew
 async def billed_account(app: Any, workspace_id: str) -> str | None:
     """The billing account an AI request in this workspace is charged to, or None if it isn't charged."""
     settings = app.state.settings
-    if not settings.hosted_plans or settings.edition == "personal" or connect_client.ai_access() != "own_key":
+    if not settings.hosted_plans or connect_client.ai_access() != "own_key":
         return None
     billing = await app.state.workspace_billing.get(workspace_id)
     return (billing or {}).get("account_id") or None

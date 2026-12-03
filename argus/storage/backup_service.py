@@ -1,10 +1,8 @@
 """Automatic backups: when they run, where they go, and how they're doing.
 
-* **Argus Personal**: the investigator sets it up in Settings (a folder and a backup password).
-  The password itself is never stored: only the key made from it, sealed with this computer's
-  encryption key, so backups run unattended while restoring always needs the password.
 * **A server on SQLite**: ``ARGUS_BACKUP_DIR`` and ``ARGUS_BACKUP_PASSWORD`` (plus how often and how
-  many to keep). Servers on PostgreSQL rely on their database provider's backups.
+  many to keep). Restoring is ``argus backup restore``.
+* **A server on PostgreSQL**: its database provider's backups.
 
 Every run is recorded (when, how big, or what went wrong) so Settings, the owner console and
 the owner's alerts can say plainly whether backups are working.
@@ -22,7 +20,6 @@ from argus.storage import backup
 
 logger = logging.getLogger("argus.backup")
 STATE_KEY = "backups"
-CONTEXT = "backup-key"
 CHECK_EVERY = 300  # seconds between "is a backup due?" checks
 DRILL_EVERY = timedelta(days=7)  # a restore drill of the newest backup (Phase 97)
 
@@ -42,78 +39,20 @@ class BackupService:
     def available(self) -> bool:
         return backup.sqlite_path(self.settings.database_url) is not None
 
-    @property
-    def from_settings(self) -> bool:
-        """Configured by the deployment (a server), rather than in Settings (Argus Personal)."""
-        return bool(self.settings.backup_dir)
-
     async def _stored(self) -> dict[str, Any]:
         return await self.state.get(STATE_KEY) or {}
 
     async def config(self) -> dict[str, Any]:
         s = self.settings
-        if self.from_settings:
-            return {"enabled": bool(s.backup_password) and self.available, "folder": s.backup_dir, "every_hours": s.backup_every_hours,
-                    "keep": s.backup_keep, "managed": True}  # fmt: skip
-        stored = await self._stored()
-        return {"enabled": bool(stored.get("enabled") and stored.get("sealed_key")), "folder": stored.get("folder", ""),
-                "every_hours": int(stored.get("every_hours", 24)), "keep": int(stored.get("keep", 14)),
-                "managed": False}  # fmt: skip
-
-    async def configure(self, *, folder: str, every_hours: int, keep: int, password: str | None,
-                        enabled: bool = True) -> dict[str, Any]:  # fmt: skip
-        if self.from_settings:
-            raise backup.BackupError("Backups on this server are set in its configuration (ARGUS_BACKUP_DIR)")
-        if not self.available:
-            raise backup.BackupError("Only an Argus that keeps its database in a file (SQLite) can back itself up")
-        stored = await self._stored()
-        folder = folder.strip()
-        if enabled:
-            if not folder or not Path(folder).expanduser().is_absolute():  # noqa: ASYNC240 - no disk access
-                raise backup.BackupError(
-                    "Choose a folder (its full path), ideally on another drive or a synced cloud folder"
-                )
-            if self._inside_data_folder(Path(folder)):
-                raise backup.BackupError(
-                    "Choose a folder outside Argus's own data folder: a backup there is lost with it"
-                )
-        if password:
-            if not self.box.available:
-                raise backup.BackupError("This installation has no encryption key, so it can't keep a backup key")
-            key = await asyncio.to_thread(backup.new_key, password)
-            stored["sealed_key"] = self.box.seal(key, CONTEXT)
-        elif enabled and not stored.get("sealed_key"):
-            raise backup.BackupError("Choose a backup password: you'll need it to restore")
-        stored.update({"enabled": enabled, "folder": folder, "every_hours": every_hours, "keep": keep})
-        await self.state.set(STATE_KEY, stored)
-        return await self.config()
-
-    def _inside_data_folder(self, folder: Path) -> bool:
-        db = backup.sqlite_path(self.settings.database_url)
-        if db is None:
-            return False
-        try:
-            folder.expanduser().resolve().relative_to(db.parent)
-        except ValueError:
-            return False
-        return True
+        return {"enabled": bool(s.backup_dir and s.backup_password) and self.available, "folder": s.backup_dir,
+                "every_hours": s.backup_every_hours, "keep": s.backup_keep, "managed": True}  # fmt: skip
 
     async def _key(self) -> dict[str, Any] | None:
-        if self.from_settings:
-            if not self.settings.backup_password:
-                return None
-            if not hasattr(self, "_server_key"):  # derived once per start (it's deliberately slow)
-                self._server_key = await asyncio.to_thread(
-                    backup.new_key, self.settings.backup_password.get_secret_value()
-                )
-            return self._server_key
-        sealed = (await self._stored()).get("sealed_key")
-        if not sealed:
+        if not self.settings.backup_password:
             return None
-        try:
-            return dict(self.box.open(sealed, CONTEXT))
-        except Exception as exc:
-            raise backup.BackupError("The saved backup key can't be read: set the backup password again") from exc
+        if not hasattr(self, "_server_key"):  # derived once per start (it's deliberately slow)
+            self._server_key = await asyncio.to_thread(backup.new_key, self.settings.backup_password.get_secret_value())
+        return self._server_key
 
     # ------------------------------------------------------------------ running
     async def run_now(self, reason: str = "manual") -> dict[str, Any]:
@@ -230,7 +169,7 @@ class BackupService:
             return "off", "The database is PostgreSQL: backups are your database provider's (check they're switched on)"
         conf = await self.config()
         if not conf["enabled"]:
-            return "warn", "Automatic backups are off: if this computer is lost or its disk fails, cases are lost too"
+            return "warn", "Automatic backups are off (ARGUS_BACKUP_DIR, ARGUS_BACKUP_PASSWORD): if the disk fails, cases are lost too"
         stored = await self._stored()
         now = now or _now()
         last_ok = stored.get("last_success_at")
@@ -256,7 +195,6 @@ class BackupService:
             "last_success_at": stored.get("last_success_at"), "last_attempt_at": stored.get("last_attempt_at"),
             "last_error": stored.get("last_error"), "last_backup": stored.get("last_backup"),
             "last_drill": stored.get("last_drill"),
-            "password_set": bool(stored.get("sealed_key")) or bool(self.settings.backup_password),
+            "password_set": bool(self.settings.backup_password),
             "backups": listing[:50], "restore_pending": backup.pending_restore(self.settings),
-            "suggestions": [] if conf["managed"] else await asyncio.to_thread(backup.suggested_folders),
         }  # fmt: skip

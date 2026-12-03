@@ -49,7 +49,7 @@ async def _status(request: Request, workspace_id: str) -> dict[str, Any]:
     return {
         "available": via is not None, "via": via, "model": settings.analyst_model or "newest Claude Opus",
         "effort": settings.analyst_effort, "max_characters": settings.analyst_max_chars,
-        "credits": base_credits() if via == "connect" or charged else None, "charged": charged,
+        "credits": base_credits() if charged else None, "charged": charged,
     }  # fmt: skip
 
 
@@ -101,7 +101,7 @@ async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str,
     via = connect_client.ai_access()
     for source in sent:  # the evidence leaves Argus: its chain of custody says where it went
         await app.state.cases.log(source["id"], by=by, action="sent for AI analysis",
-                                  detail=f"{task} via {'Argus Connect' if via == 'connect' else 'own Anthropic key'}")  # fmt: skip
+                                  detail=f"{task}, to Anthropic (Claude)")  # fmt: skip
     details = {"task": task, "via": via, "characters": len(material.text), "documents": len(sent),
                "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
     try:
@@ -128,7 +128,7 @@ async def analyst_preview(case_id: str, request: Request, task: Task = "brief", 
     return {
         **status, "task": task, "anonymous_case": case["opsec_mode"] == "anonymous", **material.summary(),
         "documents": [s["title"] for s in material.sources.values() if s["kind"] == "document"],
-        "price": price(task, len(material.text)) if status["via"] == "connect" or status["charged"] else 0,
+        "price": price(task, len(material.text)) if status["charged"] else 0,
         "credits_available": left["available"] if left else None,
     }  # fmt: skip
 

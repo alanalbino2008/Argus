@@ -221,7 +221,7 @@ def rate_limit_headers(limit: int, remaining: int, reset: int) -> dict[str, str]
 async def _owner_principal(request: Request, token: str) -> Principal | None:
     settings = request.app.state.settings
     repo = getattr(request.app.state, "owner", None)
-    if repo is None or settings.edition == "personal":
+    if repo is None:
         return None
     session = await repo.session(token, timedelta(minutes=settings.owner_idle_minutes))
     if session is None or session["stage"] != "full":

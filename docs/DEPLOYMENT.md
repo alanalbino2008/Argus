@@ -239,7 +239,7 @@ Free sources, no keys:
 **UK Companies House** needs a free key (from developer.company-information.service.gov.uk):
 * on the **account service**, `ARGUS_COMPANIES_HOUSE_API_KEY` is the key Argus Connect uses for
   every subscriber's lookups, paid for in credits;
-* on any **other** Argus (or Argus Personal), setting it makes lookups go directly, privately and
+* on any **other** Argus, setting it makes lookups go directly, privately and
   without credits.
 * `ARGUS_COMPANIES_HOUSE_OFFICER_LIMIT` (default 8): directors whose other companies are looked up
   per company.
@@ -248,10 +248,10 @@ Free sources, no keys:
 API (from api-dashboard.search.brave.com):
 * on the **account service**, `ARGUS_WEB_SEARCH_API_KEY` is the key Argus Connect uses for every
   subscriber's searches, at 1 credit each (refunded when nothing is found);
-* on any **other** Argus (or Argus Personal), setting it makes searches go directly, privately and
+* on any **other** Argus, setting it makes searches go directly, privately and
   without credits.
 
-**The case vault** (Argus Personal and other single-computer installations on SQLite) is turned
+**The case vault** (single-computer installations on SQLite) is turned
 on by the investigator in Settings, with their own passphrase; there is nothing to configure.
 `ARGUS_VAULT_IDLE_MINUTES` (default 15; 0 = never) sets how long it stays unlocked without
 activity. It is not offered on PostgreSQL: protect shared database servers with their own
@@ -268,7 +268,7 @@ other websites the site links to.
   subscriber's analyst requests, paid for in credits (brief and extract 10, report 20, plus 2 per
   50,000 characters beyond the first 50,000; refunded on failure). The case material passes
   through and is never stored or logged;
-* on any **other** Argus (or Argus Personal), setting it sends case material straight to
+* on any **other** Argus, setting it sends case material straight to
   Anthropic, without credits.
 * `ARGUS_ANALYST_MODEL` (default `claude-opus-5-5`; empty: the newest Claude Opus the key can use),
   `ARGUS_ANALYST_MODEL_READING` (reading accounts and documents; empty: the same model), `ARGUS_AI_CREDIT_PRICES`,
@@ -409,20 +409,6 @@ reminders, and password resets ("Forgot your password?" on Argus Personal's sign
 * `ARGUS_ACCOUNT_EMAILS_ENABLED=false` turns them off.
 
 `ARGUS_PUBLIC_URL` must be the account service's public address: links in emails use it.
-
-**Argus Personal** (each investigator's computer):
-
-```bash
-pip install argus-osint
-ARGUS_ACCOUNT_SERVER_URL=https://accounts.example.com ARGUS_LICENCE_PUBLIC_KEY=<public key> argus --personal
-```
-
-* It listens on `127.0.0.1` only, keeps its database in the user's application-data folder
-  (`ARGUS_HOME` overrides it) and opens the browser.
-* The account service only ever receives the email and password at sign-in, a random device id
-  and name, and the licence when renewing. Never case data.
-* It renews daily, works offline for `ARGUS_LICENCE_OFFLINE_DAYS`, and turns read-only (never
-  locked) when a subscription is not current.
 
 ### Maps
 

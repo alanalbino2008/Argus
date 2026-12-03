@@ -8,8 +8,7 @@ from datetime import datetime, timedelta, timezone
 from argus.accounts import legal, privacy
 from argus.core.settings import Settings
 from tests import test_teams
-from tests.test_accounts import GOOD_PHRASE, PUBLIC, FakeAccountService, FakeHandler
-from tests.test_plans import on_plan
+from tests.test_accounts import GOOD_PHRASE, FakeHandler
 
 fake_stripe, service = test_teams.fake_stripe, test_teams.service  # the account service fixtures
 owner_with_team, payload, sign_in = test_teams.owner_with_team, test_teams.payload, test_teams.sign_in
@@ -178,46 +177,6 @@ class LegalHandler(FakeHandler):
         return super()._send(status, payload)
 
 
-def personal_client(make_client):
-    accounts = FakeAccountService()
-    accounts.RequestHandlerClass = LegalHandler
-    accounts.terms = {"version": "2026-11-20", "required": True, "accepted_version": None,
-                      "documents": {"terms": f"{accounts.url}/legal/terms"}}  # fmt: skip
-    c = make_client(edition="personal", account_server_url=accounts.url, licence_public_key=PUBLIC,
-                    monitors_enabled="false", capture_browser="off")  # fmt: skip
-    c.headers["Origin"] = "http://testserver"
-    return c, accounts
-
-
-def test_argus_personal_asks_to_accept(make_client):
-    c, accounts = personal_client(make_client)
-    try:
-        r = c.post("/api/personal/sign-up", json={"email": "jane@example.org", "password": GOOD_PHRASE,
-                                                   "accept_terms": True})  # fmt: skip
-        assert r.status_code == 200
-        assert next(b for p, b in accounts.calls if p == "/api/accounts/signup")["accept_terms"] is True
-        status = c.get("/api/personal/status").json()
-        assert status["terms"]["required"] is True
-        made = c.post("/api/cases", json={"title": "Story", "purpose": "Checking a story", "confirmed": True})
-        assert made.status_code == 403 and made.json()["terms"] is True  # new work waits...
-        assert c.get("/api/cases").status_code == 200  # ...reading doesn't
-        assert c.post("/api/personal/accept-terms").json()["terms"]["required"] is False
-        assert (
-            c.post("/api/cases", json={"title": "Story", "purpose": "Checking a story", "confirmed": True}).status_code
-            == 201
-        )
-
-        download = c.get("/api/personal/account-data")
-        assert download.status_code == 200 and "attachment" in download.headers["content-disposition"]
-        assert download.json()["account"]["email"] == "jane@example.org"
-        assert c.post("/api/personal/delete-account", json={"password": "nope", "confirm": "DELETE"}).status_code == 401
-        gone = c.post("/api/personal/delete-account", json={"password": GOOD_PHRASE, "confirm": "DELETE"}).json()
-        assert gone["signed_in"] is False
-        assert c.get("/api/cases").status_code == 401  # signed out; the cases are still on this computer
-    finally:
-        accounts.shutdown()
-
-
 def test_cases_due_for_review(make_client):
     c = make_client(monitors_enabled="false")
     case = c.post("/api/cases", json={"title": "Old", "purpose": "An old investigation", "confirmed": True}).json()
@@ -236,13 +195,3 @@ def test_cases_due_for_review(make_client):
     assert "review_due" not in c.get("/api/cases").json()[0]
 
 
-def test_the_personal_plan_fixture_still_works(make_client):
-    accounts = FakeAccountService()
-    try:
-        c = make_client(edition="personal", account_server_url=accounts.url, licence_public_key=PUBLIC,
-                        monitors_enabled="false", capture_browser="off")  # fmt: skip
-        c.headers["Origin"] = "http://testserver"
-        on_plan(c, accounts, "professional")
-        assert c.get("/api/personal/status").json()["terms"] is None  # an older service sends no terms: no prompt
-    finally:
-        accounts.shutdown()

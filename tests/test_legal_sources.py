@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from argus.accounts import connect_client, connectors, own_keys
+from argus.accounts import connect_client, connectors
 from argus.core.models import Entity, EntityType
 from argus.modules.corporate.opencorporates import OpenCorporatesModule
 from argus.modules.legal.courts import CourtRecordsModule
@@ -30,13 +30,20 @@ class KeySession(FakeSession):
         return super().get(url, **kw)
 
 
+def set_key(monkeypatch, field: str, value: str) -> None:
+    """A source's API key, as the owner console or the configuration sets it."""
+    from pydantic import SecretStr
+
+    from argus.core.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), field, SecretStr(value))
+
+
 @pytest.fixture
 def own(monkeypatch):
-    """Lookups with the investigator's own keys (direct, no credits)."""
-    monkeypatch.setitem(own_keys._keys, "opencorporates", "oc-key-123456")
-    monkeypatch.setitem(own_keys._keys, "courtlistener", "cl-key-123456")
-    yield
-    own_keys._keys.clear()
+    """Lookups with this server's keys."""
+    set_key(monkeypatch, "opencorporates_api_key", "oc-key-123456")
+    set_key(monkeypatch, "courtlistener_api_key", "cl-key-123456")
 
 
 # ---------------------------------------------------------------------------- the connector
@@ -183,10 +190,10 @@ async def test_court_cases_for_a_person_are_possible_matches(own):
     assert seed.metadata["court_case_match"].startswith("same name only")
 
 
-def test_paid_sources_appear_only_with_a_key_or_an_account(monkeypatch):
-    own_keys._keys.clear()
+def test_paid_sources_appear_only_with_a_key(monkeypatch):
+    set_key(monkeypatch, "opencorporates_api_key", "")
+    set_key(monkeypatch, "courtlistener_api_key", "")
     assert not OpenCorporatesModule.is_configured() and not CourtRecordsModule.is_configured()
-    monkeypatch.setitem(own_keys._keys, "courtlistener", "cl-key-123456")
+    set_key(monkeypatch, "courtlistener_api_key", "cl-key-123456")
     assert CourtRecordsModule.is_configured()
-    own_keys._keys.clear()
-    assert {p["provider"] for p in own_keys.listing()} >= {"opencorporates", "courtlistener"}
+    assert {"opencorporates", "courtlistener"} <= set(connect_client.OWN_KEYS)

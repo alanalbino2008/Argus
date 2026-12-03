@@ -371,35 +371,3 @@ class ConnectHandler(BaseHTTPRequestHandler):
         pass
 
 
-@pytest.mark.parametrize("status, answer, error", [
-    (200, {"result": {"output": "# Draft", "model": "m", "cut_off": False}, "credits": {"charged": 20, "available": 30}}, None),
-    (402, {"detail": "Not enough Argus credits for the AI analyst"}, "Not enough Argus credits"),
-])  # fmt: skip
-async def test_argus_personal_reaches_the_analyst_through_connect(monkeypatch, status, answer, error):
-    from argus.accounts import connect_client, personal
-
-    service = AccountService(status, answer)
-    monkeypatch.delenv("ARGUS_ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setenv("ARGUS_EDITION", "personal")
-    monkeypatch.setenv("ARGUS_ACCOUNT_SERVER_URL", service.url)
-    get_settings.cache_clear()
-
-    class Licence:
-        token, last_credits = "argus1.x.y", None
-
-    monkeypatch.setattr(personal, "CURRENT", Licence())
-    try:
-        assert connect_client.ai_access() == "connect"
-        if error:
-            with pytest.raises(analyst.AnalystError, match=error):
-                await connect_client.ai("report", "case material")
-        else:
-            out = await connect_client.ai("report", "case material")
-            assert (
-                out["output"] == "# Draft"
-                and out["via"] == "connect"
-                and personal.CURRENT.last_credits["available"] == 30
-            )
-        assert service.received == [("/api/connect/ai/report", {"licence": "argus1.x.y", "material": "case material"})]
-    finally:
-        service.shutdown()

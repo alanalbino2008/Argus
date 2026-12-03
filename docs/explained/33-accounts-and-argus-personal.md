@@ -1,5 +1,7 @@
 # 33 — Argus Accounts & Argus Personal (Plain-English Guide)
 
+> **Removed in 1.138.0.** Argus now runs only as a server: see [138. One edition](138-one-edition.md).
+
 > Purpose: explain how Argus runs on one investigator's own computer while still being unlocked
 > by an account (so it can be sold as a subscription), and how that is done without ever seeing
 > the investigator's cases. Useful for questions like:

@@ -269,16 +269,16 @@ async def test_no_exact_company_shows_candidates_only(own_key):
     assert entities == [] and seed.metadata["registry_candidates"][0]["number"] == "01234567"
 
 
-def test_companies_house_needs_a_key_or_an_account(monkeypatch):
+def test_companies_house_needs_a_key(monkeypatch):
     from argus.modules.corporate.companies_house import CompaniesHouseModule
 
     monkeypatch.delenv("ARGUS_COMPANIES_HOUSE_API_KEY", raising=False)
     get_settings.cache_clear()
     assert not CompaniesHouseModule.is_configured()
-    monkeypatch.setenv("ARGUS_EDITION", "personal")
-    monkeypatch.setenv("ARGUS_ACCOUNT_SERVER_URL", "https://accounts.test")
+    monkeypatch.setenv("ARGUS_COMPANIES_HOUSE_API_KEY", "ch-key-123456")
     get_settings.cache_clear()
-    assert CompaniesHouseModule.is_configured()  # Argus Personal: through Argus Connect
+    assert CompaniesHouseModule.is_configured()
+    get_settings.cache_clear()
 
 
 class PostingSession(FakeSession):
@@ -289,28 +289,6 @@ class PostingSession(FakeSession):
     def post(self, url, **kwargs):
         self.posted.append((url, kwargs.get("json")))
         return FakeSession({".": self.answer}).get(url)
-
-
-async def test_modules_use_argus_connect_without_a_key(monkeypatch):
-    from argus.accounts import connect_client, personal
-
-    monkeypatch.delenv("ARGUS_COMPANIES_HOUSE_API_KEY", raising=False)
-    monkeypatch.setenv("ARGUS_EDITION", "personal")
-    monkeypatch.setenv("ARGUS_ACCOUNT_SERVER_URL", "https://accounts.test")
-    get_settings.cache_clear()
-
-    class Licence:
-        token, last_credits = "argus1.x.y", None
-
-    monkeypatch.setattr(personal, "CURRENT", Licence())
-    session = PostingSession({}, FakeResponse(200, {"result": COMPANY, "credits": {"charged": 1, "available": 49}}))
-    result = await connect_client.lookup(session, "companies_house", "company", {"number": "01234567"})
-    assert result == COMPANY and personal.CURRENT.last_credits["available"] == 49
-    assert session.posted[0] == ("https://accounts.test/api/connect/companies_house",
-                                 {"licence": "argus1.x.y", "operation": "company", "params": {"number": "01234567"}})  # fmt: skip
-    broke = PostingSession({}, FakeResponse(402, {"detail": "Not enough Argus credits for this lookup"}))
-    with pytest.raises(connectors.ConnectError, match="Not enough Argus credits"):
-        await connect_client.lookup(broke, "companies_house", "company", {"number": "01234567"})
 
 
 # ---------------------------------------------------------------------------- free registers and leaks

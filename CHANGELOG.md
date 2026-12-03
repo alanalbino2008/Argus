@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.138.0] — One edition: Argus is a server
+
+### Removed
+- **The desktop app (Argus Personal)**: the installers, their build workflow, `argus --personal`, the
+  licence check on each computer, signing in to Personal, its saved API keys, and its lookups and AI
+  requests through Argus Connect. Argus runs as a server; the hosted service (sign-up, plans, Stripe,
+  credits) covers one person paying for their own Argus.
+- Setting up backups and restoring them from the browser (desktop only). A server sets backups in its
+  configuration and restores with `argus backup restore`; Settings still shows their health, backs up
+  now, tests a restore and checks a file.
+- The owner console's **Desktop app** tab, and `argus --generate-licence-keys`.
+
+### Changed
+- Premium sources and the AI analyst use only the server's own keys (owner console → Data sources and
+  AI analyst). A missing key says where to set it.
+- The read-only banner links to Plan and billing.
+
+### Upgrading
+- Nothing to do. `ARGUS_EDITION`, `ARGUS_ACCOUNT_SERVER_URL`, `ARGUS_LICENCE_PUBLIC_KEY` and the desktop
+  version settings are ignored if still set.
+
 ## [1.137.0] — A simpler left rail
 
 ### Changed

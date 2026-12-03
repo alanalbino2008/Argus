@@ -33,7 +33,6 @@ from typing import Any
 
 import aiohttp
 
-from argus.accounts import features
 from argus.core.settings import Settings
 from argus.intel import lookalike_triage, visual
 from argus.intel.account_watch import client as outbound_client
@@ -471,8 +470,6 @@ class BrandWatcher:
 
     async def tick(self) -> list[dict[str, Any]]:
         outcomes: list[dict[str, Any]] = []
-        if not features.allows("monitoring"):
-            return outcomes
         for watch in await self.repo.due():
             if not await self.repo.claim(watch["id"]):
                 continue  # another replica took it

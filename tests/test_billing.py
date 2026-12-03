@@ -14,7 +14,7 @@ import pytest
 from argus.accounts import licence as lic
 from argus.accounts import stripe_billing as stripe
 from argus.core.settings import Settings
-from tests.test_accounts import GOOD_PHRASE, PRIVATE, PUBLIC, FakeAccountService, FakeHandler, sign_in
+from tests.test_accounts import GOOD_PHRASE, PRIVATE, PUBLIC, FakeHandler, sign_in
 
 SECRET = "whsec_test_secret"
 PERIOD_END = int((datetime.now(timezone.utc) + timedelta(days=30)).timestamp())
@@ -335,31 +335,3 @@ class BillingAccountHandler(FakeHandler):
         return self._send(200, {"url": "https://billing.stripe.com/p/session/1"})
 
 
-@pytest.fixture
-def personal(make_client):
-    accounts = FakeAccountService()
-    accounts.RequestHandlerClass = BillingAccountHandler
-    c = make_client(edition="personal", account_server_url=accounts.url, licence_public_key=PUBLIC,
-                    monitors_enabled="false", capture_browser="off")  # fmt: skip
-    c.headers["Origin"] = "http://testserver"
-    yield c, accounts
-    accounts.shutdown()
-
-
-def test_paying_from_argus_personal(personal):
-    c, accounts = personal
-    assert c.post("/api/personal/billing/checkout", json={"item": "plan:personal"}).status_code == 401
-    c.post("/api/personal/sign-in", json={"email": "jane@example.org", "password": GOOD_PHRASE})
-    assert c.get("/api/personal/billing").json()["has_billing"] is True
-    page = c.post("/api/personal/billing/checkout", json={"item": "plan:personal"})
-    assert page.status_code == 200 and page.json()["url"].startswith("https://checkout.stripe.com/")
-    path, sent = accounts.calls[-1]
-    assert path == "/api/billing/checkout" and sent["return_url"] == "http://testserver/" and sent["licence"]
-    assert c.post("/api/personal/billing/checkout", json={"item": "plan:anything"}).status_code == 422
-    cross = c.post("/api/personal/billing/portal", headers={"Origin": "https://evil.test"})
-    assert cross.status_code == 403
-    assert c.post("/api/personal/billing/portal").json()["url"].startswith("https://billing.stripe.com/")
-    # a lapsed subscription can still pay (the billing pages are not behind the read-only gate)
-    accounts.account = {**accounts.account, "status": "cancelled"}
-    assert c.post("/api/personal/refresh").json()["access"] == "read_only"
-    assert c.post("/api/personal/billing/checkout", json={"item": "plan:personal"}).status_code == 200

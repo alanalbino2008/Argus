@@ -215,27 +215,3 @@ class TeamAccountHandler(test_billing.BillingAccountHandler):
         return self._send(200, {"detail": "done"})
 
 
-@pytest.fixture
-def personal(make_client):
-    accounts = test_billing.FakeAccountService()
-    accounts.RequestHandlerClass = TeamAccountHandler
-    c = make_client(edition="personal", account_server_url=accounts.url, licence_public_key=PUBLIC,
-                    monitors_enabled="false", capture_browser="off")  # fmt: skip
-    c.headers["Origin"] = "http://testserver"
-    yield c, accounts
-    accounts.shutdown()
-
-
-def test_managing_the_team_from_argus_personal(personal):
-    c, accounts = personal
-    assert c.get("/api/personal/team").status_code == 401
-    c.post("/api/personal/sign-in", json={"email": "jane@example.org", "password": GOOD_PHRASE})
-    assert c.get("/api/personal/team").json()["role"] == "owner"
-    assert c.post("/api/personal/team/invite", json={"email": "bob@agency.example"}).status_code == 200
-    assert accounts.calls[-1] == ("/api/teams/invite", {"licence": accounts.calls[-1][1]["licence"],
-                                                        "email": "bob@agency.example"})  # fmt: skip
-    assert c.post("/api/personal/team/remove", json={"member_id": "acc_1"}).status_code == 200
-    assert c.post("/api/personal/team/leave").status_code == 200
-    cross = c.post("/api/personal/team/invite", json={"email": "x@y.org"}, headers={"Origin": "https://evil.test"})
-    assert cross.status_code == 403  # another website can't manage the team
-    assert "team.invite" in [e["action"] for e in c.get("/api/audit?limit=20").json()]

@@ -1,5 +1,7 @@
 # 55 — The Argus Desktop App (Plain-English Guide)
 
+> **Removed in 1.138.0.** Argus now runs only as a server: see [138. One edition](138-one-edition.md).
+
 > Purpose: explain how investigators install Argus Personal, and how you publish a new version.
 > Useful for questions like:
 > * "how does a customer get Argus onto their laptop?"

@@ -54,7 +54,6 @@ SECTIONS = {
     "ai": "AI analyst",
     "legal": "Legal",
     "alerts": "Alerts",
-    "desktop": "Desktop app",
     "security": "Security",
 }
 PRICE = r"^(price_[A-Za-z0-9]+)?$"
@@ -420,23 +419,6 @@ FIELDS: list[Setting] = [
     ),
     Setting("owner_summary_hour", "alerts", "Summary hour (UTC)", "0 to 23.", "int", low=0, high=23),
     Setting(
-        "desktop_latest_version",
-        "desktop",
-        "Newest desktop version",
-        "When you publish a new installer, enter its version: installed copies then offer the update.",
-        pattern=r"^(\d{1,4}\.\d{1,4}\.\d{1,4})?$",
-        placeholder="e.g. 1.55.0",
-    ),
-    Setting(
-        "desktop_download_url",
-        "desktop",
-        "Download page",
-        "Where the update button takes investigators (for example your GitHub Releases page).",
-        "url",
-        pattern=r"^(https://\S+)?$",
-        placeholder="https://…",
-    ),
-    Setting(
         "mfa_for_single_sign_on",
         "security",
         "Single sign-on also asks for an Argus authenticator code",
@@ -558,7 +540,7 @@ def version() -> str:
 # Only for the Argus Personal account service (desktop app licences, bring-your-own-keys, credit packs): not
 # shown in the console of a server that doesn't run it.
 ACCOUNT_SERVICE_ONLY = frozenset({"stripe_price_byok", "stripe_credit_packs", "account_signup_enabled",
-                                  "licence_offline_days", "desktop_latest_version", "desktop_download_url"})  # fmt: skip
+                                  "licence_offline_days"})  # fmt: skip
 ACCOUNT_SERVICE_PLANS = frozenset({"trial", "byok"})
 
 
