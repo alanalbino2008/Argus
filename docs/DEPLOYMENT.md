@@ -405,6 +405,19 @@ Email → Support address): Argus's emails then name it and replies go to it (`R
 `ARGUS_SMTP_FROM`), e.g. `Argus <hello@example.com>`: set up SPF and DKIM for its domain so emails
 aren't marked as spam. `ARGUS_PUBLIC_URL` must be the server's public address: links in emails use it.
 
+#### The status page (`/status`)
+
+On a server that charges for Argus or shows its home page, `/status` (and `/api/status` as JSON) tells
+customers whether Argus is working: the website and API, scans and monitoring, sign-in emails and payments
+(each shown only when this server uses it), checked live and cached for 15 seconds. When something goes
+wrong, post an incident from the owner console (**Status page**: title, how bad, what it affects, a first
+message), add updates as you go, and resolve it. Open incidents also show as a banner inside Argus;
+resolved ones stay listed for 30 days. The page shows no versions, hosts or errors.
+
+A page on the same server can't say the server is down. Point an external uptime monitor (for example
+UptimeRobot, Better Stack or Pingdom) at `/healthz` and, if you like, give customers its public status page
+too.
+
 **Removed in 1.139.0:** the account service for the desktop app (`ARGUS_ACCOUNT_SERVICE_ENABLED`,
 licences, `ARGUS_ACCOUNT_SIGNUP_ENABLED`, `ARGUS_LICENCE_OFFLINE_DAYS`, `ARGUS_STRIPE_PRICE_BYOK`,
 `ARGUS_STRIPE_CREDIT_PACKS`, `ARGUS_BILLING_RETURN_URL`, `ARGUS_ACCOUNT_EMAILS_ENABLED`). They are

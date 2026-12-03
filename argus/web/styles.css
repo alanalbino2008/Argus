@@ -1167,6 +1167,12 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
 @media (max-width: 760px) { .demo-banner { bottom: calc(var(--mobile-nav-height, 64px) + 12px); } }
 .demo-banner[hidden] { display: none; }
+.status-banner { position: fixed; z-index: 59; left: 50%; top: calc(var(--topbar-height) + 8px); transform: translateX(-50%);
+  width: max-content; max-width: min(760px, calc(100vw - 32px)); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--sev-high); border-radius: var(--radius);
+  background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
+.status-banner #status-banner-text { flex: 1 1 280px; }
+.status-banner[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- account sign-in */
 #account-signin { overflow-y: auto; }

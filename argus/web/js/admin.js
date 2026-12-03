@@ -130,7 +130,7 @@ function renderConfirm() {
 
 // ------------------------------------------------------------------ the console
 const TABS = [["overview", "Overview"], ["payments", "Payments"], ["email", "Email"], ["accounts", "Accounts & plans"],
-  ["sources", "Data sources"], ["ai", "AI analyst"], ["legal", "Legal"], ["alerts", "Alerts"], ["security", "Security"], ["activity", "Activity"]];
+  ["sources", "Data sources"], ["ai", "AI analyst"], ["legal", "Legal"], ["status", "Status page"], ["alerts", "Alerts"], ["security", "Security"], ["activity", "Activity"]];
 const STATUS = { ok: ["ok", "Working"], warn: ["warn", "Check"], error: ["critical", "Problem"], off: ["", "Off"] };
 
 function shell(content) {
@@ -217,6 +217,41 @@ async function viewAlerts() {
   $(".owner-shell .card")?.after(box);
 }
 
+// 1.143.0: the public status page (/status) and its incidents.
+const STAGE_LABELS = { investigating: "Investigating", identified: "Identified", monitoring: "Monitoring", resolved: "Resolved", scheduled: "Scheduled" };
+const STATE_PILL = { operational: ["ok", "Working"], maintenance: ["", "Maintenance"], degraded: ["warn", "Degraded"], outage: ["critical", "Outage"] };
+
+function incidentCard(i) {
+  const open = i.status !== "resolved";
+  return html`<article class="card card-pad" style="margin-top:12px">
+    <div class="card-head wrap"><div><h3>${i.title}</h3><p class="muted small">${i.impact === "maintenance" ? "Planned maintenance" : `${i.impact} incident`} · ${STAGE_LABELS[i.status]} · opened ${formatDate(i.created_at)}</p></div>
+      <button class="btn sm ghost danger" data-act="incident-delete" data-id="${i.id}">Delete</button></div>
+    <ol class="small" style="margin:0;padding-left:18px">${[...i.updates].reverse().map((u) => html`<li><b>${STAGE_LABELS[u.status]}</b> <span class="muted">${formatDate(u.at)}</span><br>${u.message}</li>`)}</ol>
+    ${open ? html`<form class="incident-update" data-id="${i.id}" style="margin-top:10px">
+      <div class="field-row"><div class="field"><label class="label" for="iu-status-${i.id}">Now</label>
+        <select class="select" id="iu-status-${i.id}" name="status">${["investigating", "identified", "monitoring", "resolved"].map((s) => html`<option value="${s}" ${s === i.status ? "selected" : ""}>${STAGE_LABELS[s]}</option>`)}</select></div>
+      <div class="field" style="flex:3"><label class="label" for="iu-message-${i.id}">Update for customers</label><input class="input" id="iu-message-${i.id}" name="message" maxlength="1000" required></div></div>
+      <button class="btn sm" type="submit">Post update</button><span class="error-text" role="alert"></span></form>` : ""}
+  </article>`;
+}
+
+async function viewStatus() {
+  const d = await call("GET", "/api/owner/console/incidents");
+  const s = d.status;
+  shell(html`<div class="card card-pad"><div class="card-head wrap"><div><h2>Status page</h2><p class="muted small">Customers see how Argus is doing at <a href="/status" target="_blank" rel="noopener" style="text-decoration:underline">/status ↗</a>, and open incidents as a notice inside Argus. The components are checked live; post an incident to tell customers about a problem or planned maintenance, and update it until it's resolved. For when the whole server is down, also use an external uptime monitor.</p></div></div>
+    <p><b>${s.summary}</b></p>
+    <table class="table"><tbody>${s.components.map((c) => html`<tr><td>${c.name}</td><td class="actions"><span class="pill ${STATE_PILL[c.status][0]}">${STATE_PILL[c.status][1]}</span></td></tr>`)}</tbody></table></div>
+    <div class="card card-pad" style="margin-top:16px"><h2>New incident</h2>
+      <form id="incident-new">
+        <div class="field"><label class="label" for="in-title">Title</label><input class="input" id="in-title" maxlength="200" required placeholder="Scans are slow"></div>
+        <div class="field-row"><div class="field"><label class="label" for="in-impact">Impact</label><select class="select" id="in-impact"><option value="minor">Minor: slow or partly failing</option><option value="major">Major: not working</option><option value="maintenance">Planned maintenance</option></select></div>
+          <div class="field"><label class="label" for="in-status">Stage</label><select class="select" id="in-status"><option value="investigating">Investigating</option><option value="identified">Identified</option><option value="scheduled">Scheduled (maintenance)</option></select></div></div>
+        <fieldset class="choice"><legend class="label">Affects</legend>${Object.entries(d.components).map(([id, name]) => html`<label class="check"><input type="checkbox" name="in-comp" value="${id}"> ${name}</label>`)}</fieldset>
+        <div class="field"><label class="label" for="in-message">What customers should know</label><input class="input" id="in-message" maxlength="1000" required></div>
+        <button class="btn primary" type="submit">Post incident</button><span class="error-text" role="alert"></span></form></div>
+    ${d.incidents.length ? html`<h2 style="margin-top:20px">Incidents</h2>${d.incidents.map(incidentCard)}` : ""}`);
+}
+
 const TASK_LABELS = { brief: "Case briefs", extract: "Entities from documents", report: "Report drafts", dossier: "Person dossiers", learn: "Accounts read" };
 const usd = (n) => (n == null ? "—" : `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`);
 
@@ -293,7 +328,8 @@ const VIEWS = {
   accounts: viewAccounts,
   sources: () => viewSection("sources", "Data sources (API keys)", "The API keys of the data sources this server's scans use. Each source is off until its key is set; a new key applies from the next scan. Keys are encrypted and never shown again."),
   ai: viewAi,
-  legal: () => viewSection("legal", "Legal documents", "Your Terms of Service, Privacy Policy, Acceptable Use Policy, Refunds, Data Processing Agreement and Subprocessors, written for how Argus works and filled in with your details. They're a starting point, not legal advice: have a lawyer review them before you rely on them. Publish them by setting a version date; change the date whenever they change, and customers are asked to accept again.",
+  status: viewStatus,
+  legal: () => viewSection("legal", "Legal documents", "Your Terms of Service, Privacy Policy, Acceptable Use Policy, Refunds, Data Processing Agreement and Subprocessors, written for how Argus works and filled in with your details. They're a starting point, not legal advice: have a lawyer review them before you rely on them. Publish them by setting a version date, and change the date whenever they change.",
     html`<div class="small" style="display:flex;gap:10px;flex-wrap:wrap">${["terms", "privacy", "acceptable-use", "refunds", "dpa", "subprocessors"].map((d) => html`<a href="/legal/${d}" target="_blank" rel="noopener">${d.replace("-", " ")} ↗</a>`)}</div>`),
   alerts: viewAlerts,
   security: viewSecurity,
@@ -391,6 +427,22 @@ root.addEventListener("submit", (e) => {
 });
 
 document.addEventListener("submit", (e) => {
+  if (e.target.id === "incident-new") {
+    e.preventDefault();
+    return submitForm(e.target, async () => {
+      const components = [...document.querySelectorAll("input[name=in-comp]:checked")].map((c) => c.value);
+      const body = { title: $("#in-title").value.trim(), impact: $("#in-impact").value, status: $("#in-status").value, components, message: $("#in-message").value.trim() };
+      await guarded(async () => { await call("POST", "/api/owner/console/incidents", body); toast("Posted: customers can see it now", "success"); await show("status"); });
+    });
+  }
+  if (e.target.classList.contains("incident-update")) {
+    e.preventDefault();
+    const form = e.target;
+    return submitForm(form, async () => {
+      const body = { status: form.elements.status.value, message: form.elements.message.value.trim() };
+      await guarded(async () => { await call("POST", `/api/owner/console/incidents/${encodeURIComponent(form.dataset.id)}`, body); toast("Update posted", "success"); await show("status"); });
+    });
+  }
   if (e.target.id !== "confirm") return;
   e.preventDefault();
   submitForm(e.target, async () => {
@@ -420,6 +472,10 @@ on(root, "click", "[data-act]", async (_e, b) => {
   if (act === "copy-codes") { await navigator.clipboard?.writeText(reveal.codes.join("\n")); return toast("Copied", "success"); }
   if (act === "codes-saved") { reveal = null; return start(); }
   if (act === "test-alert") return guarded(async () => toast((await call("POST", "/api/owner/console/alerts/test")).detail, "success", 6000));
+  if (act === "incident-delete") {
+    if (!window.confirm("Delete this incident? It disappears from the status page. To close an incident, post a Resolved update instead.")) return;
+    return guarded(async () => { await call("DELETE", `/api/owner/console/incidents/${encodeURIComponent(b.dataset.id)}`); await show("status"); });
+  }
   if (act === "test-email") return guarded(async () => toast(`Test email sent to ${(await call("POST", "/api/owner/console/test-email", {})).to}`, "success", 6000));
   if (act === "test-stripe") return guarded(async () => {
     const r = await call("POST", "/api/owner/console/test-stripe");

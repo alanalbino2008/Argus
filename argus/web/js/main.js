@@ -269,6 +269,24 @@ async function refreshDemoBanner() {
   $("#demo-remove").hidden = state.workspace?.role !== "admin";
 }
 
+let statusTimer = null;
+// 1.143.0: an incident the owner posted on the status page shows here until it's resolved (or hidden).
+async function refreshStatusBanner() {
+  const status = await fetch("/api/status", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const incident = status?.active?.[0];
+  let hidden = "";
+  try { hidden = sessionStorage.getItem("argus-status-hidden") || ""; } catch { /* private mode */ }
+  const show = !!incident && hidden !== `${incident.id}:${incident.updates.length}`;
+  $("#status-banner").hidden = !show;
+  if (!show) return;
+  const latest = incident.updates[incident.updates.length - 1];
+  setHTML($("#status-banner-text"), html`<b>${incident.title}</b> ${latest.message}`);
+  $("#status-banner-close").onclick = () => {
+    try { sessionStorage.setItem("argus-status-hidden", `${incident.id}:${incident.updates.length}`); } catch { /* private mode */ }
+    $("#status-banner").hidden = true;
+  };
+}
+
 function showReadOnly(text) {
   $("#readonly-text").textContent = text;
   $("#readonly-banner").hidden = !text;
@@ -371,6 +389,8 @@ async function enterApp(me) {
   await refreshVault();
   $("#btn-user").title = `Signed in as ${me.name} (${me.role})`;
   refreshDemoBanner();
+  refreshStatusBanner();
+  statusTimer ??= setInterval(refreshStatusBanner, 120000);
   refreshMonitoring();
   clearInterval(pollTimer);
   pollTimer = setInterval(refreshMonitoring, 60000);

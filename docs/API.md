@@ -381,6 +381,18 @@ password resets, teams and `/api/connect/*`) was removed in 1.139.0.
 These always work, whatever the workspace's plan. The audit log, AI usage records and billing
 records are kept when a workspace is deleted.
 
+## Status page
+
+* `GET /api/status` (public, on a server that charges for Argus or shows its home page; `404` otherwise):
+  `status` (`operational`, `maintenance`, `degraded` or `outage`), `summary`, `components` (`id`, `name`,
+  `status`), `active` incidents, `recent` ones resolved in the last 30 days, and `checked_at`. Cached for
+  15 seconds. `GET /status` is the same as a page.
+* Owner console: `GET /api/owner/console/incidents`; `POST /api/owner/console/incidents` (`title`,
+  `impact`: `minor`, `major` or `maintenance`, `components`, `message`, `status`; `201`);
+  `POST /api/owner/console/incidents/{id}` (`status`: `investigating`, `identified`, `monitoring`,
+  `resolved` or `scheduled`, and `message`); `DELETE /api/owner/console/incidents/{id}` (needs a fresh
+  authenticator code). Each is in the audit log.
+
 ## Investigator safety (routes)
 
 ```bash

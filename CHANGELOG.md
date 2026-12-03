@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.143.0] — The status page
+
+### Added
+- **A public status page** (`/status`, `/api/status`) on a server that charges for Argus or shows its
+  home page: overall status, each component (website and API, scans, sign-in emails, payments) checked
+  live, open incidents and those resolved in the last 30 days. Linked from the home page footer.
+- **Incidents** posted, updated, resolved and deleted from the owner console's new *Status page* tab
+  (`/api/owner/console/incidents`), each audited. Open incidents show as a dismissible banner in Argus.
+
 ## [1.142.0] — Welcome and trial emails
 
 ### Added

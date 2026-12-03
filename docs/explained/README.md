@@ -141,3 +141,4 @@ designed that way, and how it was tested. Newest last.
 | 140 | [Customers take their data away, and close their workspace](140-export-and-close.md) |
 | 141 | [VAT and sales tax with Stripe Tax](141-stripe-tax.md) |
 | 142 | [Welcome and trial emails](142-customer-emails.md) |
+| 143 | [The status page](143-status-page.md) |

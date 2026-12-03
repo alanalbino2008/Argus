@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formatdate
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -40,6 +40,19 @@ class ConfigChange(BaseModel):
 
 class PlansChange(BaseModel):
     plans: dict[str, dict[str, Any]]
+
+
+class NewIncident(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    impact: Literal["minor", "major", "maintenance"]
+    components: list[Literal["app", "scans", "email", "payments"]] = Field(default_factory=list, max_length=4)
+    status: Literal["investigating", "identified", "monitoring", "scheduled"] = "investigating"
+    message: str = Field(min_length=1, max_length=1000)
+
+
+class IncidentUpdate(BaseModel):
+    status: Literal["investigating", "identified", "monitoring", "resolved", "scheduled"]
+    message: str = Field(min_length=1, max_length=1000)
 
 
 class TestEmail(BaseModel):
@@ -269,6 +282,54 @@ async def console_config_save(body: ConfigChange, request: Request):
     await audit(request, OWNER, "owner.config", "settings",
                 details={"changed": sorted(body.values), "reset": sorted(k for k, v in body.values.items() if v is None)})  # fmt: skip
     return {"settings": runtime_config.describe(s, stored)}
+
+
+# ---------------------------------------------------------------------------- the status page (1.143.0)
+@router.get("/incidents")
+async def list_incidents(request: Request):
+    """The status page as customers see it, and every incident (newest first)."""
+    await require_owner(request)
+    from argus.accounts import status_page
+
+    items = await status_page.incidents(request.app.state)
+    return {"status": await status_page.snapshot(request.app.state), "components": status_page.COMPONENTS,
+            "incidents": sorted(items, key=lambda i: i["created_at"], reverse=True)}  # fmt: skip
+
+
+@router.post("/incidents", status_code=201)
+async def new_incident(body: NewIncident, request: Request):
+    await require_owner(request)  # no fresh code: during an outage, telling customers comes first
+    from argus.accounts import status_page
+
+    incident = await status_page.open_incident(request.app.state, title=body.title.strip(), impact=body.impact,
+                                               components=list(body.components), message=body.message.strip(),
+                                               status=body.status)  # fmt: skip
+    await audit(request, OWNER, "owner.incident", incident["id"], details={"title": incident["title"],
+                                                                         "impact": body.impact})  # fmt: skip
+    return incident
+
+
+@router.post("/incidents/{incident_id}")
+async def incident_update(incident_id: str, body: IncidentUpdate, request: Request):
+    await require_owner(request)
+    from argus.accounts import status_page
+
+    incident = await status_page.update_incident(request.app.state, incident_id, status=body.status,
+                                                 message=body.message.strip())  # fmt: skip
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    await audit(request, OWNER, "owner.incident_update", incident_id, details={"status": body.status})
+    return incident
+
+
+@router.delete("/incidents/{incident_id}", status_code=204)
+async def incident_delete(incident_id: str, request: Request):
+    await require_owner(request, fresh=True)
+    from argus.accounts import status_page
+
+    if not await status_page.delete_incident(request.app.state, incident_id):
+        raise HTTPException(status_code=404, detail="Incident not found")
+    await audit(request, OWNER, "owner.incident_delete", incident_id)
 
 
 @router.get("/plans")
