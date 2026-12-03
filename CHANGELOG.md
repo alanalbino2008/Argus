@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.145.1] — The app loads after an upgrade
+
+### Fixed
+- After upgrading, a browser could load the new page with old scripts it had cached, and Argus stopped
+  responding (`Cannot read properties of null` in `main.js`). The app's files (`/static/...`) and the
+  app page are now sent with `Cache-Control: no-cache`: browsers and CDNs keep them but check every
+  time whether they changed, which costs a small `304` when they haven't.
+- The case vault's unlock form has a hidden username field, as browsers expect of password forms.
+
 ## [1.145.0] — Every data source is set up in the owner console
 
 ### Changed

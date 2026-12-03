@@ -49,3 +49,14 @@ def test_bad_values_are_caught(console, clock):  # noqa: F811
                         ("sec_user_agent", "no email here")]:  # fmt: skip
         r = console.put("/api/owner/console/config", json={"values": {name: value}})
         assert r.status_code == 422, (name, r.text)
+
+
+def test_the_app_files_are_revalidated_on_every_load(make_client):
+    """After an upgrade a browser must never pair the new page with old scripts (1.145.1)."""
+    c = make_client()
+    for path in ("/static/js/main.js", "/static/styles.css", "/static/js/api.js"):
+        r = c.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+        again = c.get(path, headers={"If-None-Match": r.headers["etag"]})
+        assert again.status_code == 304 and again.headers["cache-control"] == "no-cache", path
+    assert c.get("/").headers["cache-control"] == "no-cache"

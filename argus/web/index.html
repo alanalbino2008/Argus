@@ -854,6 +854,7 @@
       <div class="brand"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-shield"/></svg></div>
       <h1>Case vault locked</h1>
       <p id="vault-hint">Your cases are encrypted on this computer. Enter your vault passphrase to open them.</p>
+      <input type="text" name="username" autocomplete="username" value="Argus case vault" hidden aria-hidden="true" tabindex="-1">
       <div class="field" id="vault-pass-field"><label class="label" for="vault-passphrase">Vault passphrase</label><input id="vault-passphrase" class="input" type="password" autocomplete="current-password" maxlength="1024"></div>
       <div class="field" id="vault-code-field" hidden><label class="label" for="vault-code">Recovery code</label><input id="vault-code" class="input mono" autocomplete="off" maxlength="64" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"></div>
       <p class="small muted" style="margin:0 0 6px"><a href="#" id="vault-mode">Forgot the passphrase? Use the recovery code</a></p>

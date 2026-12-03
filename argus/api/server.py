@@ -2164,7 +2164,18 @@ def _snapshot_message(inv: Investigation, graph: IntelligenceGraph) -> str:
 
 # --------------------------------------------------------------------------- static UI
 if WEB_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+    class _AppFiles(StaticFiles):
+        """The web app's files. ``no-cache``: the browser keeps them but asks every time whether they changed (a
+        ``304`` when they haven't), so after an upgrade it never pairs a new page with old scripts. Without it,
+        browsers and CDNs cache by guesswork, for days."""
+
+        def file_response(self, *args: Any, **kwargs: Any) -> Response:
+            response = super().file_response(*args, **kwargs)
+            response.headers["Cache-Control"] = "no-cache"
+            return response
+
+    app.mount("/static", _AppFiles(directory=str(WEB_DIR)), name="static")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def serve_index(request: Request):
@@ -2183,7 +2194,7 @@ if WEB_DIR.exists():
             return HTMLResponse(content=home.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
         index_file = WEB_DIR / "index.html"
         if index_file.exists():
-            return HTMLResponse(content=index_file.read_text(encoding="utf-8"))
+            return HTMLResponse(content=index_file.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
         return HTMLResponse("<h3>Argus Web UI Loading...</h3>")
 
     @app.get("/admin", include_in_schema=False)
