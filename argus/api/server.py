@@ -501,9 +501,7 @@ async def lifespan(app: FastAPI):
     key_expiry_task = (
         asyncio.create_task(key_expiry.run_forever(app), name="key-expiry") if settings.monitors_enabled else None
     )
-    config_task = (
-        asyncio.create_task(_config_sync(app), name="owner-config-sync")
-    )
+    config_task = asyncio.create_task(_config_sync(app), name="owner-config-sync")
     janitor_task = asyncio.create_task(_janitor(app), name="crashed-scan-janitor")
     vault_task = asyncio.create_task(_vault_idle_lock(app), name="vault-idle-lock")
     scheduler_task = (

@@ -213,5 +213,3 @@ class TeamAccountHandler(test_billing.BillingAccountHandler):
         if self.path == "/api/teams/status":
             return self._send(200, {"role": "owner", "seats": 3, "used": 1, "pending": 0, "members": [], "invites": []})
         return self._send(200, {"detail": "done"})
-
-

@@ -193,5 +193,3 @@ def test_cases_due_for_review(make_client):
     assert c.get("/api/cases").json()[0]["review_due"] is True
     c.app.state.settings.case_review_months = 0
     assert "review_due" not in c.get("/api/cases").json()[0]
-
-

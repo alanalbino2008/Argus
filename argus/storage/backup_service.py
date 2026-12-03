@@ -169,7 +169,10 @@ class BackupService:
             return "off", "The database is PostgreSQL: backups are your database provider's (check they're switched on)"
         conf = await self.config()
         if not conf["enabled"]:
-            return "warn", "Automatic backups are off (ARGUS_BACKUP_DIR, ARGUS_BACKUP_PASSWORD): if the disk fails, cases are lost too"
+            return (
+                "warn",
+                "Automatic backups are off (ARGUS_BACKUP_DIR, ARGUS_BACKUP_PASSWORD): if the disk fails, cases are lost too",
+            )
         stored = await self._stored()
         now = now or _now()
         last_ok = stored.get("last_success_at")

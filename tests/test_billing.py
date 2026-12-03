@@ -333,5 +333,3 @@ class BillingAccountHandler(FakeHandler):
         if self.path == "/api/billing/checkout":
             return self._send(200, {"url": "https://checkout.stripe.com/c/pay/cs_1"})
         return self._send(200, {"url": "https://billing.stripe.com/p/session/1"})
-
-
