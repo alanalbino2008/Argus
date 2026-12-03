@@ -345,3 +345,24 @@ def test_a_server_without_the_account_service_hides_the_desktop_apps_settings():
     assert {"stripe_secret_key", "hosted_plans", "shodan_api_key", "home_page"} <= hosted
     assert [p["plan"] for p in runtime_config.plans_view(False)] == ["personal", "professional", "business"]
     assert {"trial", "byok"} <= {p["plan"] for p in runtime_config.plans_view(True)}
+
+
+def test_the_owner_console_shows_ai_usage(console, clock):
+    c = console
+    set_up(c, clock)
+
+    async def used():
+        await c.app.state.ai_usage.record(workspace_id="ws1", task="dossier", model="claude-opus-5-5", via="own_key",
+                                          input_tokens=20_000, output_tokens=6_000, cost_usd=0.2, credits=10)  # fmt: skip
+        await c.app.state.ai_usage.record(workspace_id="ws2", task="learn", model="claude-opus-5-5", via="own_key",
+                                          input_tokens=2_000, output_tokens=2_000, cost_usd=0.048, credits=0)  # fmt: skip
+
+    c.portal.call(used)
+    u = c.get("/api/owner/console/ai-usage").json()
+    assert u["requests"] == 2 and u["cost_usd"] == 0.248 and u["credits"] == 10
+    assert u["cost_per_credit_usd"] == 0.02  # only the charged request's cost, over the credits charged
+    assert u["model"] == "claude-opus-5-5" and u["top_workspaces"][0]["workspace_id"] == "ws1"
+    assert {v["plan"] for v in u["credit_values"]} >= {"Personal", "Professional", "Business"}
+    fields = {f["name"] for f in c.get("/api/owner/console/config").json()["settings"] if f["section"] == "ai"}
+    assert fields == {"anthropic_api_key", "analyst_model", "analyst_model_reading", "analyst_effort",
+                      "ai_credit_prices"}  # fmt: skip

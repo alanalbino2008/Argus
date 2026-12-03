@@ -124,12 +124,12 @@ async function run(task) {
   const p = await api.get(`/api/cases/${enc(caseRef.id)}/analyst/preview?task=${enc(task)}`);
   const ok = await confirmDialog({
     title: `${TASKS[task][0]}: send this case to the AI analyst?`,
-    message: html`<p>About <b>${size(p.characters)}</b> from <b>${p.sources}</b> source${p.sources === 1 ? "" : "s"} (notes, entities, events${p.documents.length ? ` and ${p.documents.length} document${p.documents.length === 1 ? "" : "s"}` : ""}) will be sent to <b>Anthropic</b>, the company that makes Claude${p.via === "connect" ? ", through the Argus account service, which keeps none of it" : ", using your own key"}.</p>
+    message: html`<p>About <b>${size(p.characters)}</b> from <b>${p.sources}</b> source${p.sources === 1 ? "" : "s"} (notes, entities, events${p.documents.length ? ` and ${p.documents.length} document${p.documents.length === 1 ? "" : "s"}` : ""}) will be sent to <b>Anthropic</b>, the company that makes Claude${p.via === "connect" ? ", through the Argus account service, which keeps none of it" : p.charged ? "" : ", using your own key"}.</p>
       ${p.shortened.length || p.left_out.length ? html`<p class="small">${p.shortened.length ? `Shortened to fit: ${p.shortened.join(", ")}. ` : ""}${p.left_out.length ? `Left out (too large): ${p.left_out.join(", ")}.` : ""}</p>` : ""}
       ${p.unreadable.length ? html`<p class="muted small">Not readable as text, so not sent: ${p.unreadable.join(", ")}.</p>` : ""}
       ${p.anonymous_case ? html`<p class="error-text">${ico("shield")} This is an anonymous case. Its material, including what you know about the subjects, will leave this computer. Only continue if that is safe.</p>` : ""}
-      <p>${p.via === "connect" ? html`Cost: <b>${p.price} Argus credits</b> (refunded if it fails).` : "Billed to your Anthropic account."} Each document sent is recorded in its chain of custody.</p>`,
-    confirm: p.via === "connect" ? `Send (${p.price} credits)` : "Send",
+      <p>${p.via === "connect" || p.charged ? html`Cost: <b>${p.price} credits</b>${p.credits_available != null ? ` of the ${p.credits_available} left` : ""} (refunded if it fails).` : "Billed to your Anthropic account."} Each document sent is recorded in its chain of custody.</p>`,
+    confirm: p.via === "connect" || p.charged ? `Send (${p.price} credits)` : "Send",
     danger: p.anonymous_case,
   });
   if (!ok) return;

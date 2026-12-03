@@ -189,11 +189,12 @@ def test_citations_that_do_not_exist_are_dropped_or_flagged():
 
 
 # ---------------------------------------------------------------------------- the Claude request
-async def test_the_request_is_grounded_structured_and_uses_the_newest_opus(claude, monkeypatch):
+async def test_the_request_is_grounded_structured_and_uses_the_pinned_opus(claude, monkeypatch):
     monkeypatch.delenv("ARGUS_ANALYST_MODEL", raising=False)
     get_settings.cache_clear()
     out = await analyst.run_task("brief", "the material", key="k", settings=get_settings())
-    assert out["output"]["summary"].startswith("Jane Doe") and out["model"] == "claude-opus-test-2"
+    assert out["output"]["summary"].startswith("Jane Doe") and out["model"] == "claude-opus-5-5"
+    assert set(out["usage"]) == {"input_tokens", "output_tokens", "cost_usd"}
     sent = claude.requests[0]
     assert sent["_beta"] and sent["fallbacks"] == "default" and sent["betas"] == [analyst.FALLBACK_BETA]
     assert sent["thinking"] == {"type": "adaptive"} and sent["output_config"]["effort"] == "high"
@@ -202,6 +203,31 @@ async def test_the_request_is_grounded_structured_and_uses_the_newest_opus(claud
     assert sent["messages"][0]["content"][0]["text"] == "<case_material>\nthe material\n</case_material>"
     report = await analyst.run_task("report", "the material", key="k", settings=get_settings())
     assert report["output"].startswith("# Report") and "format" not in claude.requests[1]["output_config"]
+
+
+async def test_no_model_set_uses_the_newest_opus_and_reading_tasks_can_use_another(claude, monkeypatch):
+    monkeypatch.setenv("ARGUS_ANALYST_MODEL", "")
+    get_settings.cache_clear()
+    out = await analyst.run_task("brief", "the material", key="k", settings=get_settings())
+    assert out["model"] == "claude-opus-test-2"
+    monkeypatch.setenv("ARGUS_ANALYST_MODEL", "claude-opus-5-5")
+    monkeypatch.setenv("ARGUS_ANALYST_MODEL_READING", "claude-sonnet-5-5")
+    get_settings.cache_clear()
+    assert (await analyst.run_task("extract", "m", key="k", settings=get_settings()))["model"] == "claude-sonnet-5-5"
+    assert (await analyst.run_task("brief", "m", key="k", settings=get_settings()))["model"] == "claude-opus-5-5"
+
+
+def test_costs_and_prices():
+    assert analyst.cost_usd("claude-opus-5-5", 1_000_000, 100_000) == 6.0
+    assert analyst.cost_usd("claude-unknown", 10, 10) is None
+    assert analyst.price("brief", 10) == 10 and analyst.price("brief", 120_000) == 14
+    settings = get_settings()
+    settings.ai_credit_prices = "brief=15, report=30,nonsense=1"
+    try:
+        assert analyst.price("brief", 10) == 15 and analyst.base_credits()["report"] == 30
+        assert "nonsense" not in analyst.base_credits()
+    finally:
+        settings.ai_credit_prices = ""
 
 
 async def test_a_chosen_model_without_fallbacks_still_works(monkeypatch):
@@ -257,7 +283,7 @@ def test_a_case_is_briefed_and_its_evidence_mined(analyst_client, claude):
     c = analyst_client
     assert c.get("/api/analyst").json() | {"credits": None} == {
         "available": True, "via": "own_key", "model": "claude-chosen-test", "effort": "high",
-        "max_characters": 400_000, "credits": None}  # fmt: skip
+        "max_characters": 400_000, "credits": None, "charged": False}  # fmt: skip
     case = new_case(c).json()
     c.post(f"/api/cases/{case['id']}/items", json={"kind": "note", "title": "Tip", "body": "A donor called."})
     ev = c.post(f"/api/cases/{case['id']}/uploads", files={"file": ("minutes.txt", DOC.encode(), "text/plain")}).json()

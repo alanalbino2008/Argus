@@ -400,7 +400,9 @@ export function initSubjects(root, changed) {
       }
       if (sj === "read") {
         const cand = current.candidates.find((c) => c.id === id);
-        if (!(await confirmDialog({ title: "Read this account with Claude?", message: `Claude reads the public text Argus saved from ${cand?.label || "this account"} (name, bio, jobs, schools, links) and lists what it says about them, each with the exact words. Nothing is added until you tick it. The text is sent to Anthropic, the company that makes Claude${caseRef.opsec_mode === "anonymous" ? ", including for this anonymous case" : ""}.`, confirm: "Read it" }))) return;
+        const ai = await api.get("/api/analyst").catch(() => ({}));
+        const cost = ai.charged && ai.credits ? ai.credits.learn : null;
+        if (!(await confirmDialog({ title: "Read this account with Claude?", message: `Claude reads the public text Argus saved from ${cand?.label || "this account"} (name, bio, jobs, schools, links) and lists what it says about them, each with the exact words. Nothing is added until you tick it. The text is sent to Anthropic, the company that makes Claude${caseRef.opsec_mode === "anonymous" ? ", including for this anonymous case" : ""}.${cost ? ` It uses ${cost} credits (refunded if it fails).` : ""}`, confirm: cost ? `Read it (${cost} credits)` : "Read it" }))) return;
         const label = btn.textContent;
         btn.disabled = true;
         btn.textContent = "Reading…";

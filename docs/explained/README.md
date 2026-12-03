@@ -134,3 +134,4 @@ designed that way, and how it was tested. Newest last.
 | 132 | [Plans and billing: Argus as a service](132-plans-and-billing.md) |
 | 133 | [A public home page, every setting in the owner console, and simpler Settings](133-home-page-and-console-settings.md) |
 | 135 | [Learning from confirmed sources: jobs, schools, Claude reading an account, and what was learned](135-learning-from-confirmed-sources.md) |
+| 136 | [The AI model, and what AI costs: Opus 5.5 pinned, credits, AI usage](136-ai-model-and-billing.md) |

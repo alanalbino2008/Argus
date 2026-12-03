@@ -103,7 +103,7 @@ export function planCards(plan, current = null) {
     <h2>${p.label}</h2>
     <div class="plan-price"><b>${money(p.price)}</b> <span class="muted small">a month${p.per_seat ? " per person" : ""}</span></div>
     <ul class="small">${p.plan === "business" ? html`<li>Everything in Professional</li>` : html`<li>Investigations, cases, evidence and reports</li>`}
-      ${p.features.map((f) => html`<li>${FEATURES[f] || f}</li>`)}<li>${p.monthly_credits.toLocaleString()} lookup credits a month${p.per_seat ? " per person" : ""}</li></ul>
+      ${p.features.map((f) => html`<li>${FEATURES[f] || f}</li>`)}<li>${p.monthly_credits.toLocaleString()} AI analyst credits a month${p.per_seat ? " per person" : ""}</li></ul>
     ${current === p.plan ? html`<span class="pill accent">Your plan</span>`
       : p.plan === "business" ? html`<div class="field-row seats"><label class="label" for="seats-${p.plan}">People</label><input id="seats-${p.plan}" class="input" type="number" min="2" max="100" value="2"></div><button type="button" class="btn ${current ? "" : "primary"} wide" data-plan="${p.plan}" ${p.on_sale ? "" : "disabled"}>Choose ${p.label}</button>`
       : html`<button type="button" class="btn wide" data-plan="${p.plan}" ${p.on_sale ? "" : "disabled"}>Choose ${p.label}</button>`}

@@ -42,7 +42,7 @@ function pricing(info) {
     const list = el("ul", { class: "small" });
     list.append(el("li", {}, p.plan === "business" ? "Everything in Professional" : "Investigations, cases, evidence and reports"));
     for (const f of p.features) list.append(el("li", {}, FEATURE_PLANS[f] || f));
-    list.append(el("li", {}, `${p.monthly_credits.toLocaleString()} lookup credits a month${p.per_seat ? " per person" : ""}`));
+    list.append(el("li", {}, `${p.monthly_credits.toLocaleString()} AI analyst credits a month${p.per_seat ? " per person" : ""}`));
     if (p.plan !== "business") list.append(el("li", {}, "One person"));
     else list.append(el("li", {}, "Add or remove people any time"));
     const price = el("div", { class: "plan-price" }, el("b", {}, money(p.price)), " ", el("span", { class: "muted small" }, `a month${p.per_seat ? " per person" : ""}`));

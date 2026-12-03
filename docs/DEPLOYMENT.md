@@ -270,9 +270,13 @@ other websites the site links to.
   through and is never stored or logged;
 * on any **other** Argus (or Argus Personal), setting it sends case material straight to
   Anthropic, without credits.
-* `ARGUS_ANALYST_MODEL` (default: the newest Claude Opus model the key can use),
+* `ARGUS_ANALYST_MODEL` (default `claude-opus-5-5`; empty: the newest Claude Opus the key can use),
+  `ARGUS_ANALYST_MODEL_READING` (reading accounts and documents; empty: the same model), `ARGUS_AI_CREDIT_PRICES`,
   `ARGUS_ANALYST_EFFORT` (`low` to `max`, default `high`), `ARGUS_ANALYST_MAX_CHARS` (default
   400,000: the most case material sent in one request; documents beyond it are listed as left out).
+* On a server that charges for Argus, customers' AI requests use their workspace's credits, and the
+  owner console (AI analyst) sets all of the above and shows what AI costs: see
+  [136](explained/136-ai-model-and-billing.md).
 
 **Argus credits**: each plan's monthly allowance (trial 50, personal 500, professional 2,000)
 renews on the 1st; purchased credits never expire. A payment provider's webhook handler adds

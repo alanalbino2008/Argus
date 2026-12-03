@@ -212,6 +212,7 @@ async def my_plan(request: Request, ws: WorkspaceContext = Depends(in_workspace(
         "members": len(members),
         "can_manage": ws.role == Role.ADMIN and billing["owner_user_id"] == ws.principal.user_id,
         "trial_available": account is None,
+        "credits": await request.app.state.credits.balance(account["id"]) if account else None,
         "trial_days": int(request.app.state.settings.trial_days),
         "payments": stripe.enabled(request.app.state.settings),
         "account_type": billing["account_type"],

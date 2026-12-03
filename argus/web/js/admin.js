@@ -130,7 +130,7 @@ function renderConfirm() {
 
 // ------------------------------------------------------------------ the console
 const TABS = [["overview", "Overview"], ["payments", "Payments"], ["email", "Email"], ["accounts", "Accounts & plans"],
-  ["sources", "Data sources"], ["legal", "Legal"], ["alerts", "Alerts"], ["desktop", "Desktop app"], ["security", "Security"], ["activity", "Activity"]];
+  ["sources", "Data sources"], ["ai", "AI analyst"], ["legal", "Legal"], ["alerts", "Alerts"], ["desktop", "Desktop app"], ["security", "Security"], ["activity", "Activity"]];
 const STATUS = { ok: ["ok", "Working"], warn: ["warn", "Check"], error: ["critical", "Problem"], off: ["", "Off"] };
 
 function shell(content) {
@@ -217,6 +217,27 @@ async function viewAlerts() {
   $(".owner-shell .card")?.after(box);
 }
 
+const TASK_LABELS = { brief: "Case briefs", extract: "Entities from documents", report: "Report drafts", dossier: "Person dossiers", learn: "Accounts read" };
+const usd = (n) => (n == null ? "—" : `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`);
+
+async function viewAi() {
+  const u = await call("GET", "/api/owner/console/ai-usage");
+  await viewSection("ai", "AI analyst", "Claude writes briefs, dossiers and report drafts, and reads confirmed accounts and documents. The model is pinned so a new release can't change results or cost without you choosing it. Customers' requests use their plan's credits when you charge for Argus.");
+  const rows = Object.entries(u.by_task);
+  const box = document.createElement("div");
+  box.className = "card card-pad";
+  box.style.marginTop = "16px";
+  setHTML(box, html`<h2>AI usage this month</h2>
+    <p class="muted small">Cost is estimated from the tokens each request used, at Anthropic's list prices for ${u.model}${u.reading_model ? ` and ${u.reading_model}` : ""}. Anthropic's invoice is what counts.</p>
+    <dl class="kv"><dt>Requests</dt><dd>${u.requests}</dd><dt>Estimated cost</dt><dd><b>${usd(u.cost_usd)}</b></dd>
+      <dt>Credits charged</dt><dd>${u.credits}${u.charging ? "" : " (not charging for Argus)"}</dd>
+      <dt>Cost per credit charged</dt><dd>${usd(u.cost_per_credit_usd)}${u.credit_values.length ? html`<div class="muted small">A credit earns ${u.credit_values.map((v) => `${usd(v.per_credit_usd)} on ${v.plan}`).join(", ")}. If the cost comes close to that, raise the credits per request above.</div>` : ""}</dd></dl>
+    ${rows.length ? html`<table class="table" style="margin-top:10px"><thead><tr><th>What</th><th>Requests</th><th>Tokens in / out</th><th>Cost</th><th>Credits</th></tr></thead><tbody>
+      ${rows.map(([k, t]) => html`<tr><td>${TASK_LABELS[k] || k}</td><td>${t.requests}</td><td class="small">${t.input_tokens.toLocaleString()} / ${t.output_tokens.toLocaleString()}</td><td>${usd(t.cost_usd)}</td><td>${t.credits}</td></tr>`)}</tbody></table>`
+      : html`<p class="muted small">No AI requests yet this month.</p>`}`);
+  $(".owner-shell .card")?.after(box);
+}
+
 async function viewPayments() {
   const hook = `${location.origin}/api/billing/webhook`;
   await viewSection("payments", "Payments (Stripe)", trusted(`Customers pay on Stripe's own pages. In Stripe, add a webhook endpoint <code>${escape(hook)}</code> for the events <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>, <code>customer.subscription.created</code>, <code>.updated</code>, <code>.deleted</code>, <code>charge.refunded</code>, <code>charge.dispute.created</code> and <code>charge.dispute.closed</code>.`),
@@ -227,7 +248,7 @@ async function viewAccounts() {
   await loadConfig();
   const plans = (cache.plans = await call("GET", "/api/owner/console/plans")).plans;
   shell(html`<div class="card card-pad"><h2>Accounts and trials</h2><p class="muted small">Who can join and for how long trials last.</p>${settingsForm("accounts")}</div>
-    <div class="card card-pad" style="margin-top:16px"><h2>Plans</h2><p class="muted small">The price shown on the home page and plans page, and the lookup credits each plan includes a month${cache.config.account_service ? " (and computers, for Argus Personal)" : ""}. Changes apply at once. What customers are charged is the Stripe price (Payments); set the shown price to match it.</p>
+    <div class="card card-pad" style="margin-top:16px"><h2>Plans</h2><p class="muted small">The price shown on the home page and plans page, and the credits each plan includes a month (spent on AI analyst requests${cache.config.account_service ? "; Argus Personal also spends them on lookups, and limits computers" : ""}). Changes apply at once. What customers are charged is the Stripe price (Payments); set the shown price to match it.</p>
       <form id="plans-form"><table class="table"><thead><tr><th>Plan</th><th>Price a month</th><th>Monthly credits</th>${cache.config.account_service ? html`<th>Computers</th>` : ""}</tr></thead><tbody>
         ${plans.map((p) => html`<tr><td><b>${p.label}</b>${p.per_seat ? html`<div class="muted small">per seat</div>` : ""}</td>
           <td><input class="input" type="number" min="0" max="100000" data-plan="${p.plan}" data-key="price_monthly" value="${p.price_monthly}" style="max-width:110px" aria-label="${p.label} price a month"></td>
@@ -272,6 +293,7 @@ const VIEWS = {
   email: () => viewSection("email", "Email", "The mail server Argus sends customer emails and your security alerts through. Ask your email provider for these details.", html`<button class="btn" type="button" data-act="test-email">Send test email</button>`),
   accounts: viewAccounts,
   sources: () => viewSection("sources", "Data sources (API keys)", "The API keys of the data sources this server's scans use (and, for Argus Connect, the ones customers pay for with their credits). Each source is off until its key is set; a new key applies from the next scan. Keys are encrypted and never shown again."),
+  ai: viewAi,
   legal: () => viewSection("legal", "Legal documents", "Your Terms of Service, Privacy Policy, Acceptable Use Policy, Refunds, Data Processing Agreement and Subprocessors, written for how Argus works and filled in with your details. They're a starting point, not legal advice: have a lawyer review them before you rely on them. Publish them by setting a version date; change the date whenever they change, and customers are asked to accept again.",
     html`<div class="small" style="display:flex;gap:10px;flex-wrap:wrap">${["terms", "privacy", "acceptable-use", "refunds", "dpa", "subprocessors"].map((d) => html`<a href="/legal/${d}" target="_blank" rel="noopener">${d.replace("-", " ")} ↗</a>`)}</div>`),
   alerts: viewAlerts,

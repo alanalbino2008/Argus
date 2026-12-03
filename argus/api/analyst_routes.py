@@ -17,10 +17,10 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from argus.accounts.connect_client import ai, ai_access
+from argus.accounts import ai_billing, connect_client
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, audit, in_workspace
-from argus.intel.analyst import BASE_CREDITS, AnalystError, Material, build_material, check, document_text, price
+from argus.intel.analyst import AnalystError, Material, base_credits, build_material, check, document_text, price
 from argus.intel.relationships import redact_protected
 from argus.security.auth import Role
 from argus.security.ratelimit import SlidingWindowLimiter
@@ -42,20 +42,21 @@ class AnalystRequest(BaseModel):
     )
 
 
-def _status(request: Request) -> dict[str, Any]:
+async def _status(request: Request, workspace_id: str) -> dict[str, Any]:
     settings = request.app.state.settings
-    via = ai_access()
+    via = connect_client.ai_access()
+    charged = await ai_billing.billed_account(request.app, workspace_id) is not None
     return {
         "available": via is not None, "via": via, "model": settings.analyst_model or "newest Claude Opus",
         "effort": settings.analyst_effort, "max_characters": settings.analyst_max_chars,
-        "credits": dict(BASE_CREDITS) if via == "connect" else None,
+        "credits": base_credits() if via == "connect" or charged else None, "charged": charged,
     }  # fmt: skip
 
 
 @router.get("/analyst")
 async def analyst_status(request: Request, ws: WorkspaceContext = VIEWER):
     """Whether the AI analyst can be used here, and how it is reached."""
-    return _status(request)
+    return await _status(request, ws.id)
 
 
 async def case_material(app: Any, case: dict[str, Any],
@@ -97,14 +98,14 @@ async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str,
     """
     items, material = await case_material(app, case, documents)
     sent = [s for s in material.sources.values() if s["kind"] == "document"]
-    via = ai_access()
+    via = connect_client.ai_access()
     for source in sent:  # the evidence leaves Argus: its chain of custody says where it went
         await app.state.cases.log(source["id"], by=by, action="sent for AI analysis",
                                   detail=f"{task} via {'Argus Connect' if via == 'connect' else 'own Anthropic key'}")  # fmt: skip
     details = {"task": task, "via": via, "characters": len(material.text), "documents": len(sent),
                "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
     try:
-        answer = await ai(task, material.text)
+        answer = await ai_billing.run(app, case["workspace_id"], task, material.text, by=by)
     except AnalystError as exc:
         exc.details = {**details, "error": exc.detail[:200]}
         raise
@@ -122,11 +123,13 @@ async def analyst_preview(case_id: str, request: Request, task: Task = "brief", 
     """What a request would send (size, sources, documents shortened or left out) and what it costs."""
     case = await _case(request, ws, case_id)
     _items, material = await case_material(request.app, case, None)
-    status = _status(request)
+    status = await _status(request, ws.id)
+    left = await ai_billing.quote(request.app, ws.id, task, len(material.text))
     return {
         **status, "task": task, "anonymous_case": case["opsec_mode"] == "anonymous", **material.summary(),
         "documents": [s["title"] for s in material.sources.values() if s["kind"] == "document"],
-        "price": price(task, len(material.text)) if status["via"] == "connect" else 0,
+        "price": price(task, len(material.text)) if status["via"] == "connect" or status["charged"] else 0,
+        "credits_available": left["available"] if left else None,
     }  # fmt: skip
 
 
@@ -136,7 +139,7 @@ async def run_analyst(case_id: str, body: AnalystRequest, request: Request, ws: 
     if not body.acknowledged:
         raise HTTPException(status_code=428, detail="Confirm that this case's material may be sent to Anthropic "
                                                     "(the company that makes Claude) for analysis")  # fmt: skip
-    if ai_access() is None:
+    if connect_client.ai_access() is None:
         raise HTTPException(status_code=503, detail="The AI analyst needs an Argus account (Argus Connect) or "
                                                     "your own Claude API key (ARGUS_ANTHROPIC_API_KEY)")  # fmt: skip
     if not await _limiter.allow(ws.principal.key_id):

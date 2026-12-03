@@ -1021,7 +1021,8 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
 .owner-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .owner-tabs button { background: none; border: 0; padding: 10px 12px; color: var(--text-2); font: inherit; font-weight: 550; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
 .owner-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
-.owner-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.owner-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 700px) { .owner-body .table { display: block; overflow-x: auto; } }
 .owner-settings { display: grid; gap: 14px; margin-top: 10px; }
 .owner-field { display: grid; gap: 4px; max-width: 620px; }
 .owner-field-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

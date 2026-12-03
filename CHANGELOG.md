@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.136.0] — The AI model, and what AI costs
+
+### Changed
+- **The AI analyst is pinned to Claude Opus 5.5.** It no longer switches by itself to whichever Opus
+  is newest, so results and cost only change when you choose. Owner console → **AI analyst** has:
+  the model; a separate model for reading accounts and documents (whose quotes Argus checks); how
+  hard it thinks; credits per request; and the Claude key, moved here from Data sources.
+- Plan cards say *AI analyst credits a month*, which is what the credits buy on a hosted server.
+
+### Added
+- **AI requests use the workspace's credits** on a server that charges for Argus: brief 10, entities
+  10, report 20, dossier 10, reading an account 5, plus 2 per 50,000 characters beyond the first
+  50,000. The price and the credits left are shown before sending. Failed requests are refunded.
+  When credits run out the request is refused (402) and nothing is sent. The owner's own workspaces
+  are never charged. Settings → Plan and billing shows the credits left.
+- **AI usage** in the owner console: this month's requests, tokens, estimated cost at list prices,
+  the credits charged, and the cost per credit charged next to what a credit earns on each plan.
+  Every request is recorded (`ai_usage`, migration 0048).
+
+### Fixed
+- On a hosted server, customers' AI requests ran on the owner's Claude key without using any credits,
+  so their cost had no limit.
+- The owner console no longer scrolls sideways on a phone; wide tables scroll inside their card.
+
 ## [1.135.0] — Learning from confirmed sources
 
 ### Added

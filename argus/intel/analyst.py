@@ -55,9 +55,46 @@ class AnalystError(Exception):
         self.details: dict[str, Any] = {}  # for the audit log: what was being sent when it failed
 
 
+DEFAULT_MODEL = "claude-opus-5-5"
+READING_TASKS = ("learn", "extract")  # reading and quoting, checked by Argus: may use a lighter model
+# US dollars per million tokens (input, output), for the cost each request is recorded with. An estimate:
+# Anthropic's invoice is what counts. Unknown models are recorded without a cost.
+MODEL_PRICES = {"claude-fable-5-2": (8.0, 40.0), "claude-opus-5-5": (4.0, 20.0), "claude-opus-5": (5.0, 25.0),
+                "claude-sonnet-5-5": (2.0, 10.0), "claude-sonnet-5": (2.0, 10.0), "claude-haiku-5-5": (0.1, 0.5),
+                "claude-opus-4-8": (5.0, 25.0)}  # fmt: skip
+
+
+def base_credits() -> dict[str, int]:
+    """Credits per task: the defaults, as changed in the owner console (``brief=15,report=30``)."""
+    from argus.core.settings import get_settings
+
+    out = dict(BASE_CREDITS)
+    for part in str(getattr(get_settings(), "ai_credit_prices", "") or "").split(","):
+        task, _, value = part.partition("=")
+        if task.strip() in out and value.strip().isdigit():
+            out[task.strip()] = int(value.strip())
+    return out
+
+
 def price(task: str, chars: int) -> int:
-    """Credits for one request through Argus Connect."""
-    return BASE_CREDITS[task] + 2 * math.ceil(max(0, chars - CHARS_PER_STEP) / CHARS_PER_STEP)
+    """Credits for one AI request: the task's price, and 2 more for every 50,000 characters beyond the first."""
+    return base_credits()[task] + 2 * math.ceil(max(0, chars - CHARS_PER_STEP) / CHARS_PER_STEP)
+
+
+def model_for(task: str, settings: Settings) -> str:
+    """The model a task runs on: the reading model for reading tasks when one is set, else the analyst model."""
+    reading = str(getattr(settings, "analyst_model_reading", "") or "")
+    if task in READING_TASKS and reading:
+        return reading
+    return settings.analyst_model or ""
+
+
+def cost_usd(model: str | None, input_tokens: int, output_tokens: int) -> float | None:
+    """What a request cost at list prices (thinking counts as output), or None for an unknown model."""
+    prices = MODEL_PRICES.get(str(model or ""))
+    if prices is None:
+        return None
+    return round((input_tokens * prices[0] + output_tokens * prices[1]) / 1_000_000, 6)
 
 
 # ---------------------------------------------------------------------------- reading the evidence
@@ -367,10 +404,10 @@ def _client(key: str) -> Any:
 _newest: dict[str, str] = {}
 
 
-async def _model(client: Any, settings: Settings, key: str) -> str:
-    """The configured model, else the newest Opus model this key can use."""
-    if settings.analyst_model:
-        return settings.analyst_model
+async def _model(client: Any, settings: Settings, key: str, task: str = "brief") -> str:
+    """The configured model (Claude Opus 5.5 unless changed), else the newest Opus model this key can use."""
+    if model_for(task, settings):
+        return model_for(task, settings)
     if key not in _newest:
         models = await client.models.list(limit=100)
         ids = [m.id for m in getattr(models, "data", models)]
@@ -405,7 +442,7 @@ async def run_task(task: str, material: str, *, key: str, settings: Settings) ->
                           **({"format": {"type": "json_schema", "schema": SCHEMAS[task]}} if task in SCHEMAS else {})},
     }  # fmt: skip
     try:
-        request["model"] = await _model(client, settings, key)
+        request["model"] = await _model(client, settings, key, task)
         try:  # if the model declines on safety grounds, the API may hand the request to another model
             async with client.beta.messages.stream(**request, betas=[FALLBACK_BETA], fallbacks="default") as stream:
                 message = await stream.get_final_message()
@@ -441,7 +478,14 @@ async def run_task(task: str, material: str, *, key: str, settings: Settings) ->
             raise AnalystError(502, "The analyst's answer could not be read; try again") from exc
     else:
         output = text
-    return {"output": output, "model": getattr(message, "model", request["model"]), "cut_off": cut_off}
+    model = getattr(message, "model", request["model"])
+    usage = getattr(message, "usage", None)
+    tokens_in = int(getattr(usage, "input_tokens", 0) or 0) + int(getattr(usage, "cache_read_input_tokens", 0) or 0) \
+        + int(getattr(usage, "cache_creation_input_tokens", 0) or 0)  # fmt: skip
+    tokens_out = int(getattr(usage, "output_tokens", 0) or 0)
+    return {"output": output, "model": model, "cut_off": cut_off,
+            "usage": {"input_tokens": tokens_in, "output_tokens": tokens_out,
+                      "cost_usd": cost_usd(model, tokens_in, tokens_out)}}  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- checking the answer

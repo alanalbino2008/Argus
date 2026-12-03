@@ -351,6 +351,9 @@ async def lifespan(app: FastAPI):
     app.state.subscribers = SubscriberRepository(db)
     app.state.workspace_billing = WorkspaceBillingRepository(db)
     app.state.credits = CreditRepository(db)
+    from argus.storage.ai_usage_repo import AiUsageRepository
+
+    app.state.ai_usage = AiUsageRepository(db)
     app.state.teams = TeamRepository(db)
     app.state.playbooks = PlaybookRepository(db)
     from argus.storage.subject_repo import SubjectRepository

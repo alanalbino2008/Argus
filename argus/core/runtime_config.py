@@ -51,6 +51,7 @@ SECTIONS = {
     "email": "Email",
     "accounts": "Accounts and trials",
     "sources": "Data sources (API keys)",
+    "ai": "AI analyst",
     "legal": "Legal",
     "alerts": "Alerts",
     "desktop": "Desktop app",
@@ -201,11 +202,48 @@ FIELDS: list[Setting] = [
     ),
     Setting(
         "anthropic_api_key",
-        "sources",
+        "ai",
         "Claude (Anthropic) API key",
         "Pays for customers' AI analyst requests.",
         "secret",
         pattern=r"^sk-ant-\S+$",
+    ),
+    Setting(
+        "analyst_model",
+        "ai",
+        "Model",
+        "The Claude model for briefs, dossiers and reports. claude-opus-5-5 is the default: careful and "
+        "accurate at a fair price. claude-fable-5-2 is the most capable and costs twice as much; "
+        "claude-sonnet-5-5 costs half as much.",
+        pattern=r"^(claude-[a-z0-9.-]{3,60})?$",
+        placeholder="claude-opus-5-5",
+    ),
+    Setting(
+        "analyst_model_reading",
+        "ai",
+        "Model for reading accounts and documents",
+        "Reading a confirmed account and pulling entities out of documents. Argus checks every quote it "
+        "returns, so a lighter model such as claude-sonnet-5-5 can do. Empty: the model above.",
+        pattern=r"^(claude-[a-z0-9.-]{3,60})?$",
+        placeholder="same as the model above",
+    ),
+    Setting(
+        "analyst_effort",
+        "ai",
+        "How hard it thinks",
+        "Higher is more thorough, slower and dearer. High suits investigations.",
+        "choice",
+        choices=("low", "medium", "high", "xhigh", "max"),
+    ),
+    Setting(
+        "ai_credit_prices",
+        "ai",
+        "Credits per AI request",
+        "Where they differ from the defaults (brief 10, extract 10, report 20, dossier 10, read an "
+        "account 5; larger cases cost 2 more per 50,000 characters). Compare with the real cost under "
+        "AI usage. E.g. brief=15,report=30",
+        pattern=r"^(\s*(brief|extract|report|dossier|learn)\s*=\s*\d{1,4}\s*)?(,\s*(brief|extract|report|dossier|learn)\s*=\s*\d{1,4}\s*)*$",
+        placeholder="brief=15,report=30",
     ),
     Setting(
         "opencorporates_api_key",

@@ -215,7 +215,21 @@ class Settings(BaseSettings):
         "costs no credits), or the account service's key that it uses for Argus Connect",
     )
     analyst_model: str = Field(
-        default="", max_length=100, description="Claude model for the AI analyst; '' = the newest Opus model available"
+        default="claude-opus-5-5",
+        max_length=100,
+        description="Claude model for the AI analyst (pinned, so a new release can't change results or cost "
+        "unannounced); '' = the newest Opus model available",
+    )
+    analyst_model_reading: str = Field(
+        default="",
+        max_length=100,
+        description="Claude model for reading tasks (reading a confirmed account, pulling entities out of "
+        "documents), whose answers Argus checks quote by quote; '' = the analyst model",
+    )
+    ai_credit_prices: str = Field(
+        default="",
+        max_length=200,
+        description="Credits each AI request costs, where they differ from the defaults, e.g. brief=15,report=30",
     )
     analyst_effort: Literal["low", "medium", "high", "xhigh", "max"] = Field(
         default="high", description="How hard the AI analyst thinks: higher is more thorough, slower and dearer"

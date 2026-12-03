@@ -238,6 +238,25 @@ class CreditLedgerRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AiUsageRow(Base):
+    """One AI analyst request: which workspace, task and model, the tokens, what it cost at list prices, and
+    the credits charged for it. Kept after a workspace is deleted, for the server's accounts."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (Index("ix_ai_usage_created", "created_at"), Index("ix_ai_usage_workspace", "workspace_id"))
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    task: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(100), default="")
+    via: Mapped[str] = mapped_column(String(16), default="")  # own_key | connect
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    credits: Mapped[int] = mapped_column(Integer, default=0)  # charged to the workspace's plan; 0 when not charged
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class TeamInviteRow(Base):
     """An invitation to join a team (only its hash is kept); single use, a week to accept."""
 

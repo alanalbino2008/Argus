@@ -684,7 +684,8 @@ function workspacePlanCard() {
       ${p.can_manage && p.has_billing ? html`<button class="btn sm" data-act="plan-portal">${ico("external")}Invoices and payment method</button>` : ""}</div>
     <dl class="kv"><dt>Plan</dt><dd><b>${p.label}</b> ${status}</dd>
       ${until ? html`<dt>${p.status === "trialing" ? "Trial ends" : p.active ? "Renews or ends" : "Ended"}</dt><dd>${until}</dd>` : ""}
-      ${p.chosen ? html`<dt>People</dt><dd>${p.members} of ${p.plan === "business" ? p.seats : p.plan === "trial" ? 3 : 1}</dd>` : ""}</dl>
+      ${p.chosen ? html`<dt>People</dt><dd>${p.members} of ${p.plan === "business" ? p.seats : p.plan === "trial" ? 3 : 1}</dd>` : ""}
+      ${p.credits ? html`<dt>Credits</dt><dd><b>${p.credits.available}</b> left <span class="muted small">(${p.credits.allowance_remaining} of this month's ${p.credits.allowance}${p.credits.purchased ? `, plus ${p.credits.purchased} bought` : ""}; used by the AI analyst, renewed on the 1st)</span></dd>` : ""}</dl>
     ${p.can_manage && p.plan === "business" && p.active && p.has_billing ? html`<div class="field-row seats-change">
       <div class="field"><label class="label" for="plan-seats">People paid for <span class="muted small">at least the ${p.members} in this workspace</span></label>
         <input id="plan-seats" class="input" type="number" min="${Math.max(1, p.members)}" max="100" value="${p.seats}"></div>

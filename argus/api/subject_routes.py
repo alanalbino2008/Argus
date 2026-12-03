@@ -806,7 +806,8 @@ async def read_candidate(case_id: str, subject_id: str, candidate_id: str, body:
     """Claude reads a confirmed account and lists what it states about the person (other names, town,
     jobs, schools, accounts, contact details). Each must quote the account word for word; they become
     suggestions to tick, like the ones Argus finds itself."""
-    from argus.accounts.connect_client import ai, ai_access
+    from argus.accounts import ai_billing
+    from argus.accounts.connect_client import ai_access
     from argus.intel.analyst import AnalystError
 
     case, _ = await _subject(request, ws, case_id, subject_id)
@@ -830,7 +831,7 @@ async def read_candidate(case_id: str, subject_id: str, candidate_id: str, body:
     details = {"case": case_id, "candidate": candidate_id, "via": ai_access(), "characters": len(material),
                "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
     try:
-        answer = await ai("learn", material)
+        answer = await ai_billing.run(request.app, ws.id, "learn", material, by=ws.principal.name)
     except AnalystError as exc:
         await audit(request, ws.principal, "subject.read_account", subject_id, outcome="failure",
                     details={**details, "error": exc.detail[:200]})  # fmt: skip
@@ -973,7 +974,8 @@ async def subject_dossier(case_id: str, subject_id: str, body: DossierRequest, r
                           ws: WorkspaceContext = ANALYST):  # fmt: skip
     """An AI-written dossier on the person: established facts, likely ones, conflicts, gaps and next steps,
     every line citing the known details, confirmed findings or open candidates it rests on."""
-    from argus.accounts.connect_client import ai, ai_access
+    from argus.accounts import ai_billing
+    from argus.accounts.connect_client import ai_access
     from argus.intel.analyst import AnalystError
 
     case, subject = await _subject(request, ws, case_id, subject_id)
@@ -994,7 +996,7 @@ async def subject_dossier(case_id: str, subject_id: str, body: DossierRequest, r
     details = {"case": case_id, "via": ai_access(), "characters": len(material),
                "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
     try:
-        answer = await ai("dossier", material)
+        answer = await ai_billing.run(request.app, ws.id, "dossier", material, by=ws.principal.name)
     except AnalystError as exc:
         await audit(request, ws.principal, "subject.dossier", subject_id, outcome="failure",
                     details={**details, "error": exc.detail[:200]})  # fmt: skip

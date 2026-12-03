@@ -160,6 +160,24 @@ async def console_overview(request: Request):
             "activity": await request.app.state.audit.list(limit=15)}  # fmt: skip
 
 
+@router.get("/ai-usage")
+async def console_ai_usage(request: Request):
+    """This month's AI analyst requests: how many, the tokens, what they cost at list prices, and the credits
+    customers were charged, with what a credit earns on each plan, to compare."""
+    from argus.core.runtime_config import plans_view
+
+    await require_owner(request)
+    s = request.app.state.settings
+    month = await request.app.state.ai_usage.month()
+    values = [{"plan": p["label"], "per_credit_usd": round(p["price_monthly"] / p["monthly_credits"], 4)}
+              for p in plans_view(s.account_service_enabled) if p["monthly_credits"] and p["price_monthly"]]  # fmt: skip
+    charged_cost = sum(t["cost_usd"] for t in month["by_task"].values() if t["credits"])
+    return {**month, "model": s.analyst_model or "newest Claude Opus", "reading_model": s.analyst_model_reading or "",
+            "effort": s.analyst_effort, "charging": bool(s.hosted_plans),
+            "cost_per_credit_usd": round(charged_cost / month["credits"], 4) if month["credits"] else None,
+            "credit_values": values}  # fmt: skip
+
+
 @router.get("/alerts")
 async def console_alerts(request: Request):
     """Where alerts go, and the latest ones sent."""
