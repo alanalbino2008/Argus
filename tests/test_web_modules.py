@@ -64,3 +64,8 @@ def test_navigation_pages_and_titles_agree():
     assert set(views) <= titles, set(views) - titles  # every page names itself in the tab and top bar
     # phones show at most four everyday tabs (plus "More"); the rest live in the sheet
     assert 1 <= len(re.findall(r"data-primary", html)) <= 4
+    # the desktop rail shows the everyday pages and Settings (plus "More"); every phone tab is one of them
+    core = set(re.findall(r'data-view="([a-z]+)" data-core', html))
+    primary = set(re.findall(r'data-view="([a-z]+)"[^>]*data-primary', html))
+    assert 4 <= len(core) <= 8 and "settings" in core and "cases" in core
+    assert primary <= core, primary - core

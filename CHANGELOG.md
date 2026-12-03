@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.137.0] — A simpler left rail
+
+### Changed
+- **The left rail shows six everyday pages** (Overview, Cases, Graph, People, Monitor, Exposure),
+  Settings and **More**, instead of fourteen pages in three groups. More opens every page, grouped,
+  as on phones. The page you are on joins the rail while you are there. A count on a page behind
+  More (such as urgent attack paths) shows on More. Keyboard shortcuts and Ctrl K are unchanged.
+
+### Added
+- The accessibility audit also scans the desktop More sheet.
+
 ## [1.136.0] — The AI model, and what AI costs
 
 ### Changed

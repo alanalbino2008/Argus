@@ -1028,7 +1028,7 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
 .owner-field-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
 /* ------------------------------------------------------------------ navigation: groups, overflow, phones */
-/* Sixteen destinations read as three jobs: investigate, watch, act. The rail scrolls on short screens
+/* Pages are grouped (investigate, watch, act) in the More sheet. The rail scrolls on short screens
    instead of pushing Settings off the bottom. */
 .nav { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
 .nav-item { flex-shrink: 0; }
@@ -1049,6 +1049,13 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
 .nav-sheet-item:hover { background: var(--surface-2); color: var(--text); }
 .nav-sheet-item.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
+@media (min-width: 761px) {
+  /* The rail: the six everyday pages, Settings and "More" (every page, grouped). The page you are on joins
+     the rail while you are there, so you can always see where you are. */
+  .nav-group { display: none; }
+  .nav-item[data-view]:not([data-core]):not(.active) { display: none; }
+  .nav-more { display: flex; }
+}
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 @media (max-width: 760px) {

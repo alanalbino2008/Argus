@@ -64,8 +64,10 @@ function route() {
   currentView = view;
   $$(".view").forEach((el) => el.classList.toggle("active", el.id === `view-${view}`));
   $$(".nav-item").forEach((el) => el.classList.toggle("active", el.dataset.view === view));
-  // Phones show four tabs and "More": light "More" up when the page is one of the others.
-  $("#nav-more")?.classList.toggle("active", !$(`.nav-item[data-view="${view}"]`)?.hasAttribute("data-primary"));
+  // The rail shows the everyday pages and "More" (phones: four tabs and "More"). On a desktop the page you are
+  // on joins the rail; "More" lights up when it can't (phones).
+  $("#nav-more")?.classList.toggle("active", !$(".nav-item.active")?.offsetParent);
+  renderMoreDot();
   renderContext();
   if (view === "graph") setTimeout(graph.resizeCanvas, 50);
   if (view === "people") refreshPeople();
@@ -177,6 +179,17 @@ function renderBadges() {
   const paths = $("#paths-dot");
   paths.textContent = urgent;
   paths.hidden = !urgent;
+  renderMoreDot();
+}
+
+// A count on a page that sits behind "More" (e.g. urgent attack paths) shows on "More" itself.
+function renderMoreDot() {
+  const more = $("#more-dot");
+  if (!more) return;
+  const behind = $$(".nav-item[data-view] .nav-dot").filter((d) => !d.hidden && !d.closest(".nav-item").offsetParent);
+  const total = behind.reduce((n, d) => n + (Number(d.textContent) || 0), 0);
+  more.textContent = total || "";
+  more.hidden = !behind.length;
 }
 
 function renderThemeButton() {

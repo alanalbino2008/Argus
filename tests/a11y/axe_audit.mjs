@@ -65,6 +65,10 @@ try {
         results[`${label}:${name}`] = await audit(page);
         await page.keyboard.press("Escape");
       }
+      await page.click("#nav-more"); // the rail's "More": every page, grouped
+      await page.waitForTimeout(400);
+      results[`${label}:more-sheet`] = await audit(page);
+      await page.keyboard.press("Escape");
     }
     if (label === "phone") {
       await page.tap("#nav-more");
