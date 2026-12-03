@@ -334,6 +334,10 @@
         "stripePriceBusinessSetup": {
           "type": "string"
         },
+        "customerEmails": {
+          "type": "boolean",
+          "description": "Welcome and trial emails to customers (needs SMTP)."
+        },
         "stripeTax": {
           "type": "boolean",
           "description": "Stripe Tax adds VAT or sales tax at checkout."

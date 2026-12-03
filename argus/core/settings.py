@@ -321,6 +321,11 @@ class Settings(BaseSettings):
     stripe_price_business_setup: str = Field(
         default="", description="Charging for Argus: optional one-off Stripe price charged when a Business plan starts"
     )
+    customer_emails: bool = Field(
+        default=True,
+        description="Charging for Argus: email customers a welcome, and before and when their free trial ends "
+        "(needs a mail server)",
+    )
     stripe_tax: bool = Field(
         default=False,
         description="Charging for Argus: Stripe Tax works out and collects sales tax and VAT at checkout (turn on "

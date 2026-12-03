@@ -31,6 +31,7 @@ data:
   ARGUS_STRIPE_PRICE_BUSINESS: {{ .Values.config.stripePriceBusiness | default "" | quote }}
   ARGUS_STRIPE_PRICE_BUSINESS_SETUP: {{ .Values.config.stripePriceBusinessSetup | default "" | quote }}
   ARGUS_STRIPE_TAX: {{ .Values.config.stripeTax | default false | quote }}
+  ARGUS_CUSTOMER_EMAILS: {{ ternary "true" "false" (ne .Values.config.customerEmails false) | quote }}
   ARGUS_ACCOUNT_EMAIL_FROM: {{ .Values.config.accountEmailFrom | default "" | quote }}
   ARGUS_SUPPORT_EMAIL: {{ .Values.config.supportEmail | default "" | quote }}
   ARGUS_NOTIFICATIONS_ENABLED: {{ .Values.notifications.enabled | quote }}

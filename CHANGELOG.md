@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.142.0] — Welcome and trial emails
+
+### Added
+- **Customer emails** on a server that charges for Argus (`ARGUS_CUSTOMER_EMAILS`, on by default, owner
+  console Email, Helm `config.customerEmails`): a welcome when someone finishes setting up their account,
+  a reminder 3 days before a free trial ends, and a note when it has ended without a plan. Each is sent
+  once, checked hourly on one replica.
+- Every email Argus sends has `Reply-To: ARGUS_SUPPORT_EMAIL` when that is set.
+
 ## [1.141.0] — VAT and sales tax with Stripe Tax
 
 ### Added

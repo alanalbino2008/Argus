@@ -155,6 +155,7 @@ config:
   stripePriceBusiness: ""        # the Business plan's price, per seat
   stripePriceBusinessSetup: ""   # optional one-off fee charged when a Business plan starts
   stripeTax: false               # Stripe Tax adds VAT / sales tax at checkout (1.141.0)
+  customerEmails: true           # welcome and trial emails to customers (1.142.0; needs SMTP)
   accountEmailFrom: ""           # sender of sign-in emails (default: the notifications sender)
   supportEmail: ""               # the contact address in the legal documents
   ransomwareFeedUrl: https://api.ransomware.live/v2   # ransomware leak-site research feed; "" turns it off

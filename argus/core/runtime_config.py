@@ -112,6 +112,13 @@ FIELDS: list[Setting] = [
     Setting("smtp_username", "email", "Username"),
     Setting("smtp_password", "email", "Password", "", "secret"),
     Setting("smtp_from", "email", "Sender", "e.g. Argus <hello@yourdomain.com>. Set up SPF and DKIM for its domain."),
+    Setting(
+        "customer_emails",
+        "email",
+        "Welcome and trial emails to customers",
+        "A welcome, a reminder 3 days before a free trial ends, and a note when it has ended.",
+        "bool",
+    ),
     Setting("account_email_from", "email", "Sender of sign-in emails", "Leave empty to use the sender above."),
     Setting("support_email", "email", "Support address", "The contact in the legal documents.", "email"),
     Setting(

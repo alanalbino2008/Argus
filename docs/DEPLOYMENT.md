@@ -397,7 +397,11 @@ recovery window).
 #### Email Argus sends
 
 With an SMTP server set (`ARGUS_SMTP_HOST` and friends, as for notifications), Argus emails sign-in
-codes and links, and alerts to the owner. `ARGUS_ACCOUNT_EMAIL_FROM` sets the sender (default
+codes and links, invitations, and alerts to the owner. On a server that charges for Argus it also
+emails customers (`ARGUS_CUSTOMER_EMAILS`, on by default; owner console: Email): a **welcome** when
+someone finishes setting up their account, a **reminder 3 days before** their free trial ends, and a
+**note when it has ended** without a plan. Each is sent once. Set `ARGUS_SUPPORT_EMAIL` (owner console:
+Email → Support address): Argus's emails then name it and replies go to it (`Reply-To`). `ARGUS_ACCOUNT_EMAIL_FROM` sets the sender (default
 `ARGUS_SMTP_FROM`), e.g. `Argus <hello@example.com>`: set up SPF and DKIM for its domain so emails
 aren't marked as spam. `ARGUS_PUBLIC_URL` must be the server's public address: links in emails use it.
 

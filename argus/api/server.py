@@ -464,6 +464,10 @@ async def lifespan(app: FastAPI):
 
     app.state.closures = Closures(app)
     closures_task = asyncio.create_task(app.state.closures.run_forever(), name="closed-workspaces")
+    from argus.accounts.customer_emails import CustomerEmails
+
+    app.state.customer_emails = CustomerEmails(app)
+    customer_emails_task = asyncio.create_task(app.state.customer_emails.run_forever(), name="customer-emails")
     from argus.intel.retention import Retention
     from argus.security.audit_stream import AuditStreams
 
@@ -520,6 +524,7 @@ async def lifespan(app: FastAPI):
                 backup_task,
                 alerts_task,
                 closures_task,
+                customer_emails_task,
                 key_expiry_task,
                 retention_task,
                 audit_stream_task,

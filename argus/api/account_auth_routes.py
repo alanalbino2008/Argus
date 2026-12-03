@@ -23,8 +23,6 @@ import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -169,25 +167,7 @@ def _principal(user: dict[str, Any]) -> Principal:
 
 
 async def _send(request: Request, to: str, subject: str, lines: list[str]) -> bool:
-    settings = request.app.state.settings
-    if not settings.smtp_host:
-        return False
-    msg = EmailMessage()
-    msg["From"] = settings.account_email_from or settings.smtp_from
-    msg["To"], msg["Subject"], msg["Date"] = to, subject, formatdate(localtime=False)
-    msg["Message-ID"] = make_msgid(
-        domain=urlsplit(settings.public_url or "http://argus.local").hostname or "argus.local"
-    )
-    msg["Auto-Submitted"] = "auto-generated"
-    msg.set_content("\n\n".join(lines))
-    try:
-        result = await request.app.state.mailer.transport.send_email(msg)
-    except Exception:
-        logger.exception("Account email to a user failed")
-        return False
-    if not result.ok:
-        logger.warning("Account email not sent: %s", result.error)
-    return bool(result.ok)
+    return bool(await request.app.state.mailer.send(to, subject, lines))
 
 
 def _code_hash(code: str) -> str:
@@ -414,6 +394,9 @@ async def mfa_setup_finish(body: Code, request: Request, response: Response):
     await _users(request).use_counter(user["id"], counter)
     await audit(request, _principal(user), "account.mfa_enrolled", user["id"])
     await _finish(request, response, token, user, "password" if user["issuer"] == LOCAL else "oidc")
+    from argus.accounts import customer_emails
+
+    await customer_emails.welcome(request.app, await _users(request).get(user["id"]) or user)
     return {"stage": "full", "recovery_codes": codes}
 
 
