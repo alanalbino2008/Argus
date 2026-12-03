@@ -129,9 +129,8 @@ def test_web_search_is_a_fixed_paid_lookup(monkeypatch):
     with pytest.raises(connectors.ConnectError):
         connectors.build("web_search", "web", {"q": "x" * 200})
     monkeypatch.delenv("ARGUS_WEB_SEARCH_API_KEY", raising=False)
-    monkeypatch.setenv("ARGUS_EDITION", "server")
     get_settings.cache_clear()
-    assert WebMentionsModule.is_configured() is False  # no key, no account: not run
+    assert WebMentionsModule.is_configured() is False  # no key: not run
 
 
 def test_the_phone_playbook_reports_line_type_and_mentions():

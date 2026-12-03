@@ -409,16 +409,16 @@ async def test_a_username_on_x_instagram_and_facebook_within_the_lookup_limit(so
     )
 
 
-def test_without_a_key_it_is_off_and_never_brokered(monkeypatch):
-    from argus.accounts import connect_client
+def test_without_a_key_it_is_off(monkeypatch):
     from argus.core.settings import get_settings
     from argus.modules.identity.profile_viewer import ProfileViewerModule
 
     monkeypatch.delenv("ARGUS_SOCIALFETCH_API_KEY", raising=False)
-    monkeypatch.setenv("ARGUS_EDITION", "personal")
-    monkeypatch.setenv("ARGUS_ACCOUNT_SERVER_URL", "https://accounts.example")
     get_settings.cache_clear()
-    assert not ProfileViewerModule.is_configured() and connect_client.available("web_search")
+    assert not ProfileViewerModule.is_configured()
+    monkeypatch.setenv("ARGUS_SOCIALFETCH_API_KEY", "sf-key-123456")
+    get_settings.cache_clear()
+    assert ProfileViewerModule.is_configured()
     get_settings.cache_clear()
 
 
