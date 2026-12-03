@@ -15,8 +15,8 @@ triaged, alerted and exported through the same machinery as domain exposure:
 | Source | What it answers | Needs |
 |---|---|---|
 | **Ransomware leak feeds** | the term named as a victim on a ransomware group's leak site | nothing (works out of the box) |
-| **Dark-web index** | onion-site titles/snippets mentioning the term | a provider (`ARGUS_DARKWEB_INDEX_URL`) |
-| **Paste / leak forums** | paste-site and leak-forum posts mentioning the term | a provider (`ARGUS_PASTE_MONITOR_URL`) |
+| **Dark-web index** | onion-site titles/snippets mentioning the term | a provider (owner console → Data sources, or `ARGUS_DARKWEB_INDEX_URL`) |
+| **Paste / leak forums** | paste-site and leak-forum posts mentioning the term | a provider (owner console → Data sources, or `ARGUS_PASTE_MONITOR_URL`) |
 
 Findings appear under two new headings — **Dark-web index mentions** (`darkweb_mention`) and
 **Paste & leak-forum posts** (`paste_leak`) — alongside the existing breach and ransomware findings.

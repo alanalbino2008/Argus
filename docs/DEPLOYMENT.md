@@ -176,6 +176,10 @@ on port 443.
 * **Breached staff accounts and infostealer logs** need a Have I Been Pwned API key
   (`secrets.hibpApiKey`). Stealer logs need a plan that includes them. HIBP only answers for
   domains verified in its domain search dashboard. Verify each domain your teams will watch.
+* **Breach lookups in the People tab**, **dark-web index** and **paste and leak-forum monitor**
+  providers are chosen in the owner console (Data sources): the provider, its address and its key.
+  `ARGUS_BREACH_PROVIDER`, `ARGUS_BREACH_PROVIDER_URL`, `ARGUS_DARKWEB_INDEX_URL` and
+  `ARGUS_PASTE_MONITOR_URL` still work; a value saved in the console wins.
 * `config.ransomwareFeedUrl: ""` turns the ransomware feed off, and `config.exposureMonitoring:
   false` stops the loop.
 * Closed findings are deleted after `ARGUS_EXPOSURE_RETENTION_DAYS` (default 365, via
@@ -191,7 +195,7 @@ Screenshots need a headless browser on the server. Argus looks for one automatic
 Without a browser, pages are still captured (response, text, headers) but with no screenshot,
 and the capture says so.
 
-* `ARGUS_EVIDENCE_TIMESTAMP_URL`: an RFC 3161 timestamp authority (for example a commercial TSA,
+* `ARGUS_EVIDENCE_TIMESTAMP_URL` (or the owner console, Data sources → *Evidence timestamp authority*): an RFC 3161 timestamp authority (for example a commercial TSA,
   or `https://freetsa.org/tsr`) for independent proof of when evidence existed. Only digests are
   sent.
 * `ARGUS_EVIDENCE_MAX_UPLOAD_MB` (default 25) limits uploaded evidence files.
@@ -233,8 +237,8 @@ Free sources, no keys:
   saved-copy folder `ARGUS_SANCTIONS_FILE` holding `sdn.csv`, `alt.csv`,
   `UK-Sanctions-List.csv` and `consolidated.xml`. Each list loads on its own; one failing never
   stops the others.
-* SEC EDGAR: set `ARGUS_SEC_USER_AGENT` to `"Your Organisation contact@example.com"`, as the SEC
-  requires.
+* SEC EDGAR: set your organisation and a contact email (`"Your Organisation contact@example.com"`), as
+  the SEC requires, in the owner console (Data sources → *SEC EDGAR contact*) or `ARGUS_SEC_USER_AGENT`.
 
 **UK Companies House** needs a free key (from developer.company-information.service.gov.uk):
 * `ARGUS_COMPANIES_HOUSE_API_KEY` (or the owner console, Data sources): without it the source is off;

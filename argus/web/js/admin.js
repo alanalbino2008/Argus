@@ -183,9 +183,9 @@ function sourceNote(s) {
 function fieldInput(s) {
   const id = `f-${s.name}`;
   if (s.kind === "bool") return html`<label class="check"><input type="checkbox" id="${id}" data-name="${s.name}" data-kind="bool" ${s.value ? "checked" : ""}> On</label>`;
-  if (s.kind === "choice") return html`<select class="select" id="${id}" data-name="${s.name}" data-kind="choice">${s.choices.map((c) => html`<option value="${c}" ${c === s.value ? "selected" : ""}>${c}</option>`)}</select>`;
+  if (s.kind === "choice") return html`<select class="select" id="${id}" data-name="${s.name}" data-kind="choice">${s.choices.map((c) => html`<option value="${c}" ${c === s.value ? "selected" : ""}>${(s.labels || {})[c] || c}</option>`)}</select>`;
   if (s.kind === "secret") return html`<input class="input mono" type="password" id="${id}" data-name="${s.name}" data-kind="secret" autocomplete="off" placeholder="${s.set ? `Saved (…${s.ends_with}): type to replace` : "Not set"}">`;
-  return html`<input class="input" id="${id}" data-name="${s.name}" data-kind="${s.kind}" type="${s.kind === "int" ? "number" : s.kind === "email" ? "email" : "text"}" value="${s.value ?? ""}" placeholder="${s.placeholder || ""}" autocomplete="off">`;
+  return html`<input class="input" id="${id}" data-name="${s.name}" data-kind="${s.kind}" type="${s.kind === "int" ? "number" : s.kind === "email" ? "email" : s.kind === "url" ? "url" : "text"}" value="${s.value ?? ""}" placeholder="${s.placeholder || ""}" autocomplete="off">`;
 }
 
 function settingsForm(section, extra = "") {
@@ -326,7 +326,7 @@ const VIEWS = {
   payments: viewPayments,
   email: () => viewSection("email", "Email", "The mail server Argus sends customer emails and your security alerts through. Ask your email provider for these details.", html`<button class="btn" type="button" data-act="test-email">Send test email</button>`),
   accounts: viewAccounts,
-  sources: () => viewSection("sources", "Data sources (API keys)", "The API keys of the data sources this server's scans use. Each source is off until its key is set; a new key applies from the next scan. Keys are encrypted and never shown again."),
+  sources: () => viewSection("sources", "Data sources", "The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again."),
   ai: viewAi,
   status: viewStatus,
   legal: () => viewSection("legal", "Legal documents", "Your Terms of Service, Privacy Policy, Acceptable Use Policy, Refunds, Data Processing Agreement and Subprocessors, written for how Argus works and filled in with your details. They're a starting point, not legal advice: have a lawyer review them before you rely on them. Publish them by setting a version date, and change the date whenever they change.",

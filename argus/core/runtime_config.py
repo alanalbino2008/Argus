@@ -50,7 +50,7 @@ SECTIONS = {
     "payments": "Payments (Stripe)",
     "email": "Email",
     "accounts": "Accounts and trials",
-    "sources": "Data sources (API keys)",
+    "sources": "Data sources",
     "ai": "AI analyst",
     "legal": "Legal",
     "alerts": "Alerts",
@@ -348,28 +348,84 @@ FIELDS: list[Setting] = [
         pattern=r"^\S{8,256}$",
     ),
     Setting(
+        "breach_provider",
+        "sources",
+        "Breach lookups",
+        "Which data breaches an email address or username is in, for the People tab. Have I Been Pwned needs its key "
+        "above; a custom provider needs its address and key below.",
+        "choice",
+        choices=("none", "hibp", "custom"),
+        extra={"labels": {"none": "Off", "hibp": "Have I Been Pwned", "custom": "A custom provider"}},
+    ),
+    Setting(
+        "breach_provider_url",
+        "sources",
+        "Custom breach provider address",
+        "Its search endpoint; the email address or username is sent as the query parameter.",
+        "url",
+        pattern=r"^https?://[^\s/$.?#][^\s]*$",
+        placeholder="https://api.example.com/search",
+    ),
+    Setting(
         "breach_provider_api_key",
         "sources",
         "Breach data provider API key",
-        "For the custom breach provider set in the deployment.",
+        "For the custom breach provider above.",
         "secret",
         pattern=r"^\S{8,256}$",
+    ),
+    Setting(
+        "darkweb_index_url",
+        "sources",
+        "Dark-web index address",
+        "A JSON search API over onion-site titles and snippets (for example a self-hosted Ahmia). Empty: off.",
+        "url",
+        pattern=r"^https?://[^\s/$.?#][^\s]*$",
+        placeholder="https://darkweb-index.example.com",
     ),
     Setting(
         "darkweb_index_api_key",
         "sources",
         "Dark-web index API key",
-        "For the dark-web index provider set in the deployment.",
+        "For the dark-web index above, if it needs one.",
         "secret",
         pattern=r"^\S{8,256}$",
+    ),
+    Setting(
+        "paste_monitor_url",
+        "sources",
+        "Paste and leak-forum monitor address",
+        "A JSON search API over paste sites and leak-forum posts. Empty: off.",
+        "url",
+        pattern=r"^https?://[^\s/$.?#][^\s]*$",
+        placeholder="https://paste-monitor.example.com",
     ),
     Setting(
         "paste_monitor_api_key",
         "sources",
         "Paste and leak-forum monitor API key",
-        "For the paste monitor provider set in the deployment.",
+        "For the paste and leak-forum monitor above, if it needs one.",
         "secret",
         pattern=r"^\S{8,256}$",
+    ),
+    Setting(
+        "sec_user_agent",
+        "sources",
+        "SEC EDGAR contact",
+        "US companies' filings, free. The SEC asks every request to say who is asking: your organisation and an "
+        "email address. Empty: off.",
+        pattern=r"^\S.{0,150}\s\S+@\S+\.[A-Za-z]{2,}$",
+        placeholder="Example Ltd security@example.com",
+    ),
+    Setting(
+        "evidence_timestamp_url",
+        "sources",
+        "Evidence timestamp authority",
+        "An RFC 3161 timestamp authority that proves when evidence was captured. Only fingerprints are sent, "
+        "never the evidence. Empty: off.",
+        "url",
+        pattern=r"^https?://[^\s/$.?#][^\s]*$",
+        placeholder="https://freetsa.org/tsr",
     ),
     Setting("legal_company_name", "legal", "Business legal name", "As registered, e.g. Argus Intelligence Ltd."),
     Setting("legal_company_number", "legal", "Company number", "If registered (e.g. at Companies House)."),
@@ -547,6 +603,8 @@ def describe(settings: Settings, stored: dict[str, Any] | None) -> list[dict[str
                                "kind": spec.kind, "choices": list(spec.choices), "placeholder": spec.placeholder,
                                "source": "console" if spec.name in console else
                                ("deployment" if _raw(_defaults(settings).get(spec.name)) not in (None, "") else "default")}  # fmt: skip
+        if spec.extra.get("labels"):
+            row["labels"] = spec.extra["labels"]
         if spec.kind == "secret":
             row.update(set=bool(value), ends_with=str(value)[-4:] if value else None)
         else:

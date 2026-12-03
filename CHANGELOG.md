@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.145.0] — Every data source is set up in the owner console
+
+### Changed
+- The owner console's **Data sources** section now also sets what turns some sources on, not only
+  their keys: the breach lookup provider (Off, Have I Been Pwned, or a custom provider and its
+  address), the dark-web index and paste and leak-forum monitor addresses, the SEC EDGAR contact, and
+  the evidence timestamp authority. Each applies from the next scan, with no redeploy. The
+  environment variables (`ARGUS_BREACH_PROVIDER`, `ARGUS_BREACH_PROVIDER_URL`,
+  `ARGUS_DARKWEB_INDEX_URL`, `ARGUS_PASTE_MONITOR_URL`, `ARGUS_SEC_USER_AGENT`,
+  `ARGUS_EVIDENCE_TIMESTAMP_URL`) still work; a value saved in the console wins.
+- A hosted server needs only `ARGUS_PUBLIC_URL` and `ARGUS_OWNER_EMAIL` set by hand (plus the database
+  password and encryption key Coolify generates).
+
 ## [1.144.0] — Scheduled work follows the plan
 
 ### Fixed

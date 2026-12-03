@@ -172,8 +172,10 @@ The next sign-in asks you to set up the authenticator again.
   - Argus: change the image tag in both `argus` and `migrate` (e.g. `1.130.0` → `1.131.0`), then
     **Redeploy**.
   - The server: `sudo apt update && sudo apt upgrade` now and then, or enable unattended upgrades.
-- **Email** (password resets, alerts): set `ARGUS_SMTP_HOST`, `ARGUS_SMTP_USERNAME`,
-  `ARGUS_SMTP_PASSWORD` and `ARGUS_SMTP_FROM` in Coolify, then redeploy.
+- **Email** (sign-in codes, password resets, alerts, customer emails): owner console → **Email**: the
+  mail server, username, password and sender, and your support address. No redeploy.
+- **Data sources:** owner console → **Data sources**: each source's API key, the breach, dark-web and
+  paste providers, the SEC EDGAR contact and the evidence timestamp authority. No redeploy.
 
 ## Continue with Google and Microsoft (optional)
 
@@ -222,8 +224,8 @@ address), then chooses a plan for their workspace: a free trial, or Personal, Pr
 paid through Stripe. Your own account and workspaces are never charged.
 
 1. **Prices.** Owner console → **Plans**: the "Price a month" column is what the plan pages show
-   (placeholders: Personal 19, Professional 49, Business 29 per person). Set the currency with
-   `ARGUS_PRICE_CURRENCY` (e.g. `GBP`).
+   (placeholders: Personal 19, Professional 49, Business 29 per person). Set the currency in the
+   owner console's Payments section (e.g. `GBP`).
 2. **Stripe** ([dashboard.stripe.com](https://dashboard.stripe.com), start in test mode):
    - Product catalogue → add a product per plan, each with a **recurring monthly** price. Make
      Business's price **per unit** (one unit per person). Copy each price id (`price_...`).

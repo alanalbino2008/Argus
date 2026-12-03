@@ -26,7 +26,7 @@ person's **Breaches & reused passwords** panel, and breaches appear on the perso
 
 ## Providers
 
-Set `ARGUS_BREACH_PROVIDER`:
+Choose the provider in the owner console (Data sources → *Breach lookups*), or set `ARGUS_BREACH_PROVIDER`:
 
 * **hibp** (`ARGUS_HIBP_API_KEY`): which breaches an email is in, and what each exposed. No password, no
   hash, so no reuse correlation and nothing to reveal.
