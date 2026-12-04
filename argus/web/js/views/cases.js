@@ -52,13 +52,14 @@ function showWarning(id, text) {
 function renderList() {
   setHTML(root, html`<div class="page">
     <div class="page-head">
-      <div><h1>Cases</h1><p>One place per story or inquiry: notes, people and how they connect, a timeline, scans, and web pages preserved as evidence with fingerprints and a chain of custody.</p></div>
+      <div><h1>Cases</h1><p>Review evidence, notes and the timeline for each investigation.</p></div>
       <div class="page-actions"><button class="btn" data-act="verify-report" title="Check that a case report is genuine and unaltered">${ico("check")}Verify a report</button>
-</div>
+        ${cases.length && canEdit() ? html`<button class="btn primary" data-act="new-case">${ico("plus")}New case</button>` : ""}
+      </div>
     </div>
     ${cases.some((c) => c.review_due) ? html`<div class="callout warn" style="margin-bottom:12px">${ico("history")}<span><b>${cases.filter((c) => c.review_due).length} case(s) haven't been touched in a long time.</b> Data protection law expects you to keep personal information only while you need it: close, export or delete the ones you've finished with.</span></div>` : ""}
-    ${!cases.length ? html`<div class="card">${empty("report", "No cases yet", "Open a case for each investigation. Capture pages before they change or disappear, and export a bundle anyone can verify.",
-        canEdit() ? html`<button class="btn primary" data-act="investigate">${ico("person")}Investigate a person</button><button class="btn" data-act="new-case">${ico("plus")}New case</button>` : "")}</div>`
+    ${!cases.length ? html`<div class="card">${empty("report", "No cases yet", canEdit() ? "Create a case to start an evidence record." : "Cases shared with you will appear here.",
+        canEdit() ? html`<button class="btn primary" data-act="new-case">${ico("plus")}New case</button><button class="btn" data-act="investigate">${ico("person")}Investigate a person</button>` : "")}</div>`
       : html`<div class="case-grid">${cases.map((c) => html`<button class="card card-pad case-card" data-open-case="${c.id}">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${c.title}</b>
           <span>${c.restricted ? html`<span class="pill" title="Only the owner and members can open it">${ico("shield")}Restricted</span>` : ""} ${anonymous(c) ? html`<span class="pill ok">Anonymous</span>` : ""} ${c.review_due ? html`<span class="pill warn" title="Untouched for a long time: keep it only if you still need it">Review</span>` : ""} <span class="pill ${c.status === "open" ? "accent" : ""}">${c.status}</span></span></div>

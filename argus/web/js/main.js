@@ -63,11 +63,13 @@ function route() {
   if (view === currentView) return;
   currentView = view;
   $$(".view").forEach((el) => el.classList.toggle("active", el.id === `view-${view}`));
-  $$(".nav-item").forEach((el) => el.classList.toggle("active", el.dataset.view === view));
-  // The rail shows the everyday pages and "More" (phones: four tabs and "More"). On a desktop the page you are
-  // on joins the rail; "More" lights up when it can't (phones).
-  $("#nav-more")?.classList.toggle("active", !$(".nav-item.active")?.offsetParent);
-  renderMoreDot();
+  $$(".nav-item[data-view]").forEach((el) => {
+    const here = el.dataset.view === view;
+    el.classList.toggle("active", here);
+    if (here) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  });
+  syncMoreButton();
   renderContext();
   if (view === "graph") setTimeout(graph.resizeCanvas, 50);
   if (view === "people") refreshPeople();
@@ -153,9 +155,9 @@ async function exportAs(kind, suffix) {
 function renderContext() {
   const inv = state.investigation;
   const status = $("#context-status");
-  if (!inv) {
+  if (!inv || (!INVESTIGATION_VIEWS.has(currentView) && !isRunning())) {
     status.hidden = true;
-    $("#context-title").textContent = pageTitle(); // where you are, rather than what is missing
+    $("#context-title").textContent = pageTitle();
     $("#context-meta").textContent = "";
   } else {
     status.hidden = false;
@@ -179,6 +181,12 @@ function renderBadges() {
   const paths = $("#paths-dot");
   paths.textContent = urgent;
   paths.hidden = !urgent;
+  renderMoreDot();
+}
+
+function syncMoreButton() {
+  const current = $(".nav-item[data-view].active");
+  $("#nav-more").classList.toggle("active", Boolean(current && !current.offsetParent));
   renderMoreDot();
 }
 
@@ -213,7 +221,7 @@ function setupNavSheet() {
     };
     setHTML(body, html`${groups.filter((g) => g.items.length).map((g) => html`<div class="nav-sheet-group"><h3>${g.label}</h3><div class="nav-sheet-grid">${g.items.map(item)}</div></div>`)}`);
   };
-  $("#nav-more").addEventListener("click", () => { build(); openModal("nav-sheet"); });
+  $("#nav-more").addEventListener("click", () => { build(); body.scrollTop = 0; openModal("nav-sheet"); });
   onDom(body, "click", "[data-sheet-view]", (_e, btn) => { closeModal("nav-sheet"); go(btn.dataset.sheetView); });
 }
 
@@ -385,6 +393,7 @@ async function enterApp(me) {
   $(".nav-item[data-view=\"business\"]").hidden = !(charging && me.platform_admin);
   const shown = me.display_name || me.name;
   $("#user-name").textContent = shown;
+  $("#btn-user").setAttribute("aria-label", `Account for ${shown}`);
   $("#user-initial").textContent = (shown || "?").trim().charAt(0).toUpperCase();
   await refreshVault();
   $("#btn-user").title = `Signed in as ${me.name} (${me.role})`;
@@ -464,6 +473,7 @@ async function boot() {
   setupShortcuts();
   setupNavSheet();
   $("#palette-shortcut").textContent = SHORTCUT;
+  $("[data-open-palette]").setAttribute("aria-label", `Search… ${SHORTCUT}. Search pages, investigations and cases`);
   initPalette({
     go, actions, titles: VIEW_TITLES, showCase,
     hints: { executive: "X", cases: "K", overview: "O", graph: "G", paths: "P", people: "U", monitoring: "M", suppliers: "S",
@@ -490,7 +500,8 @@ async function boot() {
   initSettings($("#view-settings"));
   initBusiness($("#view-business"));
 
-  $$(".nav-item").forEach((el) => el.addEventListener("click", () => go(el.dataset.view)));
+  $$(".nav-item[data-view]").forEach((el) => el.addEventListener("click", () => go(el.dataset.view)));
+  matchMedia("(max-width: 760px)").addEventListener("change", syncMoreButton);
   const editor = () => ["analyst", "admin"].includes(state.workspace?.role);
   const openForm = (formId) => {
     const form = document.getElementById(formId);

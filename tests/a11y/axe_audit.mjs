@@ -5,6 +5,7 @@
 //   node tests/a11y/axe_audit.mjs <base-url> <api-key>
 //
 // axe-core comes from ARGUS_AXE_JS, or is resolved from the working directory (npm install axe-core).
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -65,15 +66,24 @@ try {
         results[`${label}:${name}`] = await audit(page);
         await page.keyboard.press("Escape");
       }
-      await page.click("#nav-more"); // the rail's "More": every page, grouped
-      await page.waitForTimeout(400);
-      results[`${label}:more-sheet`] = await audit(page);
-      await page.keyboard.press("Escape");
     }
-    if (label === "phone") {
-      await page.tap("#nav-more");
-      await page.waitForTimeout(400);
+    if (label === "desktop-light" || label === "phone") {
+      const previous = page.url();
+      await page.locator("#nav-more").click();
+      const sheet = page.locator("#nav-sheet.open");
+      await sheet.waitFor();
+      await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
       results[`${label}:more-sheet`] = await audit(page);
+      assert.equal(page.url(), previous, "Opening All pages must preserve the current route");
+      assert.equal(await sheet.locator('[aria-current="page"]').getAttribute("data-sheet-view"), "settings");
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("#nav-more").evaluate((el) => el === document.activeElement), true);
+      await page.locator("#nav-more").click();
+      await sheet.locator('[data-sheet-view="cases"]').click();
+      await page.waitForSelector('#view-cases.active');
+      await page.goBack();
+      await page.waitForSelector('#view-settings.active');
+      assert.equal(page.url(), previous);
     }
     await context.close();
   }

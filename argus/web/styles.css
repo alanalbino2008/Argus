@@ -1037,6 +1037,7 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
 .nav-more { display: none; }
 .nav-item:focus-visible, .nav-sheet-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+#nav-sheet { z-index: 65; }
 .nav-sheet-group + .nav-sheet-group { margin-top: 14px; }
 .nav-sheet-group h3 { font-size: 11px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); margin: 0 0 8px; }
 .nav-sheet-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -1079,6 +1080,27 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
 .nav .brand { margin-bottom: 8px; }
 .nav-item { padding: 5px 4px 4px; }
 .nav-group { margin: 3px 0 1px; padding-top: 6px; }
+
+.nav-wordmark { display: none; }
+
+@media (min-width: 1200px) {
+  :root { --nav-width: 184px; }
+  .app { grid-template-columns: var(--nav-width) minmax(0, 1fr); }
+  .nav { align-items: stretch; padding: 18px 12px 12px; gap: 2px; }
+  .nav .brand {
+    display: flex; align-items: center; gap: 10px; width: auto; flex-shrink: 0;
+    padding-inline: 10px; background: transparent; color: var(--text);
+  }
+  .nav .brand svg { color: var(--accent); }
+  .nav-wordmark { display: inline; font-size: 20px; font-weight: 700; letter-spacing: -0.04em; }
+  .nav-group { display: block; text-align: left; margin: 10px 0 2px; padding: 10px 10px 3px; }
+  .nav-group span { font-size: 12px; }
+  .nav-item {
+    width: 100%; min-height: 36px; flex-direction: row; justify-content: flex-start;
+    gap: 10px; padding: 7px 10px; font-size: 13px; text-align: left;
+  }
+  .nav-dot { position: static; margin-left: auto; }
+}
 
 /* ------------------------------------------------------------------ command palette (Ctrl K / ⌘K) */
 .palette-trigger { gap: 8px; color: var(--text-3); border: 1px solid var(--border); min-width: 0; }
@@ -1157,6 +1179,7 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-left: 18px; line-hei
 .menu-sep { height: 1px; background: var(--border); margin: 4px 0; }
 .menu-item.danger, .menu-item.danger svg { color: var(--crit-text, #b42318); }
 .user-chip { gap: 8px; }
+@media (min-width: 761px) { .user-chip #user-initial { display: none; } }
 .user-chip .avatar { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
   background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; }
 
