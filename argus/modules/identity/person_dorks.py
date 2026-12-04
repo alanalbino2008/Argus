@@ -201,15 +201,22 @@ class PersonDorksModule(BaseModule):
                 found += 1
                 lowered = text.lower()
                 matched = [c for c in context if c in lowered]
+                engines = list(r.get("engines") or [])
                 if url in kept:
                     kept[url]["matched"] = list(dict.fromkeys([*kept[url]["matched"], *matched]))
+                    kept[url]["engines"] = list(dict.fromkeys([*kept[url]["engines"], *engines]))
                     continue
                 kept[url] = {"url": url, "title": title, "snippet": snippet, "kind": kind_of(url),
-                             "age": r.get("age") or r.get("page_age"), "query": query, "matched": matched}  # fmt: skip
-            done.append({"looked_for": purpose, "query": query, "results": len(results), "kept": found})
+                             "age": r.get("age") or r.get("page_age"), "query": query, "matched": matched,
+                             "engines": engines}  # fmt: skip
+            done.append({"looked_for": purpose, "query": query, "results": len(results), "kept": found,
+                         "engines": answer.get("engines") or {}})  # fmt: skip
         entity.metadata["dorks"] = {"searches": done, "kept": len(kept)}
         # Pages that also name a known detail first: they are the likeliest to be about this person.
-        ranked = sorted(kept.values(), key=lambda m: (-len(m["matched"]), m["kind"] != "social media"))
+        # Then pages more search engines found: each indexes the web differently, so agreement counts.
+        ranked = sorted(
+            kept.values(), key=lambda m: (-len(m["matched"]), -len(m["engines"]), m["kind"] != "social media")
+        )
         for mention in ranked[:MAX_KEPT]:
             for item in mention_entities(self.name, entity, mention):
                 yield item

@@ -144,3 +144,6 @@ designed that way, and how it was tested. Newest last.
 | 143 | [The status page](143-status-page.md) |
 | 144 | [Scheduled work follows the plan](144-scheduled-work-and-plans.md) |
 | 145 | [Learning from the person's own accounts](145-learning-from-your-own-accounts.md) |
+| 146 | [Navigation and layout](146-navigation-and-layout.md) |
+| 147 | [Search dorks for a person](147-search-dorks.md) |
+| 148 | [Every search engine at once](148-search-engines.md) |

@@ -194,7 +194,7 @@ FIELDS: list[Setting] = [
         "web_search_api_key",
         "sources",
         "Brave Search API key",
-        "Pays for customers' web searches.",
+        "Pays for customers' web searches (Brave). Add Serper or SerpApi below to search Google, Bing and others too.",
         "secret",
         pattern=r"^\S{8,256}$",
     ),
@@ -207,6 +207,34 @@ FIELDS: list[Setting] = [
         "int",
         low=1,
         high=50,
+    ),
+    Setting(
+        "serper_api_key",
+        "sources",
+        "Serper API key (Google)",
+        "Adds Google's results to every web search, beside Brave's (serper.dev: 2,500 free searches). Argus asks "
+        "every engine with a key at once and merges what they find.",
+        "secret",
+        pattern=r"^\S{8,256}$",
+    ),
+    Setting(
+        "serpapi_api_key",
+        "sources",
+        "SerpApi API key",
+        "Adds Bing, DuckDuckGo, Yandex (and Google, without a Serper key) to every web search (serpapi.com: 250 "
+        "free searches a month).",
+        "secret",
+        pattern=r"^\S{8,256}$",
+    ),
+    Setting(
+        "serpapi_engines",
+        "sources",
+        "SerpApi engines",
+        "Which engines SerpApi searches, separated by commas: google, bing, duckduckgo, yandex. Each engine "
+        "uses one SerpApi search per web search.",
+        "text",
+        pattern=r"^\s*(google|bing|duckduckgo|yandex)(\s*,\s*(google|bing|duckduckgo|yandex))*\s*$",
+        placeholder="google, bing, duckduckgo",
     ),
     Setting(
         "anthropic_api_key",

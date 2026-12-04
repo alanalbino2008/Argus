@@ -723,7 +723,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`github_org`** | `DOMAIN` | Finds the target's GitHub organisation (verified against the domain) and its public members |
 | **`pgp_keyserver`** | `EMAIL, DOMAIN` | Public PGP keys: real names and linked email addresses (one key = one owner) |
 | **`phone_recon`** | `PHONE` | Phone numbers: valid or not, country and area, line type (mobile, VoIP...), carrier, time zone |
-| **`web_mentions`** | `PHONE, EMAIL, USERNAME, PERSON` | Where a phone number, email address, username or person appears on the web, including public profiles on the big social networks (search engine; own key or credits) |
+| **`web_mentions`** | `PHONE, EMAIL, USERNAME, PERSON` | Where a phone number, email address, username or person appears on the web, including public profiles on the big social networks (search engines: Brave, and Google, Bing, DuckDuckGo and Yandex with a Serper or SerpApi key, asked at once and merged; own keys) |
 
 **Companies & sanctions**
 

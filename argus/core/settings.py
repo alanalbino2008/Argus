@@ -184,6 +184,17 @@ class Settings(BaseSettings):
     web_search_per_second: int = Field(
         default=1, ge=1, le=50, description="Searches a second the Brave plan allows (free plan: 1); Argus spaces them"
     )
+    serper_api_key: SecretStr | None = Field(
+        default=None, description="Serper API key: Google's results in every web search (without it: no Google)"
+    )
+    serpapi_api_key: SecretStr | None = Field(
+        default=None, description="SerpApi API key: Google, Bing, DuckDuckGo or Yandex in every web search"
+    )
+    serpapi_engines: str = Field(
+        default="google",
+        pattern=r"^[a-z, ]{0,60}$",
+        description="Which engines SerpApi searches (google, bing, duckduckgo, yandex): each costs a SerpApi search",
+    )
     companies_house_officer_limit: int = Field(
         default=8, ge=0, le=35, description="Directors whose other companies are looked up per company (1 credit each)"
     )

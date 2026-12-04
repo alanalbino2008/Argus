@@ -17,7 +17,9 @@ from argus.core.settings import get_settings
 
 OWN_KEYS = {"companies_house": "companies_house_api_key", "web_search": "web_search_api_key",
             "opencorporates": "opencorporates_api_key", "courtlistener": "courtlistener_api_key",
-            "tineye": "tineye_api_key", "socialfetch": "socialfetch_api_key"}  # fmt: skip
+            "tineye": "tineye_api_key", "socialfetch": "socialfetch_api_key", "serper": "serper_api_key",
+            "serpapi": "serpapi_api_key"}  # fmt: skip
+SEARCH_ENGINES = ("web_search", "serper", "serpapi")  # every key that adds a search engine to web searches
 
 
 def own_key(provider: str) -> str:
@@ -32,11 +34,21 @@ def anthropic_key() -> str:
 
 
 def available(provider: str) -> bool:
+    if provider == "web_search":  # a web search runs on every search engine with a key set
+        return any(own_key(p) for p in SEARCH_ENGINES)
     return bool(own_key(provider))
 
 
 async def lookup(session: Any, provider: str, name: str, params: dict[str, Any]) -> dict[str, Any]:
-    """The source's answer (``{"not_found": True}`` when it has nothing). Raises ConnectError."""
+    """The source's answer (``{"not_found": True}`` when it has nothing). Raises ConnectError.
+
+    A web search (``web_search``/``web``) asks every search engine with a key set and merges their results
+    (``argus.accounts.web_search``)."""
+    if provider == "web_search" and name == "web":
+        from argus.accounts.web_search import search
+
+        keys = {p: own_key(p) for p in SEARCH_ENGINES}
+        return await search(session, str(params.get("q") or ""), keys, get_settings().serpapi_engines)
     key = own_key(provider)
     if not key:
         raise ConnectError(503, f"{LABELS[provider]} needs an API key (owner console → Data sources)")

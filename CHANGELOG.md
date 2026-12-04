@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.151.0] — Every web search on every search engine: Google, Bing, DuckDuckGo and Yandex beside Brave
+
+### Added
+- **More search engines.** Every web search (web mentions, search dorks for a person, profile
+  summaries) now asks every search engine with a key set, at once, and merges what they find:
+  - **Google**, with a [Serper](https://serper.dev) key (2,500 free searches) or a SerpApi key;
+  - **Bing, DuckDuckGo and Yandex**, with a [SerpApi](https://serpapi.com) key (choose which in
+    **SerpApi engines**: each costs one SerpApi search).
+  Set them in the owner console → Data sources (or `ARGUS_SERPER_API_KEY`, `ARGUS_SERPAPI_API_KEY`,
+  `ARGUS_SERPAPI_ENGINES`, or the Helm chart). Each engine is reached through a licensed search API,
+  never by loading a search engine's own pages.
+- Results are interleaved by rank so no engine crowds out the others; a page several engines found
+  appears once, records which engines found it, and person search dorks rank it higher (agreement
+  between engines is a sign it's the right page).
+- An engine that fails (no credits left, key refused) no longer loses the others' results: its error is
+  shown with the scan's other source errors.
+
 ## [1.150.0] — Deeper person searches, searching again when something changes, and deleting cases
 
 ### Added

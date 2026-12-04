@@ -159,6 +159,12 @@
         "webSearchApiKey": {
           "type": "string"
         },
+        "serperApiKey": {
+          "type": "string"
+        },
+        "serpapiApiKey": {
+          "type": "string"
+        },
         "stripeSecretKey": {
           "type": "string"
         },

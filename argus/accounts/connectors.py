@@ -57,6 +57,17 @@ CATALOGUE["web_search"] = {
     # The web's mentions of an exact phone number or email address (Brave Search API).
     "web": Operation("/web/search", {"q": None}, {"count": "20", "safesearch": "off", "text_decorations": "false"}, 1),
 }
+# More search engines, each through its own licensed search API (never by scraping a search engine's pages):
+# Serper (Google's results) and SerpApi (Google, Bing, DuckDuckGo and Yandex). Argus asks them all at once
+# and merges what they find (``argus/accounts/web_search.py``).
+CATALOGUE["serper"] = {"web": Operation("/search", {"q": None}, {"num": "10"}, 1)}
+CATALOGUE["serpapi"] = {
+    "google": Operation("/search.json", {"q": None}, {"engine": "google", "safe": "off"}, 1),
+    "bing": Operation("/search.json", {"q": None}, {"engine": "bing", "count": "20"}, 1),
+    "duckduckgo": Operation("/search.json", {"q": None}, {"engine": "duckduckgo"}, 1),
+    "yandex": Operation("/search.json", {"text": None}, {"engine": "yandex"}, 1),
+}
+POST_JSON = {"serper"}  # sources that take the lookup as a JSON body
 # OpenCorporates: company registers of about 140 jurisdictions, and their officers.
 _JURISDICTION = re.compile(r"^[a-z]{2}(_[a-z]{2})?$")
 _REGISTER_NUMBER = re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9 .-]{0,39}$")  # no slashes, no ".."
@@ -93,22 +104,27 @@ CATALOGUE["socialfetch"] = {
 }
 BASES = {"companies_house": COMPANIES_HOUSE, "web_search": WEB_SEARCH, "tineye": "https://api.tineye.com/rest",
          "opencorporates": "https://api.opencorporates.com/v0.4", "courtlistener": "https://www.courtlistener.com/api/rest/v4",
-         "socialfetch": "https://api.socialfetch.dev"}  # fmt: skip
+         "socialfetch": "https://api.socialfetch.dev", "serper": "https://google.serper.dev",
+         "serpapi": "https://serpapi.com"}  # fmt: skip
 LABELS = {"companies_house": "UK Companies House", "web_search": "Web search", "opencorporates": "OpenCorporates",
           "courtlistener": "US court records (CourtListener)", "tineye": "Reverse image search (TinEye)",
-          "socialfetch": "SocialFetch"}  # fmt: skip
+          "socialfetch": "SocialFetch", "serper": "Google search (Serper)", "serpapi": "SerpApi"}  # fmt: skip
 
 
 def _auth_query(provider: str, key: str) -> dict[str, str]:
     """Sources that take the key as a query parameter rather than a header."""
+    if provider == "serpapi":
+        return {"api_key": key}  # SerpApi takes the key only this way (sent over HTTPS, never logged)
     return {"api_token": key} if provider == "opencorporates" else {}
 
 
 def _auth(provider: str, key: str) -> dict[str, str]:
     if provider == "web_search":
         return {"X-Subscription-Token": key}
-    if provider == "opencorporates":
+    if provider in ("opencorporates", "serpapi"):
         return {}
+    if provider == "serper":
+        return {"X-API-KEY": key}
     if provider == "courtlistener":
         return {"Authorization": f"Token {key}"}
     if provider in ("tineye", "socialfetch"):
@@ -156,7 +172,7 @@ def per_second(provider: str) -> float:
         from argus.core.settings import get_settings
 
         return float(max(1, get_settings().web_search_per_second))
-    return 0.0
+    return {"serper": 5.0, "serpapi": 2.0}.get(provider, 0.0)
 
 
 async def wait_turn(provider: str) -> None:
@@ -186,7 +202,14 @@ async def call_source(http: Any, provider: str, name: str, params: dict[str, Any
     headers = {"Accept": "application/json", **_auth(provider, key)}
     for attempt in range(RETRIES_ON_429 + 1):
         await wait_turn(provider)
-        async with http.get(url, params={**query, **_auth_query(provider, key)}, headers=headers) as resp:
+        if provider in POST_JSON:
+            body = {k: int(v) if v.isdigit() else v for k, v in query.items()}
+            request = http.post(url, json=body, headers={**headers, "Content-Type": "application/json"})
+        else:
+            request = http.get(url, params={**query, **_auth_query(provider, key)}, headers=headers)
+        async with request as resp:
+            if provider == "serpapi" and resp.status == 429:
+                raise ConnectError(402, "SerpApi: no searches left on the plan this month")
             if resp.status == 429 and attempt < RETRIES_ON_429 and per_second(provider) > 0:
                 pause = _retry_after(resp, attempt)
             else:

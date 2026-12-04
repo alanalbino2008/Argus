@@ -230,7 +230,8 @@ class WebMentionsModule(BaseModule):
                 seen.add(url)
                 kept.append({"url": url, "title": str(r.get("title") or "")[:200],
                              "snippet": re.sub(r"<[^>]+>", "", str(r.get("description") or ""))[:400],
-                             "kind": kind_of(url), "age": r.get("age") or r.get("page_age")})  # fmt: skip
+                             "kind": kind_of(url), "age": r.get("age") or r.get("page_age"),
+                             "engines": r.get("engines") or []})  # fmt: skip
         by_kind: dict[str, int] = {}
         for k in kept:
             by_kind[k["kind"]] = by_kind.get(k["kind"], 0) + 1
@@ -245,7 +246,7 @@ class WebMentionsModule(BaseModule):
 def mention_entities(source: str, entity: Entity, mention: dict[str, Any]) -> list[Entity | Relation]:
     """A checked search result as what it is: a profile on a big social network, or a page mentioning them."""
     profile = social_profile(mention["url"]) if entity.type in (EntityType.PERSON, EntityType.USERNAME) else None
-    extra = {k: mention[k] for k in ("query", "matched") if mention.get(k)}
+    extra = {k: mention[k] for k in ("query", "matched", "engines") if mention.get(k)}
     if profile is not None:
         platform, url = profile
         from argus.modules.identity.profile_snippets import summary
