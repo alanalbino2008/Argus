@@ -18,6 +18,7 @@
   <div class="app">
     <!-- ================================================================ navigation -->
     <nav class="nav" aria-label="Main">
+      <button type="button" id="skip-navigation" class="btn workspace-skip">Skip to page content</button>
       <div class="brand" title="Argus"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-logo"/></svg><span class="nav-wordmark">Argus</span></div>
       <button class="nav-item" data-view="executive" title="Executive overview (X)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-layout"/></svg>Executive</button>
       <div class="nav-group" role="presentation"><span>Investigate</span></div>
@@ -66,7 +67,7 @@
     </header>
 
     <!-- ================================================================ views -->
-    <main class="main">
+    <main class="main" tabindex="-1">
       <div id="status-banner" class="status-banner" role="status" hidden>
         <span id="status-banner-text"></span> <a href="/status" target="_blank" rel="noopener">Status page</a>
         <button type="button" class="btn sm ghost" id="status-banner-close" aria-label="Hide this notice">Hide</button>

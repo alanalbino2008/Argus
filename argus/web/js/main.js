@@ -472,6 +472,7 @@ async function boot() {
   initVault();
   setupShortcuts();
   setupNavSheet();
+  $("#skip-navigation").addEventListener("click", () => $(".main").focus());
   $("#palette-shortcut").textContent = SHORTCUT;
   $("[data-open-palette]").setAttribute("aria-label", `Search… ${SHORTCUT}. Search pages, investigations and cases`);
   initPalette({

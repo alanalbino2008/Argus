@@ -67,7 +67,7 @@ function render() {
       ${rows === null ? html`<div class="card-pad"><p class="muted">Loading…</p></div>`
         : !rows.length ? empty("history", query ? "No matches" : "No investigations yet", query ? "Try a different filter." : "Start your first investigation, or load the demo to explore Argus.",
           query ? "" : html`<div class="hero-actions" style="justify-content:center"><button class="btn primary" data-act="new">${ico("plus")}New investigation</button><button class="btn" data-act="demo">Try the demo</button></div>`)
-        : html`<table class="table"><thead><tr><th>Target</th><th>Status</th><th class="hide-sm">Entities</th><th class="hide-sm">Risk</th><th>When</th><th></th></tr></thead><tbody>
+        : html`<div class="table-scroll" role="region" aria-label="Investigation history" tabindex="0"><table class="table"><thead><tr><th>Target</th><th>Status</th><th class="hide-sm">Entities</th><th class="hide-sm">Risk</th><th>When</th><th></th></tr></thead><tbody>
           ${rows.map((r) => html`<tr class="clickable" data-id="${r.id}" ${r.id === state.investigation?.id ? html`style="background:var(--accent-soft)"` : ""}>
             <td><b>${r.target}</b><div class="muted small">${r.target_type.replace("_", " ")}</div></td>
             <td>${statusBadge(r.status)}</td>
@@ -79,7 +79,7 @@ function render() {
               <button class="btn sm ghost" data-act="watch" data-target="${r.target}" data-type="${r.target_type}" title="Re-scan on a schedule">${ico("eye")}<span class="hide-sm">Watch</span></button>
               <button class="btn sm ghost icon" data-act="delete" data-id="${r.id}" title="Delete" aria-label="Delete">${ico("trash")}</button>
             </td></tr>`)}
-        </tbody></table>`}
+        </tbody></table></div>`}
     </div>
   </div>`);
   if (focused) {
