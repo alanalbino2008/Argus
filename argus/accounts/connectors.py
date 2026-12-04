@@ -56,16 +56,28 @@ CATALOGUE: dict[str, dict[str, Operation]] = {
 CATALOGUE["web_search"] = {
     # The web's mentions of an exact phone number or email address (Brave Search API).
     "web": Operation("/web/search", {"q": None}, {"count": "20", "safesearch": "off", "text_decorations": "false"}, 1),
+    "news": Operation("/news/search", {"q": None}, {"count": "20", "safesearch": "off"}, 1),
 }
 # More search engines, each through its own licensed search API (never by scraping a search engine's pages):
 # Serper (Google's results) and SerpApi (Google, Bing, DuckDuckGo and Yandex). Argus asks them all at once
 # and merges what they find (``argus/accounts/web_search.py``).
-CATALOGUE["serper"] = {"web": Operation("/search", {"q": None}, {"num": "10"}, 1)}
+_PICTURE_URL = re.compile(r"^https://[^\s]{4,2000}$")
+CATALOGUE["serper"] = {
+    "web": Operation("/search", {"q": None}, {"num": "10"}, 1),
+    "news": Operation("/news", {"q": None}, {"num": "10"}, 1),
+    "lens": Operation("/lens", {"url": _PICTURE_URL}, {}, 3),  # Google Lens: pages showing a picture
+}
 CATALOGUE["serpapi"] = {
     "google": Operation("/search.json", {"q": None}, {"engine": "google", "safe": "off"}, 1),
     "bing": Operation("/search.json", {"q": None}, {"engine": "bing", "count": "20"}, 1),
     "duckduckgo": Operation("/search.json", {"q": None}, {"engine": "duckduckgo"}, 1),
     "yandex": Operation("/search.json", {"text": None}, {"engine": "yandex"}, 1),
+    "google_news": Operation("/search.json", {"q": None}, {"engine": "google_news"}, 1),
+    # Google Lens, only the pages showing the very same picture (not "visually similar" ones)
+    "google_lens": Operation(
+        "/search.json", {"url": _PICTURE_URL}, {"engine": "google_lens", "type": "exact_matches"}, 1
+    ),
+    "yandex_images": Operation("/search.json", {"url": _PICTURE_URL}, {"engine": "yandex_images"}, 1),
 }
 POST_JSON = {"serper"}  # sources that take the lookup as a JSON body
 # OpenCorporates: company registers of about 140 jurisdictions, and their officers.
@@ -148,7 +160,7 @@ def build(provider: str, name: str, params: dict[str, Any]) -> tuple[str, dict[s
         value = str(params.get(key, "")).strip()
         if key == "number" and provider == "companies_house":
             value = value.upper().zfill(8)
-        longest = 2000 if key == "image_url" else 160
+        longest = 2000 if key in ("image_url", "url") else 160
         if not value or len(value) > longest or (pattern is not None and not pattern.match(value)):
             raise ConnectError(422, f"Invalid {key} for {provider}/{name}")
         values[key] = value

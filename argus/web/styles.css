@@ -1451,3 +1451,7 @@ details.fold .list-title { white-space: normal; overflow-wrap: anywhere; }
 .case-tile { position: relative; display: flex; min-width: 0; }
 .case-tile > .case-card { flex: 1; min-width: 0; padding-right: 48px; }
 .case-tile > .case-del { position: absolute; right: 10px; bottom: 10px; color: var(--sev-critical-text); }
+/* candidate notes: engines, archived copies, news, pastes (1.152.0) */
+.why:not(.agree):not(.conflict) { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+a.why { text-decoration: none; }
+a.why:hover { text-decoration: underline; }

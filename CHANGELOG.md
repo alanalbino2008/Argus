@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.152.0] — More ways to find a person: Google Lens and Yandex, posts and news, archived pages, breaches
+
+### Added
+- **Google Lens and Yandex Images** on a confirmed profile picture, beside TinEye (with a SerpApi or
+  Serper key). Pages showing the very same picture are strong candidates. Similar pictures are listed
+  after them, marked "Only a similar picture: may be someone else", and score nothing for the picture.
+- **News** (`news_mentions`): news articles naming the person, from Brave News and Google News, with the
+  known town and employer. Articles naming them come first.
+- **Posts**: search dorks for posts naming the person on Instagram, TikTok, X, Threads and YouTube,
+  LinkedIn posts and articles, and posts mentioning or tagging a known `@handle`.
+- **Archived copies of the pages found** (`page_archive`): every page a person search finds (up to 12)
+  is read from the Wayback Machine, so changed and deleted pages still count. The email addresses and
+  accounts they named become candidates, and a known address on a page makes it score higher.
+- **Breaches in the person search**: each data breach of a known email address is now a record
+  candidate (service, date, what was exposed), and each paste that listed the address is a page whose
+  archived copy is read, turning up the addresses and accounts beside it.
+- Candidate cards show which search engines found them, archived dates with a link to the copy, news
+  and paste labels, and a breach's details.
+
+### Fixed
+- Have I Been Pwned breaches were found by a person search but never shown in it.
+
 ## [1.151.0] — Every web search on every search engine: Google, Bing, DuckDuckGo and Yandex beside Brave
 
 ### Added

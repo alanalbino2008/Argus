@@ -1,8 +1,9 @@
 """Deeper sources about a person: the same picture elsewhere, deleted accounts, old "about" pages and documents.
 
-* ``reverse_image``: where a confirmed profile picture appears on the web (TinEye: needs the server's
-  TinEye key). The same picture on another account is strong evidence of the same person,
-  even under another name. This matches the *same picture*, never a face.
+* ``reverse_image``: where a confirmed profile picture appears on the web: TinEye and Google Lens (through
+  SerpApi) list the pages showing the *same picture*; Google Lens through Serper and Yandex Images also list
+  *similar* pictures, which may well be of someone else, so those count for nothing until checked. The same
+  picture on another account is strong evidence of the same person, even under another name.
 * ``archived_accounts``: for a username, whether the Internet Archive kept copies of that profile on
   the big networks, so accounts deleted or renamed years ago are found again.
 * ``site_history``: for a personal website, the archived copies of its "about", CV and contact pages,
@@ -62,58 +63,88 @@ def _links(data: bytes) -> list[str]:
 
 
 # ---------------------------------------------------------------------------- the same picture elsewhere
+MAX_IMAGE_PAGES = 40
+
+
 class ReverseImageModule(BaseModule):
     name = "reverse_image"
-    description = "Where a confirmed profile picture appears on the web (TinEye): other accounts and pages using it"
+    description = (
+        "Where a confirmed profile picture appears on the web (TinEye, Google Lens, Yandex Images): other accounts "
+        "and pages using it"
+    )
     supported_entity_types: ClassVar[list[EntityType]] = [EntityType.URL]
-    third_party_safe = True  # TinEye fetches the picture; the person's sites never see Argus
+    third_party_safe = True  # the search engines fetch the picture; the person's sites never see Argus
     attack_techniques = ("T1593",)
 
     @classmethod
     def is_configured(cls) -> bool:
-        return available("tineye")
+        return available("tineye") or available("image_search")
 
     def can_handle(self, entity: Entity) -> bool:
         return super().can_handle(entity) and entity.depth == 0 and entity.value.startswith("https://")
 
-    async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
-        if not (config.hints or {}).get("image_search"):
-            return  # only for profile pictures sent by a person search, never for any URL scanned
+    async def _tineye(self, entity: Entity, session: HttpClient) -> list[dict[str, Any]]:
+        if not available("tineye"):
+            return []
         try:
             data = await lookup(session, "tineye", "search", {"image_url": entity.value})
         except ConnectError as exc:
             self.report_error("tineye", exc.detail)
-            return
+            return []
         results = data.get("results") or {}
         rows = results.get("matches") if isinstance(results, dict) else results
-        pages: list[tuple[str, str | None, str | None]] = []
-        pages.extend(
-            (str(link["backlink"]), match.get("domain"), str(link.get("crawl_date") or "")[:10] or None)
-            for match in rows or []
-            for link in (match.get("backlinks") or [])[:5]
-            if link.get("backlink")
-        )
-        entity.metadata["image_matches"] = len(pages)
-        seen: set[str] = set()
-        for url, domain, crawled in pages[:30]:
-            found = social_profile(url)
-            value = found[1] if found else url
-            if value in seen:
+        return [{"url": str(link["backlink"]), "domain": match.get("domain"), "title": "",
+                 "first_seen": str(link.get("crawl_date") or "")[:10] or None, "same_picture": True,
+                 "engines": ["tineye"]}
+                for match in rows or [] for link in (match.get("backlinks") or [])[:5] if link.get("backlink")]  # fmt: skip
+
+    async def _engines(self, entity: Entity, session: HttpClient) -> list[dict[str, Any]]:
+        if not available("image_search"):
+            return []
+        try:
+            data = await lookup(session, "web_search", "images", {"url": entity.value})
+        except ConnectError as exc:
+            self.report_error("image search", exc.detail)
+            return []
+        entity.metadata["image_engines"] = data.get("engines") or {}
+        return [{"url": r["url"], "domain": urlsplit(r["url"]).hostname, "title": r.get("title") or "",
+                 "first_seen": None, "same_picture": bool(r.get("same_picture")), "engines": r.get("engines") or []}
+                for r in (data.get("web") or {}).get("results") or []]  # fmt: skip
+
+    async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
+        if not (config.hints or {}).get("image_search"):
+            return  # only for profile pictures sent by a person search, never for any URL scanned
+        pages: dict[str, dict[str, Any]] = {}
+        for page in [*await self._tineye(entity, session), *await self._engines(entity, session)]:
+            found = social_profile(page["url"])
+            value = found[1] if found else page["url"]
+            if value in pages:  # the same page from another engine: the strongest claim wins
+                seen = pages[value]
+                seen["same_picture"] = seen["same_picture"] or page["same_picture"]
+                seen["engines"] = list(dict.fromkeys([*seen["engines"], *page["engines"]]))
                 continue
-            seen.add(value)
-            if found:
-                item = Entity.create(EntityType.SOCIAL_PROFILE, value, label=f"{found[0]}: {value.rsplit('/', 1)[-1]}",
-                                     source_module=self.name, confidence=0.8, depth=entity.depth + 1,
-                                     metadata={"platform": found[0], "same_picture": True, "first_seen": crawled,
-                                               "origin": "uses the same picture (reverse image search)"})  # fmt: skip
+            pages[value] = {**page, "platform": found[0] if found else None}
+        entity.metadata["image_matches"] = len(pages)
+        entity.metadata["same_picture_matches"] = sum(1 for p in pages.values() if p["same_picture"])
+        # the very same picture first: a page showing a similar one may be of someone else entirely
+        ordered = sorted(pages.items(), key=lambda kv: (not kv[1]["same_picture"], -len(kv[1]["engines"])))
+        for value, page in ordered[:MAX_IMAGE_PAGES]:
+            same = page["same_picture"]
+            how = "uses the same picture" if same else "shows a similar picture (perhaps someone else)"
+            md = {"first_seen": page["first_seen"], "engines": page["engines"], "same_picture": same,
+                  "similar_picture": not same, "origin": f"{how} (reverse image search)"}  # fmt: skip
+            if page["platform"]:
+                item = Entity.create(EntityType.SOCIAL_PROFILE, value, label=f"{page['platform']}: {value.rsplit('/', 1)[-1]}",
+                                     source_module=self.name, confidence=0.8 if same else 0.4, depth=entity.depth + 1,
+                                     metadata={"platform": page["platform"], **md})  # fmt: skip
             else:
-                item = Entity.create(EntityType.URL, value, source_module=self.name, confidence=0.7, depth=entity.depth + 1,
-                                     metadata={"category": "image_match", "same_picture": True, "domain": domain,
-                                               "first_seen": crawled, "out_of_scope": True,
-                                               "origin": "uses the same picture (reverse image search)"})  # fmt: skip
+                item = Entity.create(EntityType.URL, value, label=page["title"] or value, source_module=self.name,
+                                     confidence=0.7 if same else 0.4, depth=entity.depth + 1,
+                                     metadata={"category": "image_match", "domain": page["domain"], "out_of_scope": True,
+                                               **md})  # fmt: skip
             yield item
-            yield Relation.create(entity.id, item.id, RelationType.ASSOCIATED_WITH, confidence=0.8,
-                                  label="Same picture")  # fmt: skip
+            yield Relation.create(entity.id, item.id, RelationType.ASSOCIATED_WITH, confidence=0.8 if same else 0.4,
+                                  label="Same picture" if same else "Similar picture")  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- deleted and renamed accounts

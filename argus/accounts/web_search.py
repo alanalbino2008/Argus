@@ -45,10 +45,12 @@ class Engine:
     provider: str  # whose API key and lookup reach it ("serper")
     lookup: str
     param: str = "q"
+    rows: tuple[str, ...] = ("organic", "organic_results")  # where the engine's answer lists its results
+    same_picture: bool = False  # an image search that lists only pages showing the very same picture
 
 
 def engines(keys: dict[str, str], serpapi_engines: str = "google") -> list[Engine]:
-    """The engines a search asks, given the keys that are set."""
+    """The engines a web search asks, given the keys that are set."""
     out = []
     if keys.get("web_search"):
         out.append(Engine("brave", "web_search", "web"))
@@ -63,32 +65,71 @@ def engines(keys: dict[str, str], serpapi_engines: str = "google") -> list[Engin
     return out
 
 
+def news_engines(keys: dict[str, str]) -> list[Engine]:
+    """The news searches asked: Brave News, and Google News (through Serper, or SerpApi without it)."""
+    out = []
+    if keys.get("web_search"):
+        out.append(Engine("brave news", "web_search", "news", rows=("results",)))
+    if keys.get("serper"):
+        out.append(Engine("google news", "serper", "news", rows=("news",)))
+    elif keys.get("serpapi"):
+        out.append(Engine("google news", "serpapi", "google_news", rows=("news_results",)))
+    return out
+
+
+def image_engines(keys: dict[str, str]) -> list[Engine]:
+    """The reverse image searches asked for a picture's address: Google Lens and Yandex Images.
+
+    Through SerpApi, Google Lens lists only the pages showing the very same picture; Serper's Lens and
+    Yandex list visually similar pictures too, which may be of someone else entirely."""
+    out = []
+    if keys.get("serpapi"):
+        out.append(Engine("google lens", "serpapi", "google_lens", "url", ("exact_matches", "visual_matches"), True))
+    elif keys.get("serper"):
+        out.append(Engine("google lens", "serper", "lens", "url", ("organic", "visual_matches", "images")))
+    if keys.get("serpapi"):
+        out.append(Engine("yandex images", "serpapi", "yandex_images", "url",
+                          ("image_results", "images_results", "similar_images", "sites", "organic_results")))  # fmt: skip
+    return out
+
+
 def _text(value: Any, limit: int) -> str:
     return re.sub(r"<[^>]+>", "", str(value or ""))[:limit]
 
 
+def _items(rows: Any) -> list[dict[str, Any]]:
+    """Result items, with the stories grouped under a news item counted as items of their own."""
+    out: list[dict[str, Any]] = []
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, dict):
+            out.append(r)
+            out.extend(x for x in r.get("stories") or [] if isinstance(x, dict))
+    return out
+
+
 def normalise(engine: Engine, answer: dict[str, Any]) -> list[dict[str, Any]]:
-    """An engine's answer as Brave-shaped results: ``url``, ``title``, ``description``, ``age``."""
+    """An engine's answer as Brave-shaped results: ``url``, ``title``, ``description``, ``age`` (and ``source``)."""
     if answer.get("not_found"):
         return []
-    if engine.provider == "web_search":
-        rows = (answer.get("web") or {}).get("results") or []
-        return [dict(r) for r in rows if isinstance(r, dict) and r.get("url")]
-    if engine.provider == "serper":
-        rows = answer.get("organic") or []
-    else:
-        error = str(answer.get("error") or "")
-        if error and not re.search(r"hasn't returned any results|no results", error, re.I):
-            raise ConnectError(502, f"SerpApi ({engine.name}): {error[:200]}")
-        rows = answer.get("organic_results") or []
+    if engine.provider == "web_search" and engine.lookup == "web":
+        brave = (answer.get("web") or {}).get("results") or []
+        return [dict(r) for r in brave if isinstance(r, dict) and r.get("url")]
+    error = str(answer.get("error") or "")
+    if error and not re.search(r"hasn't returned any results|no results", error, re.I):
+        raise ConnectError(502, f"{engine.name}: {error[:200]}")
+    rows: list[dict[str, Any]] = []
+    for key in engine.rows:
+        rows += _items(answer.get(key))
     out = []
     for r in rows:
-        if not isinstance(r, dict):
-            continue
         url = str(r.get("link") or r.get("url") or "")
-        if url.startswith(("https://", "http://")):
-            out.append({"url": url, "title": _text(r.get("title"), 300), "description": _text(r.get("snippet"), 600),
-                        "age": r.get("date")})  # fmt: skip
+        if not url.startswith(("https://", "http://")):
+            continue
+        source = r.get("source")
+        source = source.get("name") if isinstance(source, dict) else source
+        out.append({"url": url, "title": _text(r.get("title"), 300),
+                    "description": _text(r.get("snippet") or r.get("description"), 600),
+                    "age": r.get("date") or r.get("age"), "source": _text(source, 120) or None})  # fmt: skip
     return out
 
 
@@ -120,15 +161,14 @@ def merge(found: list[tuple[Engine, list[dict[str, Any]]]]) -> list[dict[str, An
     return list(merged.values())[:MAX_RESULTS]
 
 
-async def search(session: Any, query: str, keys: dict[str, str], serpapi_engines: str = "google") -> dict[str, Any]:
-    """Ask every engine with a key at once. Raises ConnectError only when every engine failed."""
-    asked = engines(keys, serpapi_engines)
+async def ask(session: Any, asked: list[Engine], value: str, keys: dict[str, str]) -> dict[str, Any]:
+    """Ask every engine at once and merge their results. Raises ConnectError only when every engine failed."""
     if not asked:
         raise ConnectError(503, "Web search needs a search engine API key (owner console → Data sources)")
 
     async def one(engine: Engine) -> list[dict[str, Any]]:
         answer = await call_source(
-            session, engine.provider, engine.lookup, {engine.param: query}, keys[engine.provider]
+            session, engine.provider, engine.lookup, {engine.param: value}, keys[engine.provider]
         )
         return normalise(engine, answer)
 
@@ -152,4 +192,24 @@ async def search(session: Any, query: str, keys: dict[str, str], serpapi_engines
         raise min(failures, key=lambda f: {402: 0, 502: 1}.get(f.status, 2))
     for name, detail in errors.items():
         report_error(f"web search ({name})", detail)  # the others answered: shown with the scan's source errors
-    return {"web": {"results": merge(found)}, "engines": {e.name: len(rows) for e, rows in found}, "errors": errors}
+    same = {e.name for e, _ in found if e.same_picture}
+    results = merge(found)
+    for r in results:
+        if same:
+            r["same_picture"] = any(e in same for e in r["engines"])
+    return {"web": {"results": results}, "engines": {e.name: len(rows) for e, rows in found}, "errors": errors}
+
+
+async def search(session: Any, query: str, keys: dict[str, str], serpapi_engines: str = "google") -> dict[str, Any]:
+    """A web search on every engine with a key."""
+    return await ask(session, engines(keys, serpapi_engines), query, keys)
+
+
+async def news(session: Any, query: str, keys: dict[str, str]) -> dict[str, Any]:
+    """A news search: Brave News and Google News."""
+    return await ask(session, news_engines(keys), query, keys)
+
+
+async def images(session: Any, picture_url: str, keys: dict[str, str]) -> dict[str, Any]:
+    """Pages showing a picture: Google Lens and Yandex Images. ``same_picture`` marks the exact matches."""
+    return await ask(session, image_engines(keys), picture_url, keys)

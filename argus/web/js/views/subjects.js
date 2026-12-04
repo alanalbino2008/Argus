@@ -12,7 +12,7 @@ const safeUrl = (u) => /^https?:\/\//.test(u || "");
 const VERDICT = { likely: ["ok", "Likely theirs"], possible: ["accent", "Possible"], weak: ["", "Weak"], unlikely: ["warn", "Probably not"] };
 const STEP = { pending: ["", "Waiting"], running: ["accent", "Searching"], done: ["ok", "Done"], skipped: ["", "Skipped"], failed: ["warn", "Failed"] };
 const RUN = { running: "accent", completed: "ok", failed: "warn", cancelled: "", interrupted: "warn" };
-const KIND = { name: "Name", username: "Username", email: "Email", phone: "Phone", website: "Website", profile: "Account", record: "Register record" };
+const KIND = { name: "Name", username: "Username", email: "Email", phone: "Phone", website: "Website", profile: "Account", record: "Record", page: "Page" };
 const LISTS = [["names", "Full names", "Jane Doe, J. Doe"], ["usernames", "Usernames", "jdoe, jane_d"], ["emails", "Email addresses", "jane@example.org"],
   ["phones", "Phone numbers (with country code)", "+44 7700 900123"], ["profiles", "Links to their accounts", "https://github.com/jdoe"], ["websites", "Websites", "janedoe.dev"],
   ["schools", "Schools and universities (used to score what is found, not searched)", "University of Leeds"], ["past_employers", "Past employers (used to score what is found, not searched)", "Acme Ltd"]];
@@ -133,6 +133,22 @@ function runView(run) {
   </div></details>`;
 }
 
+const ENGINE_NAMES = { brave: "Brave", google: "Google", bing: "Bing", duckduckgo: "DuckDuckGo", yandex: "Yandex", tineye: "TinEye",
+  "google lens": "Google Lens", "yandex images": "Yandex Images", "brave news": "Brave News", "google news": "Google News" };
+
+/** What the facts add to a candidate: where it came from, archived copies, a breach's details. */
+function candidateNotes(c) {
+  const f = c.facts || {};
+  const notes = [];
+  if (f.similar_picture) notes.push(html`<span class="why conflict">${ico("alert")}Only a similar picture: may be someone else</span>`);
+  if (f.mention_kind === "news") notes.push(html`<span class="why">${ico("report")}News article</span>`);
+  if (f.mention_kind === "paste site") notes.push(html`<span class="why">${ico("alert")}Paste that listed the address</span>`);
+  if (f.archive?.archive_url && safeUrl(f.archive.archive_url)) notes.push(html`<a class="why" href="${f.archive.archive_url}" target="_blank" rel="noopener noreferrer">${ico("history")}Archived ${f.archive.first_archived === f.archive.last_archived ? f.archive.last_archived : `${f.archive.first_archived} to ${f.archive.last_archived}`}${f.archive.versions > 1 ? ` (${f.archive.versions} versions)` : ""}</a>`);
+  if (f.engines?.length) notes.push(html`<span class="why">${ico("search")}Found by ${f.engines.map((e) => ENGINE_NAMES[e] || e).join(", ")}</span>`);
+  const about = f.record === "Data breach" || f.mention_kind ? f.bio : "";
+  return notes.length || about ? html`${about ? html`<div class="cand-sub">${String(about).slice(0, 300)}</div>` : ""}${notes.length ? html`<div class="cand-why">${notes}</div>` : ""}` : "";
+}
+
 function candidateRow(c) {
   const [, label] = VERDICT[c.verdict] || ["", c.verdict];
   const decided = c.status !== "open";
@@ -143,6 +159,7 @@ function candidateRow(c) {
       <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span></div>
       <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
       ${c.agree?.length || c.conflict?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}</div>` : ""}
+      ${candidateNotes(c)}
       ${c.note ? html`<div class="cand-sub">Note: ${c.note}</div>` : ""}
       ${c.capture ? html`<div class="small ${c.capture.status === "failed" ? "error-text" : "muted"}">${ico("shield")}${{ capturing: "Preserving the page as evidence…", done: "Page preserved as evidence (fingerprinted, in the case)", failed: `Page not preserved: ${c.capture.detail || "error"}` }[c.capture.status] || ""}</div>` : ""}
       ${c.read ? html`<div class="cand-sub">Read by Claude ${timeAgo(c.read.at)}: ${c.read.found} new detail${c.read.found === 1 ? "" : "s"}${c.read.dropped ? `, ${c.read.dropped} left out (not quoted exactly)` : ""}</div>` : ""}

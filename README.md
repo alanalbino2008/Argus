@@ -695,7 +695,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`lookalike_domains`** | `DOMAIN` | Registered lookalike domains (typos, homographs, brand + keyword) that could impersonate the target |
 | **`infrastructure_pivot`** | `DOMAIN` | Related domains via shared analytics IDs, certificate organisation, name servers and IPs; impostor clusters |
 | **`virustotal`** *(key: ARGUS_VIRUSTOTAL_API_KEY)* | `DOMAIN, SUBDOMAIN, IP_ADDRESS` | VirusTotal reputation: how many security vendors flag a domain or IP as malicious |
-| **`hibp`** *(key: ARGUS_HIBP_API_KEY)* | `EMAIL` | Have I Been Pwned: public data breaches that included an email address |
+| **`hibp`** *(key: ARGUS_HIBP_API_KEY)* | `EMAIL` | Have I Been Pwned: public data breaches and pastes that included an email address; in a person search each breach is a record, and each paste a page whose archived copy is read |
 | **`shodan_host`** *(key: ARGUS_SHODAN_API_KEY)* | `IP_ADDRESS` | Shodan host API: services, product versions, vulnerabilities and hostnames for an IP |
 
 **People & identity**
@@ -715,7 +715,9 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`profile_viewer`** | `SOCIAL_PROFILE, USERNAME` | Public LinkedIn, X, Facebook and Instagram profiles that show automated visitors a sign-in page, read by SocialFetch as a logged-out visitor (your own key; costs its credits) |
 | **`profile_snippets`** | `SOCIAL_PROFILE` | Public LinkedIn, X and Facebook profiles behind a sign-in page, as the web search engine summarises them: name, headline, employer, education, location (search engine; own key or credits) |
 | **`person_dorks`** | `PERSON`, `USERNAME`, `EMAIL` | Targeted web searches ("dorks") from what is known: the name with each known town, employer, past employer and school, pages titled with the name, LinkedIn, Facebook, link-in-bio pages, people directories, school sites and communities; the name with each known username and in its short form; a username, or an email address's own part, on the sites handles are reused on (search engine; own key) |
-| **`reverse_image`** | `URL` | Where a confirmed profile picture appears on the web (TinEye): other accounts and pages using it |
+| **`reverse_image`** | `URL` | Where a confirmed profile picture appears on the web (TinEye, Google Lens, Yandex Images): other accounts and pages using the same picture, and similar pictures marked as possibly someone else |
+| **`news_mentions`** | `PERSON` | News articles that name a person (Brave News and Google News), with the known town and employer, checked for the name |
+| **`page_archive`** | `URL` | Archived copies (Internet Archive) of the pages a person search finds: what they said even after being changed or deleted, and the email addresses and accounts they named |
 | **`archived_accounts`** | `USERNAME` | Accounts with a username that the Internet Archive kept copies of, including deleted and renamed ones |
 | **`site_history`** | `DOMAIN` | Archived 'about', CV and contact pages of a personal website: addresses, accounts and jobs once listed |
 | **`person_documents`** | `URL` | CVs and documents found by web search: hidden author, company and dates, and the addresses and links in them |

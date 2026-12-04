@@ -55,22 +55,22 @@ SEARCHES: dict[str, dict[str, Any]] = {
     "username": {"type": EntityType.USERNAME, "modules": ("username_hunter", "github_hunter", "profile_enricher",
                                                           "git_identity", "developer_footprint", "web_mentions", "person_dorks",
                                                           "profile_history", "social_pages", "profile_viewer",
-                                                          "profile_snippets", "archived_accounts", "person_documents", "site_trackers"), "depth": 1,
+                                                          "profile_snippets", "archived_accounts", "person_documents", "site_trackers", "page_archive"), "depth": 1,
                  "variants": True},
     "email": {"type": EntityType.EMAIL, "modules": ("email_recon", "hibp", "pgp_keyserver", "username_hunter",
                                                     "github_hunter", "profile_enricher", "web_mentions",
-                                                    "git_identity", "person_dorks"), "depth": 2},
+                                                    "git_identity", "person_dorks", "page_archive"), "depth": 2},
     "phone": {"type": EntityType.PHONE, "modules": ("phone_recon", "web_mentions"), "depth": 1},
     "name": {"type": EntityType.PERSON, "modules": ("companies_house", "offshore_leaks", "sanctions_screen",
-                                                    "name_guesser", "public_records", "web_mentions", "person_dorks", "social_pages",
+                                                    "name_guesser", "public_records", "web_mentions", "person_dorks", "news_mentions", "social_pages",
                                                     "profile_history", "profile_viewer", "profile_snippets", "person_documents",
-                                                    "gazette_insolvency", "court_records", "site_trackers"), "depth": 1},
+                                                    "gazette_insolvency", "court_records", "site_trackers", "page_archive"), "depth": 1},
     "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "profile_history", "social_pages",
                                                                "profile_viewer", "profile_snippets"),
                 "depth": 1},
     "website": {"type": EntityType.DOMAIN, "modules": ("whois_lookup", "site_crawler", "profile_enricher",
                                                        "infrastructure_pivot", "site_history"), "depth": 1},
-    "photo": {"type": EntityType.URL, "modules": ("reverse_image",), "depth": 1, "hints": {"image_search": True}},
+    "photo": {"type": EntityType.URL, "modules": ("reverse_image", "page_archive"), "depth": 1, "hints": {"image_search": True}},
 }  # fmt: skip
 
 HANDLE_HOSTS_SKIP = {
@@ -440,14 +440,20 @@ def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_i
     entities = {e.id: e for e in graph.get_all_entities()}
     linked_orgs: dict[str, list[str]] = {}
     officers: dict[str, list[str]] = {}  # organisation -> the people linked to it
+    breached: dict[str, list[str]] = {}  # breach -> the addresses found in it
     for rel in graph.get_all_relations():
         a, b = entities.get(rel.source_id), entities.get(rel.target_id)
+        if a and b and a.type == EntityType.EMAIL and b.type == EntityType.BREACH:
+            breached.setdefault(b.id, []).append(a.value)
         if a and b and a.type == EntityType.PERSON and b.type == EntityType.ORGANIZATION:
             linked_orgs.setdefault(a.id, []).append(b.value)
             officers.setdefault(b.value, []).append(a.value)
     co_officers = {pid: sorted({f"{name} ({org})" for org in orgs for name in officers.get(org, [])
                                 if name != entities[pid].value}) for pid, orgs in linked_orgs.items()}  # fmt: skip
     for entity in entities.values():
+        if entity.type == EntityType.BREACH:
+            out += _breach_candidates(entity, breached.get(entity.id, []), search, investigation_id)
+            continue
         kind = CANDIDATE_TYPES.get(entity.type)
         if kind is None:
             continue
@@ -469,17 +475,30 @@ def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_i
         elif kind == "page":
             doc = md.get("document") or {}
             authors = [a for a in doc.get("authors") or [] if len(str(a).split()) >= 2]
-            facts = {"bio": " ".join(x for x in (str(md.get("snippet") or ""), " ".join(doc.get("emails") or [])) if x),
+            archive = md.get("archive") or {}
+            facts = {"bio": " ".join(x for x in (str(md.get("snippet") or ""), " ".join(doc.get("emails") or []),
+                                                 str(archive.get("description") or ""),
+                                                 " ".join(archive.get("emails") or [])) if x),
                      "display_name": authors[0] if authors else "", "company": doc.get("company") or "",
-                     "created": doc.get("created"), "links": doc.get("links") or [], "title": doc.get("title")}  # fmt: skip
+                     "created": doc.get("created"), "links": [*(doc.get("links") or []), *(archive.get("links") or [])],
+                     "title": doc.get("title") or archive.get("title")}  # fmt: skip
+            if archive.get("archived"):
+                facts["archive"] = {k: archive.get(k) for k in ("first_archived", "last_archived", "versions",
+                                                                 "archive_url")}  # fmt: skip
         elif md.get("gravatar_name"):  # an address whose public profile shows a name
             facts = {"display_name": md["gravatar_name"]}
         if md.get("guessed"):
             facts["guessed"] = True
         if md.get("timezone"):
             facts["timezone"] = md["timezone"]
+        if md.get("engines"):
+            facts["engines"] = md["engines"]  # the search engines that found it
+        if md.get("mention_kind") in ("news", "paste site"):
+            facts["mention_kind"] = md["mention_kind"]
         if md.get("same_picture"):
             facts["same_picture"] = True
+        elif md.get("similar_picture"):
+            facts["similar_picture"] = True  # shown, never counted as agreement
         trackers = (md.get("site_trackers") or {}).get("ids") or {}
         if trackers:
             facts["trackers"] = {"site": md["site_trackers"].get("site"), "ids": trackers}
@@ -519,11 +538,39 @@ def _grade(entity: Entity, kind: str) -> str:
     md = entity.metadata or {}
     if md.get("same_picture"):
         return "strong"  # the same picture: someone could have copied it, so not "verified"
+    if md.get("similar_picture"):
+        return "possible"  # only a similar picture: often someone else
     if kind == "page":
         return "possible"  # a page naming them: a namesake's as easily as theirs
     if md.get("archived") and entity.source_module == "archived_accounts":
         return "possible"  # a handle once used there: maybe by someone else
     return _link_grade(entity)
+
+
+def _breach_candidates(entity: Entity, emails: list[str], search: dict[str, Any],
+                       investigation_id: str) -> list[dict[str, Any]]:  # fmt: skip
+    """A data breach that included an address: the address had an account on that service, in use by that date.
+    One record per address, so each can be confirmed (or rejected, for an address that turns out not to be theirs).
+    Only what Have I Been Pwned publishes about the breach: never anything leaked in it."""
+    md = entity.metadata or {}
+    title = str(entity.label or entity.value).removeprefix("Breach: ")
+    when = str(md.get("breach_date") or "")[:10]
+    exposed = ", ".join(str(c) for c in (md.get("data_classes") or [])[:12])
+    out = []
+    for email in emails[:5]:
+        value = f"Data breach: {entity.value} ({email})"
+        key = key_of("record", value)
+        out.append({
+            "id": candidate_id(key), "key": key, "kind": "record", "value": value,
+            "label": f"Data breach: {title} with {email}", "platform": "",
+            "url": f"https://haveibeenpwned.com/Breach/{entity.value}", "grade": "probable", "avatar_hash": None,
+            "source": entity.source_module,
+            "facts": _trim({"bio": f"{email} was in the {title} breach. Exposed: {exposed}.", "date": when,
+                            "record": "Data breach", "email": email, "service": md.get("domain"),
+                            "exposed": md.get("data_classes") or [], "verified": md.get("is_verified")}),
+            "found_from": [{"kind": search["kind"], "value": search["value"], "investigation_id": investigation_id}],
+        })  # fmt: skip
+    return out
 
 
 def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id: str) -> list[dict[str, Any]]:
