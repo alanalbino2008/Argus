@@ -181,6 +181,9 @@ class Settings(BaseSettings):
         default=None,
         description="Brave Search API key for web mentions of phone numbers and emails (without it: off)",
     )
+    web_search_per_second: int = Field(
+        default=1, ge=1, le=50, description="Searches a second the Brave plan allows (free plan: 1); Argus spaces them"
+    )
     companies_house_officer_limit: int = Field(
         default=8, ge=0, le=35, description="Directors whose other companies are looked up per company (1 credit each)"
     )

@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.149.0] — Person searches find more: search dorks, and no searches lost to rate limits
+
+### Added
+- **Search dorks for a person** (`person_dorks`). A person search now builds targeted web searches from
+  everything known, the way investigators use search operators:
+  - the name with **each** known detail on its own: the town, the employer, each past employer and each
+    school or college (`"Jane Doe" "Royal Mail"`, `"Jane Doe" "West Herts College"`);
+  - pages titled with the name (`intitle:`), LinkedIn profiles and Facebook on their own;
+  - link-in-bio pages (Linktree, Beacons, about.me, Carrd...), which list someone's accounts;
+  - people and company directories (RocketReach, The Org, ZoomInfo, Crunchbase, 192.com...);
+  - school, college and university sites when a school is known;
+  - communities (Reddit, Medium, GitHub, SoundCloud, Pinterest...);
+  - for each known username: TikTok, Pinterest, Reddit, SoundCloud, Twitch, GitHub, YouTube, Snapchat,
+    VSCO, Spotify and Steam, link-in-bio pages, and pages titled with it.
+  Every result must really show the name (or handle); those that also name a known detail come first and
+  score higher as candidates ("names a known school", "mentions the known town").
+- **Brave searches per second** (owner console → Data sources): what your Brave plan allows (1 on the
+  free plan).
+
+### Fixed
+- **Searches lost to Brave's rate limit.** Brave's free plan allows one search a second, and a person
+  search runs several sources at once: Brave refused most of them ("too many requests") and each source
+  gave up on its remaining searches, so a search found far less than it should. Searches are now spaced
+  out to the plan's rate, and a refused one is waited out and tried again.
+- Schools and past employers were only used to score what was found, never searched; they are now
+  searched with the name. The town and employer were searched only together (so only pages naming both
+  were found); each is now searched on its own.
+
 ## [1.148.0] — A clearer, livelier case workspace
 
 ### Changed

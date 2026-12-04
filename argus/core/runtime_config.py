@@ -199,6 +199,16 @@ FIELDS: list[Setting] = [
         pattern=r"^\S{8,256}$",
     ),
     Setting(
+        "web_search_per_second",
+        "sources",
+        "Brave searches per second",
+        "What your Brave plan allows: 1 on the free plan, 20 or 50 on paid plans. Argus spaces its searches "
+        "to stay within it, so Brave never refuses them.",
+        "int",
+        low=1,
+        high=50,
+    ),
+    Setting(
         "anthropic_api_key",
         "ai",
         "Claude (Anthropic) API key",

@@ -174,10 +174,7 @@ class WebMentionsModule(BaseModule):
             if len(name.split()) < 2 or len(name) > 80:
                 return []
             pattern = name_pattern(name)
-            context = [str(hints[k])[:60] for k in ("city", "employer") if hints.get(k)]
-            queries = [social_query(f'"{name}"')]
-            if context:
-                queries.append(f'"{name}" ' + " ".join(f'"{c}"' for c in context))
+            queries = [social_query(f'"{name}"')]  # with the town, employer or school: person_dorks
             queries.append(f'"{name}" (filetype:pdf OR filetype:doc OR filetype:docx)')
             return [(q, pattern) for q in queries]
         if entity.type == EntityType.USERNAME:
@@ -241,31 +238,32 @@ class WebMentionsModule(BaseModule):
                                            "confirmed": len(kept), "by_kind": by_kind}  # fmt: skip
         order = {"nuisance report": 0, "paste site": 1, "social media": 2, "classifieds": 3, "web page": 4}
         for mention in sorted(kept, key=lambda m: order[m["kind"]])[:MAX_KEPT]:
-            profile = (
-                social_profile(mention["url"]) if entity.type in (EntityType.PERSON, EntityType.USERNAME) else None
-            )
-            if profile is not None:
-                platform, url = profile
-                from argus.modules.identity.profile_snippets import summary
+            for item in mention_entities(self.name, entity, mention):
+                yield item
 
-                shown = summary(platform, mention["title"], mention["snippet"]) or {
-                    "display_name": display_name(mention["title"]), "bio": mention["snippet"]}  # fmt: skip
-                account = Entity.create(
-                    EntityType.SOCIAL_PROFILE, url, label=f"{platform}: {mention['title'] or url}"[:200],
-                    source_module=self.name, confidence=0.5, depth=entity.depth + 1,
-                    metadata={"platform": platform, "origin": "found by web search", "snippet": mention["snippet"],
-                              "profile": shown},
-                )  # fmt: skip
-                yield account
-                yield Relation.create(entity.id, account.id, RelationType.HAS_ACCOUNT, confidence=0.5,
-                                      label=f"Possible {platform} profile (web search)")  # fmt: skip
-                continue
-            page = Entity.create(EntityType.URL, mention["url"], label=mention["title"] or mention["url"],
-                                 source_module=self.name, confidence=0.8, depth=entity.depth + 1,
-                                 metadata={"category": "mention", "mention_kind": mention["kind"], "out_of_scope": True,
-                                           "snippet": mention["snippet"], "page_age": mention["age"],
-                                           "origin": "web search"})  # fmt: skip
-            yield page
-            yield Relation.create(
-                entity.id, page.id, RelationType.ASSOCIATED_WITH, label=f"Mentioned on ({mention['kind']})"
-            )
+
+def mention_entities(source: str, entity: Entity, mention: dict[str, Any]) -> list[Entity | Relation]:
+    """A checked search result as what it is: a profile on a big social network, or a page mentioning them."""
+    profile = social_profile(mention["url"]) if entity.type in (EntityType.PERSON, EntityType.USERNAME) else None
+    extra = {k: mention[k] for k in ("query", "matched") if mention.get(k)}
+    if profile is not None:
+        platform, url = profile
+        from argus.modules.identity.profile_snippets import summary
+
+        shown = summary(platform, mention["title"], mention["snippet"]) or {
+            "display_name": display_name(mention["title"]), "bio": mention["snippet"]}  # fmt: skip
+        account = Entity.create(
+            EntityType.SOCIAL_PROFILE, url, label=f"{platform}: {mention['title'] or url}"[:200],
+            source_module=source, confidence=0.5, depth=entity.depth + 1,
+            metadata={"platform": platform, "origin": "found by web search", "snippet": mention["snippet"],
+                      "profile": shown, **extra},
+        )  # fmt: skip
+        return [account, Relation.create(entity.id, account.id, RelationType.HAS_ACCOUNT, confidence=0.5,
+                                         label=f"Possible {platform} profile (web search)")]  # fmt: skip
+    page = Entity.create(EntityType.URL, mention["url"], label=mention["title"] or mention["url"],
+                         source_module=source, confidence=0.8, depth=entity.depth + 1,
+                         metadata={"category": "mention", "mention_kind": mention["kind"], "out_of_scope": True,
+                                   "snippet": mention["snippet"], "page_age": mention.get("age"),
+                                   "origin": "web search", **extra})  # fmt: skip
+    return [page, Relation.create(entity.id, page.id, RelationType.ASSOCIATED_WITH,
+                                  label=f"Mentioned on ({mention['kind']})")]  # fmt: skip

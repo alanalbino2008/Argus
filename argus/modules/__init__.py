@@ -26,6 +26,7 @@ from argus.modules.identity.git_identity import GitIdentityModule
 from argus.modules.identity.github_hunter import GitHubHunterModule
 from argus.modules.identity.github_org import GitHubOrgModule
 from argus.modules.identity.name_guesser import NameGuesserModule
+from argus.modules.identity.person_dorks import PersonDorksModule
 from argus.modules.identity.pgp_keyserver import PgpKeyserverModule
 from argus.modules.identity.phone_recon import PhoneReconModule
 from argus.modules.identity.profile_enricher import ProfileEnricherModule
@@ -115,6 +116,7 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     ShodanHostModule,
     CodeLeaksModule,
     WebMentionsModule,
+    PersonDorksModule,
     NetworkRangesModule,
 ]
 

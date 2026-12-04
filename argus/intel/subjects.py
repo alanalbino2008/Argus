@@ -53,7 +53,7 @@ PAGE_CATEGORIES = {"mention", "image_match"}  # pages about the person; not ever
 # What each kind of known detail is searched with: the same sources as the matching playbook.
 SEARCHES: dict[str, dict[str, Any]] = {
     "username": {"type": EntityType.USERNAME, "modules": ("username_hunter", "github_hunter", "profile_enricher",
-                                                          "git_identity", "developer_footprint", "web_mentions",
+                                                          "git_identity", "developer_footprint", "web_mentions", "person_dorks",
                                                           "profile_history", "social_pages", "profile_viewer",
                                                           "profile_snippets", "archived_accounts", "person_documents", "site_trackers"), "depth": 1,
                  "variants": True},
@@ -62,7 +62,7 @@ SEARCHES: dict[str, dict[str, Any]] = {
                                                     "git_identity"), "depth": 2},
     "phone": {"type": EntityType.PHONE, "modules": ("phone_recon", "web_mentions"), "depth": 1},
     "name": {"type": EntityType.PERSON, "modules": ("companies_house", "offshore_leaks", "sanctions_screen",
-                                                    "name_guesser", "public_records", "web_mentions", "social_pages",
+                                                    "name_guesser", "public_records", "web_mentions", "person_dorks", "social_pages",
                                                     "profile_history", "profile_viewer", "profile_snippets", "person_documents",
                                                     "gazette_insolvency", "court_records", "site_trackers"), "depth": 1},
     "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "profile_history", "social_pages",
@@ -257,6 +257,9 @@ def hints(known: dict[str, Any]) -> dict[str, Any]:
     for field in ("city", "employer"):
         if known.get(field):
             out[field] = str(known[field])
+    for field in ("schools", "past_employers"):  # searched with the name, one at a time (person_dorks)
+        if known.get(field):
+            out[field] = [str(v) for v in known[field]][:5]
     if known.get("birth_year"):
         out["birth_year"] = int(known["birth_year"])
     return out

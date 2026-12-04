@@ -200,9 +200,10 @@ async def test_web_search_finds_social_profiles_for_a_name(monkeypatch):
     person = Entity.create(E.PERSON, "Jane Doe")
     entities, _ = await run(WebMentionsModule(), person, session, hints={"city": "Leeds"})
     queries = [p["q"] for p in session.params]
-    assert len(queries) == 3 and "site:instagram.com" in queries[0] and '"Leeds"' in queries[1]
+    # the name with the town, employer or school: one search each, in person_dorks
+    assert len(queries) == 2 and "site:instagram.com" in queries[0] and not any('"Leeds"' in q for q in queries)
     assert all(len(q) <= 160 for q in queries) and "site:snapchat.com" in queries[0]
-    assert "filetype:pdf" in queries[2]
+    assert "filetype:pdf" in queries[1]
     profiles = {e.value: e for e in entities if e.type == E.SOCIAL_PROFILE}
     assert set(profiles) == {"https://www.instagram.com/janedoe84", "https://www.linkedin.com/in/jane-doe-123"}
     assert profiles["https://www.instagram.com/janedoe84"].metadata["profile"]["display_name"] == "Jane Doe"

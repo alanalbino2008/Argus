@@ -8,8 +8,10 @@ with the server's keys.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -140,20 +142,66 @@ def build(provider: str, name: str, params: dict[str, Any]) -> tuple[str, dict[s
     return BASES[provider] + path, query
 
 
+# Search engines limit how many searches a key may make each second (Brave's free plan: one). A person
+# search runs several sources at once, so their searches are spaced out here, and a "too many requests"
+# answer is waited out and tried again, instead of the rest of that source's searches being lost.
+RETRIES_ON_429 = 3
+_next_turn: dict[tuple[str, int], float] = {}
+_turn_locks: dict[tuple[str, int], asyncio.Lock] = {}
+
+
+def per_second(provider: str) -> float:
+    """How many requests a second the source allows this server (0: no limit Argus needs to keep to)."""
+    if provider == "web_search":
+        from argus.core.settings import get_settings
+
+        return float(max(1, get_settings().web_search_per_second))
+    return 0.0
+
+
+async def wait_turn(provider: str) -> None:
+    rate = per_second(provider)
+    if rate <= 0:
+        return
+    key = (provider, id(asyncio.get_running_loop()))
+    lock = _turn_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        wait = _next_turn.get(key, 0.0) - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _next_turn[key] = time.monotonic() + 1.05 / rate
+
+
+def _retry_after(resp: Any, attempt: int) -> float:
+    try:
+        value = float((getattr(resp, "headers", None) or {}).get("Retry-After") or 0)
+    except (TypeError, ValueError):
+        value = 0.0
+    return min(10.0, value) if value > 0 else 1.5 * (attempt + 1)
+
+
 async def call_source(http: Any, provider: str, name: str, params: dict[str, Any], key: str) -> dict[str, Any]:
     """Run a lookup against the source itself with ``key`` (the operator's, or the customer's own)."""
     url, query = build(provider, name, params)
     headers = {"Accept": "application/json", **_auth(provider, key)}
-    async with http.get(url, params={**query, **_auth_query(provider, key)}, headers=headers) as resp:
-        if resp.status == 404:
-            return {"not_found": True}
-        if resp.status in (401, 403):
-            raise ConnectError(502, f"{LABELS[provider]} refused the key")
-        if resp.status == 402:
-            raise ConnectError(402, f"{LABELS[provider]}: no credits left on the account")
-        if resp.status == 429:
-            raise ConnectError(503, f"{LABELS[provider]} is rate-limiting requests; try again shortly")
-        if resp.status != 200:
-            raise ConnectError(502, f"{LABELS[provider]} answered {resp.status}")
-        data = await resp.json(content_type=None)
+    for attempt in range(RETRIES_ON_429 + 1):
+        await wait_turn(provider)
+        async with http.get(url, params={**query, **_auth_query(provider, key)}, headers=headers) as resp:
+            if resp.status == 429 and attempt < RETRIES_ON_429 and per_second(provider) > 0:
+                pause = _retry_after(resp, attempt)
+            else:
+                pause = 0.0
+                if resp.status == 404:
+                    return {"not_found": True}
+                if resp.status in (401, 403):
+                    raise ConnectError(502, f"{LABELS[provider]} refused the key")
+                if resp.status == 402:
+                    raise ConnectError(402, f"{LABELS[provider]}: no credits left on the account")
+                if resp.status == 429:
+                    raise ConnectError(503, f"{LABELS[provider]} is rate-limiting requests; try again shortly")
+                if resp.status != 200:
+                    raise ConnectError(502, f"{LABELS[provider]} answered {resp.status}")
+                data = await resp.json(content_type=None)
+                break
+        await asyncio.sleep(pause)
     return data if isinstance(data, dict) else {"items": data}
