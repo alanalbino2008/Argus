@@ -26,3 +26,23 @@
 every page at desktop light, desktop dark and phone size and fails on any WCAG 2.1 AA violation, on a
 page wider than the screen, or on a table outside a scrolling region. It also checks that opening
 "More" keeps the current page and that Escape returns focus to the "More" button.
+
+## The case workspace (1.148.0)
+
+The case page reuses a few shared pieces, all in `argus/web/styles.css` under "case workspace":
+
+| Piece | Used for |
+|---|---|
+| `.case-hero`, `.case-stats` | The case header and its counts |
+| `.case-tabs` | The case's tabs (an ARIA tablist) |
+| `.card-head h2 > svg` | The icon tile in every card heading |
+| `.choice-grid`, `.choice-card` | Picking one of several options (playbooks); `role="radio"` with `aria-checked` |
+| `.plan`, `.steps` | What a choice will do, as numbered steps |
+| `.form-stack`, `.field`, `.check-row` | Forms with labels and tick boxes |
+| `.dropzone` | Choosing a file to upload |
+| `.known-chips` | Known details of a person |
+| `.search-bar` | A row of search options |
+| `details.fold` | Sections that open in place, with an icon, a title and a one-line description |
+| `.cands`, `.cand`, `.score` | Candidates with a score dial and their agreeing and conflicting signals |
+| `.ent`, `.scan-row` | Entities and linked scans |
+| `.empty-hint` | What goes in an empty card |

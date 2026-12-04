@@ -58,18 +58,18 @@ function poll() {
 
 function knownForm(s) {
   const k = s?.known || {};
-  return html`<form id="sj-form" style="display:grid;gap:8px;max-width:640px">
-    <label class="small" for="sj-name">How this person is referred to in the case</label>
+  return html`<form id="sj-form" class="form-stack" style="max-width:640px">
+    <label class="label" for="sj-name">How this person is referred to in the case</label>
     <input class="input" id="sj-name" required maxlength="300" value="${s?.name || ""}" placeholder="e.g. Jane Doe, or Suspect A" autocomplete="off">
-    ${LISTS.map(([key, label, hint]) => html`<label class="small" for="sj-${key}">${label} <span class="muted">(one per line)</span></label>
+    ${LISTS.map(([key, label, hint]) => html`<label class="label" for="sj-${key}" style="margin-bottom:-8px">${label} <span class="muted">(one per line)</span></label>
       <textarea class="input" id="sj-${key}" rows="2" placeholder="${hint}" autocomplete="off">${(k[key] || []).join("\n")}</textarea>`)}
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">
-      <div><label class="small" for="sj-city">Town or city</label><input class="input" id="sj-city" maxlength="200" value="${k.city || ""}"></div>
-      <div><label class="small" for="sj-employer">Employer</label><input class="input" id="sj-employer" maxlength="200" value="${k.employer || ""}"></div>
-      <div><label class="small" for="sj-born">Year of birth</label><input class="input" id="sj-born" inputmode="numeric" maxlength="4" value="${k.birth_year || ""}" placeholder="Only used to rule matches out"></div>
-      <div><label class="small" for="sj-tz">Usual time zone</label><input class="input" id="sj-tz" maxlength="6" value="${k.utc_offset || ""}" placeholder="UTC offset, e.g. +01:00"></div>
+      <div class="field"><label class="label" for="sj-city">Town or city</label><input class="input" id="sj-city" maxlength="200" value="${k.city || ""}"></div>
+      <div class="field"><label class="label" for="sj-employer">Employer</label><input class="input" id="sj-employer" maxlength="200" value="${k.employer || ""}"></div>
+      <div class="field"><label class="label" for="sj-born">Year of birth</label><input class="input" id="sj-born" inputmode="numeric" maxlength="4" value="${k.birth_year || ""}" placeholder="Only used to rule matches out"></div>
+      <div class="field"><label class="label" for="sj-tz">Usual time zone</label><input class="input" id="sj-tz" maxlength="6" value="${k.utc_offset || ""}" placeholder="UTC offset, e.g. +01:00"></div>
     </div>
-    ${s ? "" : html`<label class="small"><input type="checkbox" id="sj-confirm" required> There is a legitimate purpose for researching this person (the case's: ${caseRef.purpose}). They are not a child.</label>`}
+    ${s ? "" : html`<label class="check-row"><input type="checkbox" id="sj-confirm" required><span>There is a legitimate purpose for researching this person (the case's: ${caseRef.purpose}). They are not a child.</span></label>`}
     <p class="error-text" id="sj-error"></p>
     <div><button class="btn primary" type="submit">${s ? "Save known details" : html`${ico("plus")}Add person`}</button>
       ${s ? html` <button class="btn ghost" type="button" data-sj="cancel-edit">Cancel</button>` : people.length ? html` <button class="btn ghost" type="button" data-sj="cancel-edit">Cancel</button>` : ""}</div>
@@ -85,44 +85,74 @@ function readForm() {
       utc_offset: $("#sj-tz").value.trim() || null } };
 }
 
+const CHIP = { names: ["person", "Name"], usernames: ["username", "Username"], emails: ["email", "Email"], phones: ["phone", "Phone"],
+  profiles: ["url", "Account"], websites: ["domain", "Website"], schools: ["organization", "School"], past_employers: ["organization", "Past employer"],
+  city: ["location", "Town"], employer: ["organization", "Employer"], born: ["history", "Born"], "time zone": ["history", "Time zone"] };
+const SITE_NAMES = { "x.com": "X", "twitter.com": "X", "linkedin.com": "LinkedIn", "instagram.com": "Instagram", "threads.net": "Threads",
+  "facebook.com": "Facebook", "github.com": "GitHub", "tiktok.com": "TikTok", "youtube.com": "YouTube", "reddit.com": "Reddit", "t.me": "Telegram" };
+
+/** "https://www.linkedin.com/in/jdoe/" -> ["LinkedIn", "jdoe"]: shorter to read than the address. */
+export function accountName(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^(www|m|uk|[a-z]{2})\./, "");
+    const site = SITE_NAMES[host] || host;
+    const path = u.pathname.split("/").filter(Boolean).filter((p) => !["in", "company", "user", "u", "channel"].includes(p));
+    return [site, (path[0] || "").replace(/^@/, "") || host];
+  } catch { return ["", url]; }
+}
+
 function knownSummary(s) {
   const k = s.known;
   const chips = [...LISTS.flatMap(([key]) => (k[key] || []).map((v) => [key, v])),
-    ...(k.city ? [["city", k.city]] : []), ...(k.employer ? [["employer", k.employer]] : []), ...(k.birth_year ? [["born", `born ${k.birth_year}`]] : []), ...(k.utc_offset ? [["time zone", `UTC${k.utc_offset}`]] : [])];
-  return html`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${chips.length ? chips.map(([key, v]) => html`<span class="pill" title="${key.replace("_", " ")}" style="text-transform:none">${v}</span>`) : html`<span class="muted small">Nothing known yet.</span>`}
-    ${k.photo_hash ? html`<span class="pill ok" title="Only a fingerprint of the photo is kept, to recognise the same picture on a profile">${ico("eye")}Photo</span>` : ""}</div>`;
+    ...(k.city ? [["city", k.city]] : []), ...(k.employer ? [["employer", k.employer]] : []), ...(k.birth_year ? [["born", String(k.birth_year)]] : []), ...(k.utc_offset ? [["time zone", `UTC${k.utc_offset}`]] : [])];
+  const chip = ([key, v]) => {
+    const [icon, label] = CHIP[key] || ["generic", key];
+    if ((key === "profiles" || key === "websites") && safeUrl(v)) {
+      const [site, handle] = accountName(v);
+      return html`<a class="known-chip" href="${v}" target="_blank" rel="noopener noreferrer" title="${v}">${ico(icon)}<em>${site || label}</em><span>${handle}</span></a>`;
+    }
+    return html`<span class="known-chip" title="${label}">${ico(icon)}<em>${label}</em><span>${v}</span></span>`;
+  };
+  return html`<div class="known-chips">${chips.length ? chips.map(chip) : html`<span class="muted small">Nothing known yet.</span>`}
+    ${k.photo_hash ? html`<span class="known-chip ok" title="Only a fingerprint of the photo is kept, to recognise the same picture on a profile">${ico("eye")}<span>Photo</span></span>` : ""}</div>`;
 }
 
 function runView(run) {
   if (!run) return "";
   const done = run.steps.filter((s) => !["pending", "running"].includes(s.status)).length;
-  return html`<details ${run.status === "running" ? "open" : ""} style="margin-top:12px"><summary class="small">
-      <span class="pill ${RUN[run.status] || ""}">${run.status === "running" ? `Searching ${done}/${run.steps.length}…` : run.status}</span>
-      ${run.reason === "watch" ? "Weekly watch" : "Search"} by ${run.by} ${timeAgo(run.started_at)} · route: ${run.route}${run.passive_only ? " · passive only (anonymous case)" : ""} · ${run.new} new</summary>
+  return html`<details class="fold ${run.status === "completed" ? "tone-ok" : run.status === "running" ? "" : "tone-warn"}" ${run.status === "running" ? "open" : ""}><summary>${ico(run.status === "running" ? "search" : "check")}
+      <span class="fold-text"><b>${run.reason === "watch" ? "Weekly watch" : "Last search"}: ${run.new} new</b>
+      <small>${run.by} · ${timeAgo(run.started_at)} · route: ${run.route}${run.passive_only ? " · passive only (anonymous case)" : ""}</small></span>
+      <span class="pill ${RUN[run.status] || ""}">${run.status === "running" ? `Searching ${done}/${run.steps.length}…` : run.status}</span></summary><div>
     ${run.status === "interrupted" ? html`<p class="error-text">The server stopped while this ran. Search again to finish.</p>` : ""}
     ${run.error ? html`<p class="error-text">${run.error}</p>` : ""}
     <div class="list">${run.steps.map((st) => { const [cls, label] = STEP[st.status] || ["", st.status];
       return html`<div class="list-row"><div class="list-main"><div class="list-title">${KIND[st.kind] || st.kind}: ${st.value}</div>
         <div class="list-sub">${st.round > 1 ? `Round ${st.round}, ` : ""}${st.origin}${st.detail ? ` · ${st.detail}` : ""}</div></div><span class="pill ${cls}">${label}</span></div>`; })}</div>
-  </details>`;
+  </div></details>`;
 }
 
 function candidateRow(c) {
-  const [cls, label] = VERDICT[c.verdict] || ["", c.verdict];
+  const [, label] = VERDICT[c.verdict] || ["", c.verdict];
   const decided = c.status !== "open";
-  return html`<tr>
-    <td><span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : cls}">${decided ? c.status : label}</span><div class="muted small">${c.score ?? ""}/100</div></td>
-    <td><b>${c.label}</b>${c.platform ? html` <span class="muted small">${c.platform}</span>` : ""}<div class="muted small">${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
-      ${c.agree?.length ? html`<div class="small" style="color:var(--ok-text)">${ico("check")}${c.agree.join("; ")}</div>` : ""}
-      ${c.conflict?.length ? html`<div class="small error-text">${c.conflict.join("; ")}</div>` : ""}
-      ${c.note ? html`<div class="muted small">Note: ${c.note}</div>` : ""}
-      ${c.capture ? html`<div class="small ${c.capture.status === "failed" ? "error-text" : "muted"}">${ico("shield")}${{ capturing: "Preserving the page as evidence…", done: "Page preserved as evidence (fingerprinted, in the case)", failed: `Page not preserved: ${c.capture.detail || "error"}` }[c.capture.status] || ""}</div>` : ""}</td>
-    <td style="white-space:nowrap">${safeUrl(c.url) ? html`<a href="${c.url}" target="_blank" rel="noopener noreferrer" class="small">${ico("external")}Open</a>` : ""}
-      ${canEdit() && c.status === "open" ? html` <button class="btn sm" data-sj="confirm" data-id="${c.id}" title="It is theirs: add it to the known details and the case">${ico("check")}Theirs</button>
-        <button class="btn sm ghost" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">Not theirs</button>` : ""}
-      ${canEdit() && c.status === "rejected" ? html` <button class="btn sm ghost" data-sj="reopen" data-id="${c.id}">Undo</button>` : ""}
-      ${canEdit() && c.status === "confirmed" && ["profile", "record", "page"].includes(c.kind) ? html` <button class="btn sm ghost" data-sj="read" data-id="${c.id}" title="Claude reads this account and lists what it says about them, each with the exact words, for you to tick">${ico("sparkle")}${c.read ? "Read again" : "Read with Claude"}</button>` : ""}
-      ${c.read ? html`<div class="muted small">Read by Claude ${timeAgo(c.read.at)}: ${c.read.found} new detail${c.read.found === 1 ? "" : "s"}${c.read.dropped ? `, ${c.read.dropped} left out (not quoted exactly)` : ""}</div>` : ""}</td></tr>`;
+  const shownAs = decided ? (c.status === "confirmed" ? "Theirs" : "Not theirs") : label;
+  return html`<div class="cand ${c.status}">
+    <div class="score ${c.verdict || ""}" style="--v:${Math.max(0, Math.min(100, c.score ?? 0))}" role="img" aria-label="Score ${c.score ?? 0} out of 100: ${shownAs}"><span>${c.score ?? "–"}</span></div>
+    <div style="min-width:0">
+      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span></div>
+      <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
+      ${c.agree?.length || c.conflict?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}</div>` : ""}
+      ${c.note ? html`<div class="cand-sub">Note: ${c.note}</div>` : ""}
+      ${c.capture ? html`<div class="small ${c.capture.status === "failed" ? "error-text" : "muted"}">${ico("shield")}${{ capturing: "Preserving the page as evidence…", done: "Page preserved as evidence (fingerprinted, in the case)", failed: `Page not preserved: ${c.capture.detail || "error"}` }[c.capture.status] || ""}</div>` : ""}
+      ${c.read ? html`<div class="cand-sub">Read by Claude ${timeAgo(c.read.at)}: ${c.read.found} new detail${c.read.found === 1 ? "" : "s"}${c.read.dropped ? `, ${c.read.dropped} left out (not quoted exactly)` : ""}</div>` : ""}
+    </div>
+    <div class="cand-acts">${safeUrl(c.url) ? html`<a href="${c.url}" target="_blank" rel="noopener noreferrer" class="btn sm ghost">${ico("external")}Open</a>` : ""}
+      ${canEdit() && c.status === "open" ? html`<button class="btn sm primary" data-sj="confirm" data-id="${c.id}" title="It is theirs: add it to the known details and the case">${ico("check")}Theirs</button>
+        <button class="btn sm" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">${ico("x")}Not theirs</button>` : ""}
+      ${canEdit() && c.status === "rejected" ? html`<button class="btn sm ghost" data-sj="reopen" data-id="${c.id}">Undo</button>` : ""}
+      ${canEdit() && c.status === "confirmed" && ["profile", "record", "page"].includes(c.kind) ? html`<button class="btn sm ghost" data-sj="read" data-id="${c.id}" title="Claude reads this account and lists what it says about them, each with the exact words, for you to tick">${ico("sparkle")}${c.read ? "Read again" : "Read with Claude"}</button>` : ""}</div>
+  </div>`;
 }
 
 function suggestionsView(s) {
@@ -144,24 +174,26 @@ function suggestionsView(s) {
 function learnedView(s) {
   const list = [...(s.learned || [])].reverse();
   if (!list.length) return "";
-  return html`<details style="margin:8px 0" id="sj-learned"><summary class="small"><b>${ico("sparkle")}What Argus learned (${list.length})</b></summary>
+  return html`<details class="fold tone-ok" id="sj-learned"><summary>${ico("sparkle")}<span class="fold-text"><b>What Argus learned</b><small>Details added from accounts you confirmed</small></span><span class="count">${list.length}</span></summary><div>
     <p class="muted small" style="margin:4px 0 8px">Details added from accounts you confirmed. They score what is found and, apart from schools and past employers, start new searches. Forget one that is wrong: it is taken out of the known details and not suggested again.</p>
     <div class="list">${list.map((x) => html`<div class="list-row" style="align-items:flex-start"><div class="list-main">
       <div class="list-title"><span class="muted">${x.label}:</span> <span style="word-break:break-all">${x.value}</span></div>
       <div class="list-sub"><span class="pill ${x.via === "claude" ? "accent" : ""}" style="text-transform:none">${VIA[x.via] || x.via}</span> ${x.why}${x.from ? `, from ${x.from}` : ""} · ${x.by}, ${timeAgo(x.at)}</div></div>
       ${canEdit() ? html`<button class="btn sm ghost" data-sj="forget" data-id="${x.id}" aria-label="Forget ${x.label}: ${x.value}">Forget</button>` : ""}</div>`)}</div>
-  </details>`;
+  </div></details>`;
 }
 
 const DOSSIER_SECTIONS = [["established", "Established"], ["likely", "Likely, not confirmed"], ["conflicts", "Conflicts"]];
 
-function deeperView(s) {
-  return html`<details data-sj-load="graph" style="margin-top:12px"><summary class="small"><b>Graph</b></summary><div data-sj-panel="graph"><p class="muted small">Loading…</p></div></details>
-    <details data-sj-load="groups" style="margin-top:8px"><summary class="small"><b>Groups: accounts that seem to share an owner</b></summary><div data-sj-panel="groups"><p class="muted small">Loading…</p></div></details>
-    <details data-sj-load="timeline" style="margin-top:8px"><summary class="small"><b>Timeline of their online life</b></summary><div data-sj-panel="timeline"><p class="muted small">Loading…</p></div></details>
-    <details data-sj-load="associates" style="margin-top:8px"><summary class="small"><b>Other people connected</b></summary><div data-sj-panel="associates"><p class="muted small">Loading…</p></div></details>
-    <details data-sj-load="breaches" style="margin-top:8px"><summary class="small"><b>${ico("shield")}Breaches & reused passwords</b></summary><div data-sj-panel="breaches"><p class="muted small">Loading…</p></div></details>
-    <details data-sj-load="dossier" style="margin-top:8px"><summary class="small"><b>${ico("sparkle")}AI dossier</b></summary><div data-sj-panel="dossier"><p class="muted small">Loading…</p></div></details>`;
+const DEEPER = [["graph", "graph", "Graph", "Everything known and found, and how it connects", ""],
+  ["groups", "persona", "Groups", "Accounts that seem to share an owner", ""],
+  ["timeline", "history", "Timeline of their online life", "Dated accounts, records and when they are active", ""],
+  ["associates", "person", "Other people connected", "Co-authors, fellow officers, people their accounts mention", ""],
+  ["breaches", "breach", "Breaches & reused passwords", "Where their addresses and usernames leaked", "tone-warn"],
+  ["dossier", "sparkle", "AI dossier", "A cited draft written by the AI analyst", "tone-ai"]];
+
+function deeperView() {
+  return html`${DEEPER.map(([key, icon, title, sub, tone]) => html`<details class="fold ${tone}" data-sj-load="${key}"><summary>${ico(icon)}<span class="fold-text"><b>${title}</b><small>${sub}</small></span></summary><div data-sj-panel="${key}"><p class="muted small">Loading…</p></div></details>`)}`;
 }
 
 function timelinePanel(t) {
@@ -287,20 +319,19 @@ function subjectCard(s) {
         <button class="btn sm ghost" data-sj="watch" title="Search again every week and raise an alert when new candidates turn up">${ico("eye")}${s.watch ? "Stop watching" : "Watch weekly"}</button>
         <button class="btn sm ghost icon" data-sj="delete" aria-label="Remove this person">${ico("trash")}</button></span>` : ""}</div>
     ${knownSummary(s)}
-    ${learnedView(s)}
-    ${canEdit() ? html`<label class="small" title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}> Preserve likely candidates' pages after each search</label>` : ""}
     ${s.watch ? html`<p class="muted small">${ico("eye")}Watched: next search ${formatDate(s.next_watch_at)}.${s.last_watch ? ` Last: ${s.last_watch.outcome}${s.last_watch.detail ? ` (${s.last_watch.detail})` : ""}.` : ""}</p>` : ""}
-    ${canEdit() && !running ? html`<div class="small" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+    ${canEdit() && !running ? html`<div class="search-bar" role="group" aria-label="Search options">
       <label><input type="checkbox" id="sj-run-confirm"> Legitimate purpose (${caseRef.purpose})</label>
-      <label>Follow what is found <select class="select" id="sj-rounds" style="max-width:170px"><option value="1">known details only</option><option value="2" selected>one step further</option><option value="3">two steps further</option></select></label>
-      <label><input type="checkbox" id="sj-fresh"> Search everything again</label></div>` : ""}
+      <label>Follow what is found <select class="select" id="sj-rounds"><option value="1">known details only</option><option value="2" selected>one step further</option><option value="3">two steps further</option></select></label>
+      <label><input type="checkbox" id="sj-fresh"> Search everything again</label>
+      <label title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}> Preserve likely candidates' pages</label></div>`
+      : canEdit() ? html`<label class="check-row" title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}><span>Preserve likely candidates' pages after each search</span></label>` : ""}
     ${suggestionsView(s)}
-    ${runView(s.run)}
-    ${deeperView(s)}
-    <div class="card-head" style="margin-top:16px"><h3>Candidates</h3>
+    <div class="folds">${runView(s.run)}${learnedView(s)}${deeperView(s)}</div>
+    <div class="card-head" style="margin-top:20px;flex-wrap:wrap"><h3>Candidates</h3>
       <div class="segmented" role="group" aria-label="Candidates shown">${[["open", `To review (${s.counts.open})`], ["confirmed", `Theirs (${s.counts.confirmed})`], ["rejected", `Not theirs (${s.counts.rejected})`], ["all", "All"]].map(([k, label]) => html`<button class="${filter === k ? "active" : ""}" aria-pressed="${filter === k}" data-sj="filter" data-id="${k}">${label}</button>`)}</div></div>
-    <p class="muted small">Each is scored against what is known: the same name, photo, town or employer, links to a known account, a known address shown on it. These are possibilities, never identifications: confirm only what you have checked.</p>
-    ${shown.length ? html`<div style="overflow-x:auto"><table class="table"><tbody>${shown.map(candidateRow)}</tbody></table></div>`
+    <p class="intro">Each is scored against what is known: the same name, photo, town or employer, links to a known account, a known address shown on it. These are possibilities, never identifications: confirm only what you have checked.</p>
+    ${shown.length ? html`<div class="cands">${shown.map(candidateRow)}</div>`
       : html`<p class="muted small">${s.run ? "Nothing here." : "Search from what is known to find candidates."} Sources are incomplete, so this is not proof of absence.</p>`}
   </div>`;
 }
@@ -309,7 +340,7 @@ function draw() {
   if (!el) return;
   setHTML(el, html`<div class="card card-pad">
     <div class="card-head"><h2>${ico("persona")}People</h2>${canEdit() && !editing ? html`<button class="btn sm ghost" data-sj="new">${ico("plus")}Person</button>` : ""}</div>
-    <p class="muted small">Enter everything already known about a person (names, usernames, email addresses, phone numbers, account links, town, employer) and Argus searches from all of it at once, through this case's route${caseRef.opsec_mode === "anonymous" ? ", using passive sources only (anonymous case)" : ""}. What it finds is scored against what you know, for you to confirm or reject.</p>
+    <p class="intro">Enter everything already known about a person (names, usernames, email addresses, phone numbers, account links, town, employer) and Argus searches from all of it at once, through this case's route${caseRef.opsec_mode === "anonymous" ? ", using passive sources only (anonymous case)" : ""}. What it finds is scored against what you know, for you to confirm or reject.</p>
     ${people.length > 1 ? html`<div class="segmented" role="group" aria-label="Person">${people.map((p) => html`<button class="${current?.id === p.id ? "active" : ""}" aria-pressed="${current?.id === p.id}" data-sj="pick" data-id="${p.id}">${p.name}${p.counts.open ? ` (${p.counts.open})` : ""}</button>`)}</div>` : ""}
     ${editing && canEdit() ? html`<div style="margin-top:12px">${knownForm(current && people.length && editing === "edit" ? current : null)}</div>` : ""}
   </div>${current && editing !== true ? subjectCard(current) : ""}`);

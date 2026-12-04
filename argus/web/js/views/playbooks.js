@@ -72,7 +72,7 @@ function runCard(r) {
   const book = catalogue.find((p) => p.id === r.playbook);
   const brief = r.steps.find((s) => s.kind === "brief" && s.brief)?.brief;
   return html`<div class="card card-pad" style="margin-top:16px">
-    <div class="card-head"><h2>${book?.name || r.playbook}: ${r.seed}</h2>
+    <div class="card-head"><h2>${ico(BOOK_ICON[r.playbook] || "paths")}${book?.name || r.playbook}: ${r.seed}</h2>
       <span><span class="pill ${RUN[r.status] || ""}">${r.status}</span>
       ${r.status === "running" && canEdit() ? html` <button class="btn sm ghost" data-pb="cancel" data-id="${r.id}">Stop</button>` : ""}</span></div>
     <p class="muted small">Started by ${r.created_by} ${timeAgo(r.created_at)}${r.finished_at ? ` · finished ${formatDate(r.finished_at)}` : ""} · route: ${r.options.route}${r.options.passive_only ? " · passive only (anonymous case)" : ""}</p>
@@ -88,26 +88,30 @@ function runCard(r) {
   </div>`;
 }
 
+const BOOK_ICON = { company_due_diligence: "organization", person_background: "person", online_identity: "username", email_footprint: "email",
+  crypto_trail: "generic", website_background: "domain", phone_lookup: "phone" };
+
 function startCard() {
   const book = catalogue.find((p) => p.id === chosen);
   const running = runs.some((r) => r.status === "running");
   return html`<div class="card card-pad">
     <div class="card-head"><h2>${ico("paths")}Playbooks</h2></div>
-    <p class="muted small">The standard steps of an investigation, run for you in order from one starting point. Each scan is linked to this case and uses its route${caseRef.opsec_mode === "anonymous" ? "; this case is anonymous, so only passive sources are used" : ""}. Findings are written to the case as a note.</p>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:12px 0" role="radiogroup" aria-label="Playbook">
-      ${catalogue.map((p) => html`<button type="button" class="note" role="radio" aria-checked="${p.id === chosen}" data-pb="choose" data-id="${p.id}"
-        style="text-align:left;cursor:pointer;${p.id === chosen ? "outline:2px solid var(--accent)" : ""}"><b>${p.name}</b><div class="muted small">${p.when}</div></button>`)}
+    <p class="intro">The standard steps of an investigation, run for you in order from one starting point. Each scan is linked to this case and uses its route${caseRef.opsec_mode === "anonymous" ? "; this case is anonymous, so only passive sources are used" : ""}. Findings are written to the case as a note.</p>
+    <div class="choice-grid" role="radiogroup" aria-label="Playbook">
+      ${catalogue.map((p) => html`<button type="button" class="choice-card" role="radio" aria-checked="${p.id === chosen ? "true" : "false"}" data-pb="choose" data-id="${p.id}">
+        <span class="choice-icon">${ico(BOOK_ICON[p.id] || "paths")}</span><span><b>${p.name}</b><small>${p.when}</small></span></button>`)}
     </div>
-    ${book ? html`<p>${book.summary}</p>
-      <ol class="small">${book.steps.map((s) => html`<li>${s.title}${s.unavailable.length ? html` <span class="muted">(needs a key: ${s.unavailable.join(", ")})</span>` : ""}</li>`)}</ol>
-      ${canEdit() ? html`<form id="pb-form" style="display:grid;gap:8px;max-width:520px">
-        <label class="small" for="pb-seed">Starting point</label>
-        <input class="input" id="pb-seed" required maxlength="253" placeholder="${book.when.split(",")[0]}" autocomplete="off">
-        <label class="small"><input type="checkbox" id="pb-confirm" required> There is a legitimate purpose for this (the case's: ${caseRef.purpose})</label>
-        ${analystOn ? html`<label class="small"><input type="checkbox" id="pb-brief"> End with an AI briefing. This sends the case's material to Anthropic, the company that makes Claude${caseRef.opsec_mode === "anonymous" ? html`, <b>including what you know about the subjects of this anonymous case</b>` : ""}.</label>` : ""}
+    ${book ? html`<div class="plan">
+      <p>${book.summary}</p>
+      <ol class="steps">${book.steps.map((s) => html`<li><span>${s.title}</span>${s.unavailable.length ? html`<span class="needs" title="Add these keys in the owner console to include this step">needs a key: ${s.unavailable.join(", ")}</span>` : ""}</li>`)}</ol>
+      ${canEdit() ? html`<form id="pb-form" class="form-stack">
+        <div class="field"><label class="label" for="pb-seed">Starting point</label>
+          <input class="input" id="pb-seed" required maxlength="253" placeholder="${book.when.split(",")[0]}" autocomplete="off"></div>
+        <label class="check-row"><input type="checkbox" id="pb-confirm" required><span>There is a legitimate purpose for this (the case's: ${caseRef.purpose})</span></label>
+        ${analystOn ? html`<label class="check-row"><input type="checkbox" id="pb-brief"><span>End with an AI briefing. This sends the case's material to Anthropic, the company that makes Claude${caseRef.opsec_mode === "anonymous" ? html`, <b>including what you know about the subjects of this anonymous case</b>` : ""}.</span></label>` : ""}
         <p class="error-text" id="pb-error"></p>
-        <div><button class="btn primary" type="submit" ${running ? "disabled" : ""}>${running ? "A playbook is running…" : html`${ico("search")}Run ${book.name}`}</button></div>
-      </form>` : ""}` : ""}
+        <div class="actions"><button class="btn primary" type="submit" ${running ? "disabled" : ""}>${running ? "A playbook is running…" : html`${ico("search")}Run ${book.name}`}</button></div>
+      </form>` : ""}</div>` : ""}
   </div>`;
 }
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.148.0] — A clearer, livelier case workspace
+
+### Changed
+- **Case header**: the case's title sits beside a coloured case mark with its status, route, tags and
+  restrictions as chips; the purpose, authorisation, who opened it and when are one tidy line with icons;
+  the actions and status sit on the right; and a strip counts evidence, entities, notes, scans and
+  watched accounts at a glance.
+- **Case tabs** are an underlined tab bar with an icon for each (Overview, Timeline, Link chart, Map,
+  People, Data, Playbooks, AI analyst), and scroll sideways on a phone.
+- **Overview**: each card has an icon and a count; entities show their type with an icon and their
+  facts, without internal ids; linked scans show what kind of target they are; empty cards explain
+  what goes there.
+- **People**: what is known shows as labelled chips with icons, and account links read as
+  "LinkedIn · jdoe" (and open the profile) instead of long addresses. The search options are one bar.
+  The last search, what Argus learned, the graph, groups, timeline, other people, breaches and the AI
+  dossier are sections with an icon and a one-line description that open in place. Each candidate is a
+  card with a score dial coloured by how likely it is, what agrees and what conflicts as green and red
+  tags, and the Theirs / Not theirs buttons; on a phone the buttons move below.
+- **Playbooks**: the playbooks are cards with an icon, and the chosen one is highlighted; its steps are
+  numbered, with any key a step needs marked beside it; the form has proper labels.
+- **Data**: the file to import is chosen from a drop area showing the formats accepted and, once
+  chosen, the file's name; the authorisation shows as a badge; the fields are labelled.
+- Icons next to text across the app now sit on the text's centre line instead of riding above it.
+
 ## [1.147.0] — Clearer navigation and pages that fit every screen
 
 ### Changed

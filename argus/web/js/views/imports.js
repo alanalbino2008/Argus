@@ -36,7 +36,7 @@ function analysisView(a) {
   const head = html`<tr><th>${money ? "Counterparty" : "Number, address or account"}</th><th>Records</th>${money ? html`<th>Paid in</th><th>Paid out</th>` : ""}<th>First / last</th><th>In the case</th></tr>`;
   const max = Math.max(1, ...Object.values(a.hours_utc || {}));
   return html`<div class="card card-pad" style="margin-top:16px">
-    <div class="card-head"><h2>${a.import.label}: ${a.import.filename}</h2><span class="muted small">evidence ${a.evidence.id}</span></div>
+    <div class="card-head"><h2>${ico("report")}${a.import.label}: ${a.import.filename}</h2><span class="muted small">evidence ${a.evidence.id}</span></div>
     <p class="small">${a.records} records${a.from ? ` from ${when(a.from)} to ${when(a.to)}` : ""} · ${Object.entries(a.types).map(([k, n]) => `${n} ${k}`).join(", ")}</p>
     ${canEdit() && ["cdr", "ufdr"].includes(a.import.kind) ? html`<button class="btn sm" data-imp-cells="${a.evidence.id}" title="Look up the mobile cells used (MCC-MNC-LAC-CI) and put their approximate areas on the case map">${ico("search")}Place the cells on the map</button>` : ""}
     ${Object.keys(a.hours_utc || {}).length ? html`<div role="img" aria-label="Records by hour" style="display:flex;align-items:flex-end;gap:2px;height:50px">${Array.from({ length: 24 }, (_, h) => html`<div title="${h}:00: ${(a.hours_utc[String(h)] || 0)}" style="flex:1;background:var(--accent);opacity:.75;height:${Math.round(((a.hours_utc[String(h)] || 0) / max) * 100)}%;min-height:1px"></div>`)}</div><div class="muted small">Records by hour of the day, 00:00 to 23:00 (the time zone of the records)</div>` : ""}
@@ -53,24 +53,33 @@ function draw() {
   const authorised = Boolean((caseRef.authorization || "").trim());
   setHTML(el, html`<div class="card card-pad">
     <div class="card-head"><h2>${ico("download")}Data</h2></div>
-    <p class="muted small">Import data obtained lawfully for this case: call detail records, bank or payment statements, contact lists and Cellebrite UFDR phone extractions. The file is kept as evidence with its fingerprint and chain of custody, its records beside it, and they are compared with the numbers, addresses, usernames and names already in the case.</p>
+    <p class="intro">Import data obtained lawfully for this case: call detail records, bank or payment statements, contact lists and Cellebrite UFDR phone extractions. The file is kept as evidence with its fingerprint and chain of custody, its records beside it, and they are compared with the numbers, addresses, usernames and names already in the case.</p>
     ${!authorised ? html`<p class="error-text">Record the case's legal authorisation (warrant, court order or ticket) before importing: these files hold other people's communications and money.</p>
       ${canEdit() ? html`<form id="imp-auth" style="display:flex;gap:8px;flex-wrap:wrap;max-width:560px"><input id="imp-auth-value" class="input" style="flex:1" maxlength="300" required placeholder="e.g. Production order 2026/0412"><button class="btn" type="submit">${ico("shield")}Record it</button></form>` : ""}`
-      : html`<p class="muted small">${ico("shield")}Authorisation: ${caseRef.authorization}</p>`}
-    ${canEdit() && authorised && caseRef.status === "open" ? html`<form id="imp-form" style="display:grid;gap:8px;max-width:560px">
-      <input type="file" id="imp-file" class="input" required accept=".csv,.tsv,.txt,.xlsx,.ufdr,.zip">
-      <select id="imp-kind" class="select">${KINDS.map(([k, label]) => html`<option value="${k}">${label}</option>`)}</select>
-      <input id="imp-note" class="input" maxlength="500" placeholder="Note (e.g. where it came from, the disclosure reference)">
+      : html`<div class="auth-line">${ico("shield")}Authorisation: ${caseRef.authorization}</div>`}
+    ${canEdit() && authorised && caseRef.status === "open" ? html`<form id="imp-form" class="form-stack">
+      <label class="dropzone"><span class="choice-icon">${ico("download")}</span><span><b id="imp-file-name">Choose a file or drop it here</b>
+        <small>CSV, TSV, TXT, Excel (.xlsx) or a Cellebrite UFDR (.ufdr, .zip)</small></span>
+        <input type="file" id="imp-file" required accept=".csv,.tsv,.txt,.xlsx,.ufdr,.zip" aria-label="File to import"></label>
+      <div class="field"><label class="label" for="imp-kind">What it is</label>
+        <select id="imp-kind" class="select">${KINDS.map(([k, label]) => html`<option value="${k}">${label}</option>`)}</select></div>
+      <div class="field"><label class="label" for="imp-note">Note <span class="muted">(optional)</span></label>
+        <input id="imp-note" class="input" maxlength="500" placeholder="Where it came from, the disclosure reference"></div>
       <p class="error-text" id="imp-error"></p>
-      <div><button class="btn primary" type="submit">${ico("plus")}Import</button></div></form>` : ""}
+      <div class="actions"><button class="btn primary" type="submit">${ico("plus")}Import</button></div></form>` : ""}
     ${imports.length ? html`<div class="list" style="margin-top:12px">${imports.map((i) => html`<div class="list-row clickable" data-imp="${i.id}">
       <div class="list-main"><div class="list-title">${i.data_import.label}: ${i.data_import.filename}</div>
       <div class="list-sub">${i.data_import.records} records · ${i.captured_by} · ${formatDate(i.captured_at)}</div></div>${ico("external")}</div>`)}</div>`
-      : html`<p class="muted small" style="margin-top:12px">Nothing imported yet.</p>`}
+      : html`<div class="empty-hint" style="margin-top:16px">${ico("info")}<span>Nothing imported yet.</span></div>`}
   </div>${opened ? analysisView(opened) : ""}`);
 }
 
 export function initImports(root) {
+  root.addEventListener("change", (e) => {
+    if (e.target.id !== "imp-file") return;
+    const name = $("#imp-file-name");
+    if (name) name.textContent = e.target.files[0]?.name || "Choose a file or drop it here";
+  });
   on(root, "click", "[data-imp-cells]", async (e, btn) => {
     e.preventDefault();
     btn.disabled = true;

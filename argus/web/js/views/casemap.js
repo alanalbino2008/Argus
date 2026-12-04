@@ -55,7 +55,7 @@ function allBuckets(first, last, scale) {
 function drawTimeline(el) {
   const all = tl.entries;
   if (!all.length) {
-    setHTML(el, html`<div class="card card-pad"><p class="muted">Nothing dated yet. Events you add, captures, account changes, linked scans and the dates inside photos all appear here.</p></div>`);
+    setHTML(el, html`<div class="card card-pad"><div class="card-head"><h2>${ico("history")}Timeline</h2></div><p class="muted">Nothing dated yet. Events you add, captures, account changes, linked scans and the dates inside photos all appear here.</p></div>`);
     return;
   }
   const counts = Object.fromEntries(Object.keys(KIND).map((k) => [k, all.filter((e) => e.kind === k).length]));

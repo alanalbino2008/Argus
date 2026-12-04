@@ -82,7 +82,7 @@ function timeline() {
 function evidenceCard(c) {
   const shot = c.files.find((f) => f.name === "screenshot.png" || /\.(png|jpe?g|gif|webp)$/i.test(f.name));
   return html`<div class="card card-pad evidence-card">
-    ${shot ? html`<img class="evidence-thumb" data-thumb="${c.id}" data-file="${shot.name}" alt="Screenshot of ${c.title || c.url || "evidence"}">` : html`<div class="evidence-thumb none">${ico("report")}</div>`}
+    ${shot ? html`<img class="evidence-thumb" data-thumb="${c.id}" data-file="${shot.name}" alt="Screenshot of ${c.title || c.url || "evidence"}">` : html`<div class="evidence-thumb none">${ico("report")}<span>No screenshot</span></div>`}
     <div style="min-width:0">
       <b>${c.title || c.url || "Evidence"}</b>
       ${c.url ? html`<div class="mono small" style="overflow-wrap:anywhere">${c.url}</div>` : ""}
@@ -105,16 +105,21 @@ function entities() {
   const people = current.items.filter((i) => i.kind === "entity");
   const byId = Object.fromEntries(people.map((p) => [p.id, p]));
   const links = current.items.filter((i) => i.kind === "link" && byId[i.data.from] && byId[i.data.to]);
-  if (!people.length) return html`<p class="muted small">Add people, accounts, addresses and other entities, or send them here from the graph.</p>`;
+  if (!people.length) return html`<div class="empty-hint">${ico("info")}<span>Add people, accounts, addresses and other entities, or send them here from the graph.</span></div>`;
   return html`${people.map((p) => {
     const attrs = Object.entries(p.data.attributes || {});
     const mine = links.filter((l) => l.data.from === p.id);
-    return html`<div class="entity-card">
-      <div style="display:flex;justify-content:space-between;gap:8px"><div><span class="pill">${p.data.type}</span> <a href="#" data-act="profile" data-id="${p.id}" title="Open the full profile"><b>${p.data.value}</b></a>${p.data.protected ? html` <span class="pill warn" title="Not named on the link chart, left out of suggestions and profiling, never sent to the AI analyst">${ico("shield")}Protected</span>` : ""}</div>
-        ${canEdit() ? html`<button class="btn sm ghost icon" data-act="del-item" data-id="${p.id}" aria-label="Remove ${p.data.value}">${ico("trash")}</button>` : ""}</div>
-      ${attrs.length ? html`<dl class="kv small" style="margin-top:6px">${attrs.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>` : ""}
-      ${p.body ? html`<p class="small" style="margin:6px 0 0">${p.body}</p>` : ""}
-      ${mine.map((l) => html`<div class="small" style="margin-top:4px">→ ${l.data.label || (kinds?.kinds.find((k) => k.kind === l.data.relation)?.label) || "linked to"} <b>${byId[l.data.to].data.value}</b> <span class="muted">(${l.data.confidence})</span></div>`)}
+    const facts = attrs.filter(([k]) => k !== "subject");
+    return html`<div class="ent">
+      <span class="ent-icon">${ico(ENTITY_ICON[p.data.type] || "generic")}</span>
+      <div class="ent-main">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><div class="ent-type">${p.data.type}${p.data.protected ? html` <span class="pill warn" title="Not named on the link chart, left out of suggestions and profiling, never sent to the AI analyst">${ico("shield")}Protected</span>` : ""}</div>
+          <a href="#" data-act="profile" data-id="${p.id}" title="Open the full profile"><b>${p.data.value}</b></a></div>
+          ${canEdit() ? html`<button class="btn sm ghost icon" data-act="del-item" data-id="${p.id}" aria-label="Remove ${p.data.value}">${ico("trash")}</button>` : ""}</div>
+        ${facts.length ? html`<div class="ent-facts">${facts.map(([k, v]) => html`<span><b>${k.replace(/_/g, " ")}</b>${v}</span>`)}</div>` : ""}
+        ${p.body ? html`<div class="ent-body">${p.body}</div>` : ""}
+        ${mine.map((l) => html`<div class="small" style="margin-top:4px">→ ${l.data.label || (kinds?.kinds.find((k) => k.kind === l.data.relation)?.label) || "linked to"} <b>${byId[l.data.to].data.value}</b> <span class="muted">(${l.data.confidence})</span></div>`)}
+      </div>
     </div>`;
   })}`;
 }
@@ -166,43 +171,66 @@ function caseMenu() {
   ];
 }
 
+const TABS = [["overview", "Overview", "layout"], ["timeline", "Timeline", "history"], ["chart", "Link chart", "graph"], ["map", "Map", "location"],
+  ["people", "People", "persona"], ["data", "Data", "download"], ["playbooks", "Playbooks", "paths"], ["analyst", "AI analyst", "sparkle"]];
+const STATUS_TONE = { open: "ok", closed: "", archived: "" };
+
+function caseHero(c) {
+  const count = (kind) => c.items.filter((i) => i.kind === kind).length;
+  const stats = [["eye", c.captures.length, "Evidence"], ["persona", count("entity"), "Entities"], ["report", count("note"), "Notes"],
+    ["search", count("scan"), "Scans"], ["bell", watches.length, "Watched"]];
+  return html`<section class="case-hero" aria-label="Case">
+    <a href="#" data-act="back" class="back">← All cases</a>
+    <div class="case-hero-top">
+      <div class="case-id"><span class="case-mark">${ico("report")}</span>
+        <div style="min-width:0"><h1>${c.title}</h1>
+          <div class="case-chips"><span class="pill ${STATUS_TONE[c.status] || ""}">${c.status}</span>${safetyPills(c)}
+            ${c.restricted ? html`<span class="pill" title="Only the owner and members can open it">${ico("shield")}Restricted</span>` : ""}
+            ${c.legal_hold ? html`<span class="pill high" title="${c.legal_hold_note || "On legal hold"}${c.legal_hold_by ? ` (by ${c.legal_hold_by})` : ""}">Legal hold</span>` : ""}
+            ${c.tags.map((t) => html`<span class="pill accent" style="text-transform:none">#${t}</span>`)}</div></div></div>
+      ${canEdit() ? html`<div class="case-actions">
+        <button class="btn sm primary" data-act="capture">${ico("eye")}Capture a page</button>
+        <button class="btn sm" data-act="upload">${ico("plus")}Add evidence file</button>
+        <button class="btn sm" data-act="case-report" title="The whole case in one HTML file that opens offline in any browser">${ico("report")}Case report</button>
+        <button class="btn sm" id="case-more" type="button">More${ico("chevron")}</button>
+        <select class="select" data-act-select="status" aria-label="Case status">${["open", "closed", "archived"].map((s) => html`<option value="${s}" ${c.status === s ? "selected" : ""}>${s[0].toUpperCase() + s.slice(1)}</option>`)}</select>
+      </div>` : ""}
+    </div>
+    <p class="case-purpose">${c.purpose}</p>
+    <div class="case-meta">${c.authorization ? html`<span>${ico("shield")}Authorisation: ${c.authorization}</span>` : ""}
+      <span>${ico("person")}Opened by ${c.created_by}</span><span>${ico("history")}${timeAgo(c.created_at)}</span>
+      ${c.restricted ? html`<span>${ico("eye")}Visible to ${[c.created_by, ...c.members].join(", ")}</span>` : ""}</div>
+    <div class="case-stats">${stats.map(([icon, n, label]) => html`<div class="case-stat">${ico(icon)}<div><b>${n}</b><span>${label}</span></div></div>`)}</div>
+  </section>`;
+}
+
+const ENTITY_ICON = { person: "person", organisation: "organization", username: "username", account: "persona", email: "email", phone: "phone",
+  domain: "domain", ip: "asn", address: "location", location: "location", document: "report", wallet: "generic", vehicle: "generic", other: "generic" };
+
 function renderCase() {
   const c = current;
   const notes = c.items.filter((i) => i.kind === "note");
   const scans = c.items.filter((i) => i.kind === "scan");
+  const head = (icon, title, n, actions = "") => html`<div class="card-head"><h2>${ico(icon)}${title}${n ? html` <span class="count">${n}</span>` : ""}</h2>${actions}</div>`;
   setHTML(root, html`<div class="page">
-    <div class="page-head stacked">
-      <div><a href="#" data-act="back" class="muted small">← All cases</a>
-        <h1 style="margin-top:4px">${c.title} ${c.restricted ? html`<span class="pill" style="vertical-align:middle">${ico("shield")}Restricted</span>` : ""}
-          ${c.legal_hold ? html`<span class="pill high" style="vertical-align:middle" title="${c.legal_hold_note || "On legal hold"}${c.legal_hold_by ? ` (by ${c.legal_hold_by})` : ""}">Legal hold</span>` : ""}</h1>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">${safetyPills(c)}</div>
-        <p>${c.purpose}</p>${c.authorization ? html`<p class="muted small">${ico("shield")}Authorisation: ${c.authorization}</p>` : ""}
-        <p class="muted small">Opened by ${c.created_by} ${timeAgo(c.created_at)}${c.restricted ? ` · visible to ${[c.created_by, ...c.members].join(", ")}` : ""}${c.tags.length ? ` · ${c.tags.join(", ")}` : ""}</p></div>
-      <div class="page-actions">
-        ${canEdit() ? html`<button class="btn sm primary" data-act="capture">${ico("eye")}Capture a page</button>
-          <button class="btn sm" data-act="upload">${ico("plus")}Add evidence file</button>
-          <button class="btn sm" data-act="case-report" title="The whole case in one HTML file that opens offline in any browser">${ico("report")}Case report</button>
-          <button class="btn sm" id="case-more" type="button">More${ico("chevron")}</button>
-          <select class="select" data-act-select="status" aria-label="Case status" style="max-width:130px">${["open", "closed", "archived"].map((s) => html`<option value="${s}" ${c.status === s ? "selected" : ""}>${s}</option>`)}</select>` : ""}
-      </div>
-    </div>
-    <div class="segmented" role="tablist" aria-label="Case views" style="margin-bottom:16px">${[["overview", "Overview"], ["timeline", "Timeline"], ["chart", "Link chart"], ["map", "Map"], ["people", "People"], ["data", "Data"], ["playbooks", "Playbooks"], ["analyst", "AI analyst"]].map(([k, label]) => html`<button class="${caseTab === k ? "active" : ""}" role="tab" aria-selected="${caseTab === k}" data-case-tab="${k}">${label}</button>`)}</div>
+    ${caseHero(c)}
+    <div class="case-tabs" role="tablist" aria-label="Case views">${TABS.map(([k, label, icon]) => html`<button class="${caseTab === k ? "active" : ""}" role="tab" aria-selected="${caseTab === k}" data-case-tab="${k}">${ico(icon)}${label}</button>`)}</div>
     ${caseTab !== "overview" ? html`<div id="case-view"><p class="muted">Loading…</p></div>` : html`
     <div class="grid" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start" id="case-layout">
       <div>
-        <div class="card card-pad"><div class="card-head"><h2>Evidence</h2><span class="muted small">${c.captures.length}</span></div>
-          ${c.captures.length ? c.captures.slice().reverse().map(evidenceCard) : html`<p class="muted small">Capture a page before it changes or disappears: Argus keeps the response, a full-page screenshot, the text and a fingerprint of each, and records who handled it.</p>`}</div>
-        <div class="card card-pad" style="margin-top:16px"><div class="card-head"><h2>Notes</h2>${canEdit() ? html`<button class="btn sm ghost" data-act="note">${ico("plus")}Note</button>` : ""}</div>
+        <div class="card card-pad">${head("eye", "Evidence", c.captures.length)}
+          ${c.captures.length ? c.captures.slice().reverse().map(evidenceCard) : html`<div class="empty-hint">${ico("info")}<span>Capture a page before it changes or disappears: Argus keeps the response, a full-page screenshot, the text and a fingerprint of each, and records who handled it.</span></div>`}</div>
+        <div class="card card-pad" style="margin-top:16px">${head("report", "Notes", notes.length, canEdit() ? html`<button class="btn sm ghost" data-act="note">${ico("plus")}Note</button>` : "")}
           ${notes.length ? notes.slice().reverse().map((n) => html`<div class="note"><div style="display:flex;justify-content:space-between"><b>${n.title}</b>${canEdit() ? html`<button class="btn sm ghost icon" data-act="del-item" data-id="${n.id}" aria-label="Delete note">${ico("trash")}</button>` : ""}</div>
-            <p style="white-space:pre-wrap;margin:4px 0">${n.body}</p><div class="muted small">${n.created_by} · ${timeAgo(n.created_at)}</div></div>`) : html`<p class="muted small">Leads, hypotheses, what was checked and what is still open.</p>`}</div>
+            <p style="white-space:pre-wrap;margin:4px 0">${n.body}</p><div class="muted small">${n.created_by} · ${timeAgo(n.created_at)}</div></div>`) : html`<div class="empty-hint">${ico("info")}<span>Leads, hypotheses, what was checked and what is still open.</span></div>`}</div>
       </div>
       <div>
-        <div class="card card-pad"><div class="card-head"><h2>People & entities</h2>${canEdit() ? html`<span><button class="btn sm ghost" data-act="entity">${ico("plus")}Entity</button><button class="btn sm ghost" data-act="link">Link</button><button class="btn sm ghost" data-act="import-people" title="People and accounts found by this case's scans">From scans</button></span>` : ""}</div>${entities()}</div>
-        <div class="card card-pad" style="margin-top:16px"><div class="card-head"><h2>Timeline</h2>${canEdit() ? html`<button class="btn sm ghost" data-act="event">${ico("plus")}Event</button>` : ""}</div>${timeline()}</div>
-        <div class="card card-pad" style="margin-top:16px"><div class="card-head"><h2>Scans</h2>${canEdit() ? html`<button class="btn sm ghost" data-act="scan">${ico("plus")}Link a scan</button>` : ""}</div>
-          ${scans.length ? scans.map((s) => html`<div class="list-row clickable" data-open-scan="${s.data.investigation_id}"><div class="list-main"><div class="list-title">${s.data.target}</div><div class="list-sub">linked ${timeAgo(s.created_at)}</div></div>${ico("external")}</div>`) : html`<p class="muted small">Link investigations that belong to this case.</p>`}</div>
-        <div class="card card-pad" style="margin-top:16px" id="watch-card"><div class="card-head"><h2>Watched accounts</h2>${canEdit() ? html`<button class="btn sm ghost" data-act="watch">${ico("eye")}Watch</button>` : ""}</div>
-          ${watches.length ? html`<div class="list">${watches.map(watchRow)}</div>` : html`<p class="muted small">Watch the subject's accounts: every change to their name, bio, links or picture lands on the timeline, and the profile can be captured as evidence each time.</p>`}</div>
+        <div class="card card-pad">${head("persona", "People & entities", c.items.filter((i) => i.kind === "entity").length, canEdit() ? html`<span><button class="btn sm ghost" data-act="entity">${ico("plus")}Entity</button><button class="btn sm ghost" data-act="link">Link</button><button class="btn sm ghost" data-act="import-people" title="People and accounts found by this case's scans">From scans</button></span>` : "")}${entities()}</div>
+        <div class="card card-pad" style="margin-top:16px">${head("history", "Timeline", 0, canEdit() ? html`<button class="btn sm ghost" data-act="event">${ico("plus")}Event</button>` : "")}${timeline()}</div>
+        <div class="card card-pad" style="margin-top:16px">${head("search", "Scans", scans.length, canEdit() ? html`<button class="btn sm ghost" data-act="scan">${ico("plus")}Link a scan</button>` : "")}
+          ${scans.length ? scans.map((s) => html`<div class="scan-row" role="link" tabindex="0" data-open-scan="${s.data.investigation_id}"><span class="ent-icon">${ico(/^https?:/.test(s.data.target) ? "url" : s.data.target.includes("@") ? "email" : /^[\w.-]+\.[a-z]{2,}$/i.test(s.data.target) ? "domain" : "username")}</span><div class="list-main"><div class="list-title">${s.data.target}</div><div class="list-sub">linked ${timeAgo(s.created_at)}</div></div>${ico("external")}</div>`) : html`<div class="empty-hint">${ico("info")}<span>Link investigations that belong to this case.</span></div>`}</div>
+        <div class="card card-pad" style="margin-top:16px" id="watch-card">${head("bell", "Watched accounts", watches.length, canEdit() ? html`<button class="btn sm ghost" data-act="watch">${ico("eye")}Watch</button>` : "")}
+          ${watches.length ? html`<div class="list">${watches.map(watchRow)}</div>` : html`<div class="empty-hint">${ico("info")}<span>Watch the subject's accounts: every change to their name, bio, links or picture lands on the timeline, and the profile can be captured as evidence each time.</span></div>`}</div>
       </div>
     </div>`}
   </div>`);
@@ -559,6 +587,7 @@ export function initCases(el, actions) {
   onState("workspace", () => { cases = null; current = null; });
   on(root, "click", "[data-open-case]", (_e, btn) => openCase(btn.dataset.openCase).catch((err) => toast(err.message, "error")));
   on(root, "click", "[data-open-scan]", (e, row) => { e.preventDefault(); actions.open(row.dataset.openScan); });
+  on(root, "keydown", "[data-open-scan]", (e, row) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); actions.open(row.dataset.openScan); } });
   on(root, "click", "[data-open-entity]", (e, link) => { e.preventDefault(); showEntity(actions, link.dataset.inv, link.dataset.openEntity); });
   root.addEventListener("change", async (e) => {
     if (e.target.dataset?.actSelect !== "status") return;

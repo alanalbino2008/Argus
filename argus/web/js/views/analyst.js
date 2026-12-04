@@ -103,7 +103,7 @@ const VIEWS = { brief: briefView, extract: extractView, report: reportView };
 function draw() {
   if (!el) return;
   if (!status.available) {
-    setHTML(el, html`<div class="card card-pad"><h2>${ico("sparkle")}AI analyst</h2>
+    setHTML(el, html`<div class="card card-pad"><div class="card-head"><h2>${ico("sparkle")}AI analyst</h2></div>
       <p>The AI analyst reads this case (notes, entities, events and the text of its evidence) and briefs you, suggests next steps, finds names and dates in documents, and drafts reports.</p>
       <p class="muted">To use it, sign in to an Argus account (it is paid for with Argus credits) or set your own Claude API key: <code>ARGUS_ANTHROPIC_API_KEY</code>.</p></div>`);
     return;
