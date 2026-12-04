@@ -24,6 +24,9 @@
   search runs several sources at once: Brave refused most of them ("too many requests") and each source
   gave up on its remaining searches, so a search found far less than it should. Searches are now spaced
   out to the plan's rate, and a refused one is waited out and tried again.
+- A fresh install (`pip install argus-osint`) answered every request with an error since
+  opentelemetry-api 1.46 (released 4 December 2026), which FastAPI's telemetry isn't compatible with
+  yet. It is now kept below 1.46. Docker images were not affected (they use the locked versions).
 - Schools and past employers were only used to score what was found, never searched; they are now
   searched with the name. The town and employer were searched only together (so only pages naming both
   were found); each is now searched on its own.

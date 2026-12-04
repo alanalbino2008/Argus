@@ -21,6 +21,9 @@ classifiers = [
 ]
 dependencies = [
     "fastapi>=0.115.0",
+    # opentelemetry-api 1.46 made get_logger's arguments keyword-only; FastAPI's telemetry still passes
+    # them by position, so every request failed. Until FastAPI follows, keep the API below 1.46.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.30.0",
     "pydantic>=2.7.0",
     "networkx>=3.2.0",
