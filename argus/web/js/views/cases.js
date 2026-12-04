@@ -60,12 +60,12 @@ function renderList() {
     ${cases.some((c) => c.review_due) ? html`<div class="callout warn" style="margin-bottom:12px">${ico("history")}<span><b>${cases.filter((c) => c.review_due).length} case(s) haven't been touched in a long time.</b> Data protection law expects you to keep personal information only while you need it: close, export or delete the ones you've finished with.</span></div>` : ""}
     ${!cases.length ? html`<div class="card">${empty("report", "No cases yet", canEdit() ? "Create a case to start an evidence record." : "Cases shared with you will appear here.",
         canEdit() ? html`<button class="btn primary" data-act="new-case">${ico("plus")}New case</button><button class="btn" data-act="investigate">${ico("person")}Investigate a person</button>` : "")}</div>`
-      : html`<div class="case-grid">${cases.map((c) => html`<button class="card card-pad case-card" data-open-case="${c.id}">
+      : html`<div class="case-grid">${cases.map((c) => html`<div class="case-tile"><button class="card card-pad case-card" data-open-case="${c.id}">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${c.title}</b>
           <span>${c.restricted ? html`<span class="pill" title="Only the owner and members can open it">${ico("shield")}Restricted</span>` : ""} ${anonymous(c) ? html`<span class="pill ok">Anonymous</span>` : ""} ${c.review_due ? html`<span class="pill warn" title="Untouched for a long time: keep it only if you still need it">Review</span>` : ""} <span class="pill ${c.status === "open" ? "accent" : ""}">${c.status}</span></span></div>
         <p class="muted small" style="margin:6px 0">${c.purpose}</p>
         <div class="muted small">${c.counts.entity || 0} people & entities · ${c.counts.evidence || 0} evidence · ${c.counts.note || 0} notes · updated ${timeAgo(c.updated_at)}</div>
-      </button>`)}</div>`}
+      </button>${canEdit() && !c.legal_hold ? html`<button class="btn sm ghost icon case-del" data-del-case="${c.id}" aria-label="Delete case ${c.title}" title="Delete case">${ico("trash")}</button>` : ""}</div>`)}</div>`}
   </div>`);
 }
 
@@ -147,6 +147,14 @@ function watchRow(w) {
 }
 
 // The less frequent case actions, in one "More" menu. Each runs the same action as the old button did.
+/** Ask, then delete a case. True when it was deleted. */
+async function deleteCase(c) {
+  if (!(await confirmDialog({ title: `Delete “${c.title}”?`, message: "Its notes, people, timeline and evidence files are deleted for good. This is recorded in the audit log.", confirm: "Delete case", danger: true }))) return false;
+  await api.del(`/api/cases/${enc(c.id)}`);
+  toast("Case deleted", "success");
+  return true;
+}
+
 function runAct(act) {
   const b = document.createElement("button");
   b.hidden = true;
@@ -193,6 +201,7 @@ function caseHero(c) {
         <button class="btn sm" data-act="upload">${ico("plus")}Add evidence file</button>
         <button class="btn sm" data-act="case-report" title="The whole case in one HTML file that opens offline in any browser">${ico("report")}Case report</button>
         <button class="btn sm" id="case-more" type="button">More${ico("chevron")}</button>
+        ${c.legal_hold ? "" : html`<button class="btn sm danger" data-act="delete-case" title="Delete this case for good">${ico("trash")}Delete</button>`}
         <select class="select" data-act-select="status" aria-label="Case status">${["open", "closed", "archived"].map((s) => html`<option value="${s}" ${c.status === s ? "selected" : ""}>${s[0].toUpperCase() + s.slice(1)}</option>`)}</select>
       </div>` : ""}
     </div>
@@ -585,6 +594,11 @@ export function initCases(el, actions) {
     $(`#${prefix}-egress`).addEventListener("change", () => prefix === "safety" && syncSafety(prefix));
   });
   onState("workspace", () => { cases = null; current = null; });
+  on(root, "click", "[data-del-case]", async (e, btn) => {
+    e.preventDefault();
+    const c = cases.find((x) => x.id === btn.dataset.delCase);
+    try { if (c && (await deleteCase(c))) refresh(); } catch (err) { toast(err.message, "error"); }
+  });
   on(root, "click", "[data-open-case]", (_e, btn) => openCase(btn.dataset.openCase).catch((err) => toast(err.message, "error")));
   on(root, "click", "[data-open-scan]", (e, row) => { e.preventDefault(); actions.open(row.dataset.openScan); });
   on(root, "keydown", "[data-open-scan]", (e, row) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); actions.open(row.dataset.openScan); } });
@@ -599,9 +613,7 @@ export function initCases(el, actions) {
     try {
       if (act === "back") { current = null; return refresh(); }
       if (act === "delete-case") {
-        if (!(await confirmDialog({ title: `Delete “${current.title}”?`, message: "Its notes, people, timeline and evidence files are deleted for good. This is recorded in the audit log.", confirm: "Delete case", danger: true }))) return;
-        await api.del(`/api/cases/${enc(current.id)}`);
-        toast("Case deleted", "success");
+        if (!(await deleteCase(current))) return;
         current = null;
         return refresh();
       }

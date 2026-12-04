@@ -261,10 +261,11 @@ async def start(app: Any, case: dict[str, Any], subject: dict[str, Any], princip
     settings = app.state.settings
     route = route_for(settings, case, None)  # 409 if it would expose an anonymous case
     data = await app.state.subjects.data(subject["id"]) or {}
-    first = S.searches(data.get("known") or {}, set() if fresh else set(data.get("searched") or []))
+    first = S.searches(data.get("known") or {}, set() if fresh else S.searched_keys(data), _available())
     if not first:
-        raise HTTPException(status_code=409, detail="Everything known about this person has already been searched. "
-                                                    "Add a detail, confirm a candidate, or search again from the start")  # fmt: skip
+        raise HTTPException(status_code=409, detail="Everything known about this person has already been searched with "
+                                                    "every source set up. Add a detail, confirm a candidate, or search "
+                                                    "everything again")  # fmt: skip
     for search in first:
         if search["kind"] == "website" and not settings.allow_private_targets:
             try:
@@ -312,6 +313,7 @@ class SubjectRun:
         self.app, self.subject_id, self.run_id, self.case, self.reason = app, subject_id, run_id, case, reason
         self.principal, self.workspace_id, self.route, self.rounds = principal, workspace_id, route, rounds
         self.new_ids: list[str] = []
+        self.available: set[str] | None = None  # the sources that can run here, set when the run starts
 
     async def _change(self, fn: Any) -> Any:
         _, result = await self.app.state.subjects.change(self.subject_id, fn)
@@ -386,7 +388,7 @@ class SubjectRun:
             await self._finish("failed", str(exc))
 
     async def _run(self) -> None:
-        available = _available()
+        available = self.available = _available()
         while True:
 
             def next_step(row: SubjectRow, data: dict[str, Any]) -> tuple[int, dict[str, Any]] | bool | None:
@@ -428,7 +430,8 @@ class SubjectRun:
                 new = S.merge(data["candidates"], found, skip=skip, known=data.get("known") or {})
                 learned = S.from_known_accounts(data, found)  # what the person's own accounts show
                 self.new_ids += [c["id"] for c in new]
-                searched = list(dict.fromkeys([*(data.get("searched") or []), step["key"]]))
+                done = step.get("done") or S.done_key(step, data.get("known") or {}, self.available)
+                searched = list(dict.fromkeys([*(data.get("searched") or []), done]))
                 data["searched"] = searched[-500:]
                 run["steps"][index].update(status=status, detail=detail + (f"; {len(new)} new" if found else "")
                                            + (f"; {learned} to learn from your known accounts" if learned else ""),
@@ -447,10 +450,10 @@ class SubjectRun:
             if run is None:
                 return False
             last = max((s["round"] for s in run["steps"]), default=1)
-            searched = set(data.get("searched") or []) | {s["key"] for s in run["steps"]}
+            searched = S.searched_keys(data) | {s["key"] for s in run["steps"]}
             added = 0
             # Details that became known while this ran (a confirmation, an accepted suggestion): search them too.
-            for search in S.searches(data.get("known") or {}, searched):
+            for search in S.searches(data.get("known") or {}, searched, self.available):
                 if len(run["steps"]) >= MAX_SEARCHES:
                     break
                 searched.add(search["key"])
@@ -465,7 +468,10 @@ class SubjectRun:
                 if cand["id"] not in self.new_ids:
                     continue
                 follow = S.follow_up(cand)
-                if follow is None or follow["key"] in searched or len(run["steps"]) >= MAX_SEARCHES:
+                if follow is None or len(run["steps"]) >= MAX_SEARCHES:
+                    continue
+                follow["done"] = S.done_key(follow, data.get("known") or {}, self.available)
+                if follow["key"] in searched or follow["done"] in searched:
                     continue
                 searched.add(follow["key"])
                 run["steps"].append({**follow, "round": last + 1, "status": "pending", "detail": ""})
@@ -694,7 +700,7 @@ async def _search_new(request: Request, case: dict[str, Any], subject: dict[str,
                       reason: str) -> dict[str, Any]:  # fmt: skip
     """Search whatever is known but not searched yet. A search already running picks it up itself."""
     data = await request.app.state.subjects.data(subject["id"]) or {}
-    if not S.searches(data.get("known") or {}, set(data.get("searched") or [])):
+    if not S.searches(data.get("known") or {}, S.searched_keys(data), _available()):
         return subject
     if subject["status"] == "running":
         return {**subject, "search_note": "The search already running will search it too"}

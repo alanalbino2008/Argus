@@ -367,7 +367,15 @@ export function initSubjects(root, changed) {
       const path = `${base()}/${enc(current.id)}`;
       if (sj === "run") {
         if (!$("#sj-run-confirm")?.checked) return toast("Confirm there is a legitimate purpose first", "error");
-        current = await api.post(`${path}/run`, { confirmed: true, rounds: Number($("#sj-rounds").value), fresh: $("#sj-fresh").checked });
+        const body = { confirmed: true, rounds: Number($("#sj-rounds").value), fresh: $("#sj-fresh").checked };
+        try {
+          current = await api.post(`${path}/run`, body);
+        } catch (err) {
+          // Nothing new to search: offer to search everything again (new sources and techniques run too).
+          if (err.status !== 409 || body.fresh || !/already been searched/.test(err.message)) throw err;
+          if (!(await confirmDialog({ title: "Search everything again?", message: "Everything known about this person has already been searched with every source set up. Search it all again from the start? Pages change, so new results can turn up.", confirm: "Search everything again" }))) return;
+          current = await api.post(`${path}/run`, { ...body, fresh: true });
+        }
         toast("Searching from everything known: candidates appear below as they are found", "success");
         draw();
         return poll();

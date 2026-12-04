@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.150.0] — Deeper person searches, searching again when something changes, and deleting cases
+
+### Added
+- **More search techniques from what is known**: the name together with each known username (pages that
+  tie the two together); a long name's short form ("Alan Albino Pathippillil" as "Alan Pathippillil")
+  with the town and employer and on LinkedIn; and an email address's own part (`jane.example84@...`)
+  looked for as a handle on TikTok, Reddit, GitHub, link-in-bio pages and other sites. Handles in known
+  profile links (an Instagram link, say) are searched as usernames too. Up to 18 searches for a name.
+- **Delete a case** from the case list (the bin on each case) and from the case header (**Delete**),
+  as well as the **More** menu. It still asks first, is recorded in the audit log, and isn't offered for
+  a case on legal hold.
+
+### Changed
+- **Search from what is known searches again when something changes.** A detail was searched once and
+  never again, so adding a key (a new source), a school or an employer, or a new Argus technique, didn't
+  search it again: you got "Everything known about this person has already been searched". A detail now
+  counts as searched only with the same sources and details; when any change, it is searched again.
+- When nothing has changed, the case page asks **Search everything again?** instead of just showing the
+  message.
+
+### Fixed
+- The open **Last search** panel no longer spills past the right edge of the card (with a horizontal
+  scroll bar) while a search runs with long page addresses.
+
 ## [1.149.0] — Person searches find more: search dorks, and no searches lost to rate limits
 
 ### Added

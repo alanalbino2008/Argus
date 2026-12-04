@@ -146,3 +146,43 @@ def test_the_rate_is_set_in_the_owner_console():
 
     field = next(f for f in FIELDS if f.name == "web_search_per_second")
     assert field.section == "sources" and field.kind == "int"
+
+
+def test_a_detail_is_searched_again_when_its_sources_or_details_change():
+    known = S.clean_known({"names": ["Jane Example"], "usernames": ["jane_ex"], "city": "Leeds"})
+    sources = {"web_mentions", "username_hunter"}
+    first = S.searches(known, set(), sources)
+    done = {s["done"] for s in first}
+    assert S.searches(known, done, sources) == []  # nothing new: nothing to search
+    assert {s["kind"] for s in S.searches(known, done, sources | {"person_dorks"})} == {
+        "name",
+        "username",
+    }  # a new technique
+    with_school = {**known, "schools": ["Leeds College"]}
+    assert [s["kind"] for s in S.searches(with_school, done, sources)] == [
+        "name",
+        "username",
+    ]  # searched with the school
+    assert S.searches(known, done | {"name:jane example"}, sources) == []
+    # records from before this (plain keys) don't count as searched: those details are searched once more
+    assert (
+        len(S.searches(known, S.searched_keys({"searched": ["name:jane example", "username:jane_ex"]}), sources)) == 2
+    )
+
+
+def test_more_techniques_from_what_is_known():
+    plan = [
+        q for _, q in name_plan("Alan Albino Pathippillil", {**HINTS, "usernames": ["_alan.albino_", "alanalbino"]})
+    ]
+    assert '"Alan Albino Pathippillil" "_alan.albino_"' in plan  # the name with a known handle
+    assert '"Alan Pathippillil" "Royal Mail"' in plan and '"Alan Pathippillil" site:linkedin.com/in' in plan
+    assert len(plan) <= MAX_SEARCHES
+    module = PersonDorksModule()
+    _, pattern = module.plan(Entity.create(EntityType.PERSON, "Alan Albino Pathippillil"), {})
+    assert pattern.search("Alan Pathippillil - Royal Mail") and pattern.search("Alan Albino Pathippillil")
+    email_plan, handle = module.plan(Entity.create(EntityType.EMAIL, "jane.example84@gmail.com"), {})
+    assert "site:tiktok.com" in email_plan[0][1] and '"jane.example84"' in email_plan[0][1]
+    assert handle.search("tiktok.com/@jane.example84") and not handle.search("jane.example845")
+    assert module.plan(Entity.create(EntityType.EMAIL, "info@acme.example"), {}) == ([], None)
+    known = S.clean_known({"usernames": ["jane_ex"], "profiles": ["https://www.instagram.com/_jane.ex_/"]})
+    assert S.hints(known)["usernames"] == ["jane_ex", "_jane.ex_"]

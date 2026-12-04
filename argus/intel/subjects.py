@@ -59,7 +59,7 @@ SEARCHES: dict[str, dict[str, Any]] = {
                  "variants": True},
     "email": {"type": EntityType.EMAIL, "modules": ("email_recon", "hibp", "pgp_keyserver", "username_hunter",
                                                     "github_hunter", "profile_enricher", "web_mentions",
-                                                    "git_identity"), "depth": 2},
+                                                    "git_identity", "person_dorks"), "depth": 2},
     "phone": {"type": EntityType.PHONE, "modules": ("phone_recon", "web_mentions"), "depth": 1},
     "name": {"type": EntityType.PERSON, "modules": ("companies_house", "offshore_leaks", "sanctions_screen",
                                                     "name_guesser", "public_records", "web_mentions", "person_dorks", "social_pages",
@@ -260,22 +260,49 @@ def hints(known: dict[str, Any]) -> dict[str, Any]:
     for field in ("schools", "past_employers"):  # searched with the name, one at a time (person_dorks)
         if known.get(field):
             out[field] = [str(v) for v in known[field]][:5]
+    handles = [*(known.get("usernames") or []), *(h for h in map(handle_from_url, known.get("profiles") or []) if h)]
+    if handles:  # searched together with the name (person_dorks)
+        out["usernames"] = list(dict.fromkeys(str(h) for h in handles))[:5]
     if known.get("birth_year"):
         out["birth_year"] = int(known["birth_year"])
     return out
 
 
-def searches(known: dict[str, Any], searched: set[str]) -> list[dict[str, Any]]:
-    """What a run searches: every known identifier not searched before (profile links by their handle)."""
+def search_signature(kind: str, known: dict[str, Any], available: set[str] | None) -> str:
+    """What a search of one detail depends on: the sources that can run for it here, and for a name or a
+    username the other details searched with it (town, employer, schools). When any of these changes (a
+    source is set up, a school is added, a new Argus adds a technique), the detail is searched again."""
+    parts = sorted(m for m in SEARCHES[kind]["modules"] if available is None or m in available)
+    if kind in ("name", "username"):
+        parts += [str(known.get("city") or "").lower(), str(known.get("employer") or "").lower()]
+        parts += sorted(str(v).lower() for v in [*(known.get("schools") or []), *(known.get("past_employers") or [])])
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
+
+
+def done_key(search: dict[str, Any], known: dict[str, Any], available: set[str] | None) -> str:
+    return f"{search['key']}#{search_signature(search['kind'], known, available)}"
+
+
+def searched_keys(data: dict[str, Any]) -> set[str]:
+    """The searches done, each with what it was done with (older records without it count as not done)."""
+    return {k for k in data.get("searched") or [] if "#" in k}
+
+
+def searches(known: dict[str, Any], searched: set[str], available: set[str] | None = None) -> list[dict[str, Any]]:
+    """What a run searches: every known identifier not searched before with the same sources and details
+    (profile links by their handle). ``searched`` holds done keys (``key#signature``) and, within a run, the
+    plain keys of the searches already queued."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
 
     def add(kind: str, value: str, origin: str) -> None:
         key = key_of(kind, value)
-        if key in searched or key in seen:
+        search = {"kind": kind, "value": value, "key": key, "origin": origin}
+        done = done_key(search, known, available)
+        if key in searched or done in searched or key in seen:
             return
         seen.add(key)
-        out.append({"kind": kind, "value": value, "key": key, "origin": origin})
+        out.append({**search, "done": done})
 
     for name in known.get("names") or []:
         add("name", name, "known")

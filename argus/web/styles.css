@@ -1441,3 +1441,13 @@ details.fold.tone-ai > summary > svg:first-child { background: color-mix(in srgb
 .grid > .field + .field { margin-top: 0; }
 .form-stack .field + .field { margin-top: 0; }
 .cand-title .pill { text-transform: none; }
+/* Grid items size to their content by default: a long unbroken line (a search step's address) would widen
+   the whole section past the card. Keep them within it. */
+.folds, .cands, .choice-grid { grid-template-columns: minmax(0, 1fr); }
+.choice-grid { grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); }
+details.fold, .cand { min-width: 0; }
+details.fold .list-title { white-space: normal; overflow-wrap: anywhere; }
+/* delete a case from the list (1.150.0) */
+.case-tile { position: relative; display: flex; min-width: 0; }
+.case-tile > .case-card { flex: 1; min-width: 0; padding-right: 48px; }
+.case-tile > .case-del { position: absolute; right: 10px; bottom: 10px; color: var(--sev-critical-text); }

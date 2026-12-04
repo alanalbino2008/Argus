@@ -16,6 +16,9 @@ kind of site where people like them appear. This module runs that plan through t
 * **school, college and university sites** (``site:ac.uk``, ``site:sch.uk``, ``site:edu``) when a
   school is known: results, prizes, newsletters, alumni pages;
 * **communities** (Reddit, Medium, GitHub, SoundCloud, Pinterest...);
+* the name with **each known username** (pages that tie the two together), and a long name's short form
+  ("Alan Albino Pathippillil" as "Alan Pathippillil") with the town and employer and on LinkedIn;
+* for an **email address**: its own part (``jane.example84``) as a handle on other sites;
 * for a **username**: the handle on the sites people reuse handles on (TikTok, Pinterest, Reddit,
   SoundCloud, Twitch, GitHub, YouTube, Snapchat, VSCO, Spotify, Steam) and link-in-bio pages, and pages
   titled with it.
@@ -41,7 +44,7 @@ from argus.core.models import Entity, EntityType, Relation, ScanConfig
 from argus.modules.base import BaseModule
 from argus.modules.identity.web_mentions import MAX_QUERY, kind_of, mention_entities, name_pattern
 
-MAX_SEARCHES = 14
+MAX_SEARCHES = 18
 MAX_HANDLE_SEARCHES = 3
 MAX_CONTEXT = 8  # known details searched with the name, one at a time
 MAX_KEPT = 30
@@ -51,6 +54,8 @@ DIRECTORIES = ("rocketreach.co", "theorg.com", "zoominfo.com", "crunchbase.com",
 EDUCATION = ("ac.uk", "sch.uk", "edu")
 COMMUNITIES = ("reddit.com", "medium.com", "github.com", "soundcloud.com", "pinterest.com", "quora.com",
                "twitch.tv", "tumblr.com", "vsco.co", "substack.com")  # fmt: skip
+GENERIC_LOCAL = {"info", "contact", "admin", "hello", "sales", "support", "office", "enquiries", "mail", "team",
+                 "noreply", "no-reply", "accounts", "billing", "help", "jobs", "careers", "press", "media"}  # fmt: skip
 HANDLE_SITES = ("tiktok.com", "pinterest.com", "reddit.com", "soundcloud.com", "twitch.tv", "github.com",
                 "youtube.com", "snapchat.com", "vsco.co", "open.spotify.com", "steamcommunity.com", "tumblr.com")  # fmt: skip
 
@@ -79,11 +84,33 @@ def context_of(hints: dict[str, Any]) -> list[str]:
     return out[:MAX_CONTEXT]
 
 
+def short_name(name: str) -> str:
+    """The first and last of three or more names ("Alan Albino Pathippillil" -> "Alan Pathippillil"): how
+    people with middle names are often listed. "" when the name has fewer words."""
+    words = name.split()
+    return f"{words[0]} {words[-1]}" if len(words) >= 3 else ""
+
+
+def handles_of(hints: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for value in hints.get("usernames") or []:
+        handle = str(value).strip().lstrip("@")
+        if re.fullmatch(r"[A-Za-z0-9._-]{3,40}", handle) and handle.lower() not in {h.lower() for h in out}:
+            out.append(handle)
+    return out[:3]
+
+
 def name_plan(name: str, hints: dict[str, Any]) -> list[tuple[str, str]]:
     """(what it looks for, the search) for a person's name."""
     quoted = f'"{name}"'
     context = context_of(hints)
     plan = [(f"with {c}", f'{quoted} "{c}"') for c in context]
+    # Pages that give both the name and a known handle tie the two together.
+    plan += [(f"with the username {h}", f'{quoted} "{h}"') for h in handles_of(hints)]
+    short = short_name(name)
+    if short:
+        plan += [(f"as {short} with {c}", f'"{short}" "{c}"') for c in context[:2]]
+        plan.append((f"as {short} on LinkedIn", f'"{short}" site:linkedin.com/in'))
     plan += [
         ("pages titled with the name", f"intitle:{quoted}"),
         ("LinkedIn profiles", f"{quoted} site:linkedin.com/in"),
@@ -111,7 +138,7 @@ class PersonDorksModule(BaseModule):
         "each known town, employer and school, LinkedIn, Facebook, link-in-bio pages, directories, school sites "
         "and communities, and a username on the sites handles are reused on (search engine; own key)"
     )
-    supported_entity_types: ClassVar[list[EntityType]] = [EntityType.PERSON, EntityType.USERNAME]
+    supported_entity_types: ClassVar[list[EntityType]] = [EntityType.PERSON, EntityType.USERNAME, EntityType.EMAIL]
     third_party_safe = True  # asks a search engine; never contacts the pages or the person
     timeout_factor = 4.0  # many searches, spaced out to keep within the search plan's rate
     attack_techniques = ("T1593.002",)
@@ -128,8 +155,20 @@ class PersonDorksModule(BaseModule):
             name = " ".join(entity.value.replace('"', " ").split())
             if len(name.split()) < 2 or len(name) > 80:
                 return [], None  # a single word finds everyone
-            return name_plan(name, hints), name_pattern(name)
+            short = short_name(name)
+            pattern = name_pattern(name)
+            if short:
+                pattern = re.compile(f"(?:{pattern.pattern})|(?:{name_pattern(short).pattern})", re.I)
+            return name_plan(name, hints), pattern
         handle = entity.value.strip().lstrip("@")
+        if entity.type == EntityType.EMAIL:
+            # The address's own part is often the person's handle elsewhere (jane.example84@... -> jane.example84).
+            handle = handle.split("@", 1)[0].split("+", 1)[0]
+            if len(handle) < 5 or handle.isdigit() or handle.lower() in GENERIC_LOCAL:
+                return [], None
+            return handle_plan(handle)[:2], re.compile(
+                r"(?<![A-Za-z0-9])@?" + re.escape(handle) + r"(?![A-Za-z0-9])", re.I
+            )
         if not re.fullmatch(r"[A-Za-z0-9._-]{3,40}", handle):
             return [], None
         return handle_plan(handle), re.compile(r"(?<![A-Za-z0-9])@?" + re.escape(handle) + r"(?![A-Za-z0-9])", re.I)
