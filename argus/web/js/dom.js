@@ -35,6 +35,27 @@ export function trusted(markup) {
 export function setHTML(el, content) {
   if (!(content instanceof SafeHTML)) throw new TypeError("setHTML requires html`` output");
   el.innerHTML = content.value;
+  scrollableTables(el);
+}
+
+// Wide tables scroll sideways on their own instead of widening the page (phones), and the scrolling area can be
+// reached and scrolled with the keyboard. Every table on every page gets this, whatever view rendered it.
+export function scrollableTables(root) {
+  for (const table of root.querySelectorAll("table.table")) {
+    let box = table.parentElement;
+    if (!box?.classList.contains("table-scroll")) {
+      box = document.createElement("div");
+      box.className = "table-scroll";
+      table.replaceWith(box);
+      box.append(table);
+    }
+    if (box.hasAttribute("role")) continue;
+    const card = box.closest(".card, section, .modal, .page");
+    const heading = card?.querySelector("h1, h2, h3, h4, .card-title");
+    box.setAttribute("role", "region");
+    box.setAttribute("tabindex", "0");
+    box.setAttribute("aria-label", table.getAttribute("aria-label") || heading?.textContent.trim().slice(0, 80) || "Table");
+  }
 }
 
 export const $ = (sel, root = document) => root.querySelector(sel);

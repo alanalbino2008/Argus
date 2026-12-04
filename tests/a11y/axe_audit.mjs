@@ -54,6 +54,14 @@ try {
       await page.goto(`${base}/#/${view}`);
       await settle(page);
       results[`${label}:${view}`] = await audit(page);
+      // Every page fits the screen: wide tables scroll inside their own keyboard-reachable region instead.
+      const layout = await page.evaluate(() => ({
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        bare: [...document.querySelectorAll(".view table.table")]
+          .filter((t) => !t.parentElement.matches(".table-scroll[role=region][tabindex='0'][aria-label]")).length,
+      }));
+      assert.ok(layout.overflow <= 0, `${label}:${view} is wider than the screen by ${layout.overflow}px`);
+      assert.equal(layout.bare, 0, `${label}:${view} has a table outside a scrolling region`);
     }
     if (label === "desktop-light") {
       await page.keyboard.press("Control+k");

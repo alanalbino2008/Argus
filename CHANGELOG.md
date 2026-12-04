@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.147.0] — Clearer navigation and pages that fit every screen
+
+### Changed
+- **Navigation on a wide screen** (1200px and up) is a labelled sidebar grouped as Investigate,
+  Monitoring and Risk & compliance, with the Argus name; narrower screens keep the compact rail and
+  phones the bottom tabs. The page you're on is announced to screen readers (`aria-current`), and
+  "More" lights up only when that page isn't in the rail.
+- **The top bar names the page you're on.** An investigation's name and progress show on the
+  investigation pages (Overview, Graph, Paths, People) or while a scan runs, not on Cases or Settings.
+- **Page headers and actions wrap** instead of being squeezed; dialogs, buttons and segmented controls
+  wrap on narrow screens; dialogs fit a phone's screen; form fields use 16px text on phones so the
+  browser doesn't zoom in while typing; buttons are at least 40px tall on phones.
+- **Every table on every page** (the app and the owner console) scrolls sideways inside its own area
+  on a narrow screen instead of widening the page, and that area can be reached and scrolled with the
+  keyboard.
+- **Cases** lead with "New case"; the home page keeps its section links on phones.
+
+### Added
+- A "Skip to page content" button for keyboard users, and the account button names who is signed in.
+- The accessibility audit now also fails when a page is wider than the screen at any size, when a
+  table isn't in a scrolling region, or when the "More" sheet loses your place.
+
 ## [1.146.0] — LinkedIn without SocialFetch, and learning from your own accounts
 
 ### Added
