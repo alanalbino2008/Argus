@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.146.0] — LinkedIn without SocialFetch, and learning from your own accounts
+
+### Added
+- **LinkedIn, X and Facebook profiles without a SocialFetch key** (`profile_snippets`): these networks
+  show Argus a sign-in page, so before, a LinkedIn profile given as a known detail gave nothing unless
+  SocialFetch was set up. Argus now asks the web search engine (your Brave key, or credits) about that
+  exact profile and keeps what its result shows: for LinkedIn the name, headline, current employer,
+  education and location. Results for any other profile (a namesake) are never used. At most 5 searches
+  per scan; with a SocialFetch key, the whole profile is read instead.
+- LinkedIn profiles found by web search get the same details from their result.
+
+### Fixed
+- **Learning from the person's own accounts.** A profile given as a known detail was searched, but what
+  it showed (town, employer, schools, links to other accounts) was never offered, because it wasn't a
+  new candidate. It is now offered as suggestions to tick, marked "your known account", like a
+  confirmed account's.
+
 ## [1.145.1] — The app loads after an upgrade
 
 ### Fixed

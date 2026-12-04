@@ -713,6 +713,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`profile_history`** | `SOCIAL_PROFILE` | Archived copies of a profile: how long it has existed, earlier names and bios, and accounts it once linked to |
 | **`social_pages`** | `USERNAME, SOCIAL_PROFILE` | Public profile pages on Instagram, Facebook, Threads, TikTok, Snapchat, YouTube, Telegram and Pinterest: the name, bio and picture they show without signing in |
 | **`profile_viewer`** | `SOCIAL_PROFILE, USERNAME` | Public LinkedIn, X, Facebook and Instagram profiles that show automated visitors a sign-in page, read by SocialFetch as a logged-out visitor (your own key; costs its credits) |
+| **`profile_snippets`** | `SOCIAL_PROFILE` | Public LinkedIn, X and Facebook profiles behind a sign-in page, as the web search engine summarises them: name, headline, employer, education, location (search engine; own key or credits) |
 | **`reverse_image`** | `URL` | Where a confirmed profile picture appears on the web (TinEye): other accounts and pages using it |
 | **`archived_accounts`** | `USERNAME` | Accounts with a username that the Internet Archive kept copies of, including deleted and renamed ones |
 | **`site_history`** | `DOMAIN` | Archived 'about', CV and contact pages of a personal website: addresses, accounts and jobs once listed |

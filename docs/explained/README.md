@@ -143,3 +143,4 @@ designed that way, and how it was tested. Newest last.
 | 142 | [Welcome and trial emails](142-customer-emails.md) |
 | 143 | [The status page](143-status-page.md) |
 | 144 | [Scheduled work follows the plan](144-scheduled-work-and-plans.md) |
+| 145 | [Learning from the person's own accounts](145-learning-from-your-own-accounts.md) |

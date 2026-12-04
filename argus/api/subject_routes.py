@@ -426,10 +426,12 @@ class SubjectRun:
                     return
                 skip = S.known_keys(data.get("known") or {}) | set(data.get("rejected") or [])
                 new = S.merge(data["candidates"], found, skip=skip, known=data.get("known") or {})
+                learned = S.from_known_accounts(data, found)  # what the person's own accounts show
                 self.new_ids += [c["id"] for c in new]
                 searched = list(dict.fromkeys([*(data.get("searched") or []), step["key"]]))
                 data["searched"] = searched[-500:]
-                run["steps"][index].update(status=status, detail=detail + (f"; {len(new)} new" if found else ""),
+                run["steps"][index].update(status=status, detail=detail + (f"; {len(new)} new" if found else "")
+                                           + (f"; {learned} to learn from your known accounts" if learned else ""),
                                            finished_at=_now(), investigation_id=step.get("investigation_id"))  # fmt: skip
                 run["new"] = run.get("new", 0) + len(new)
                 data["run"] = run

@@ -246,12 +246,15 @@ class WebMentionsModule(BaseModule):
             )
             if profile is not None:
                 platform, url = profile
+                from argus.modules.identity.profile_snippets import summary
+
+                shown = summary(platform, mention["title"], mention["snippet"]) or {
+                    "display_name": display_name(mention["title"]), "bio": mention["snippet"]}  # fmt: skip
                 account = Entity.create(
                     EntityType.SOCIAL_PROFILE, url, label=f"{platform}: {mention['title'] or url}"[:200],
                     source_module=self.name, confidence=0.5, depth=entity.depth + 1,
                     metadata={"platform": platform, "origin": "found by web search", "snippet": mention["snippet"],
-                              "profile": {"display_name": display_name(mention["title"]),
-                                          "bio": mention["snippet"]}},
+                              "profile": shown},
                 )  # fmt: skip
                 yield account
                 yield Relation.create(entity.id, account.id, RelationType.HAS_ACCOUNT, confidence=0.5,

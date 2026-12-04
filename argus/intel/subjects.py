@@ -55,7 +55,7 @@ SEARCHES: dict[str, dict[str, Any]] = {
     "username": {"type": EntityType.USERNAME, "modules": ("username_hunter", "github_hunter", "profile_enricher",
                                                           "git_identity", "developer_footprint", "web_mentions",
                                                           "profile_history", "social_pages", "profile_viewer",
-                                                          "archived_accounts", "person_documents", "site_trackers"), "depth": 1,
+                                                          "profile_snippets", "archived_accounts", "person_documents", "site_trackers"), "depth": 1,
                  "variants": True},
     "email": {"type": EntityType.EMAIL, "modules": ("email_recon", "hibp", "pgp_keyserver", "username_hunter",
                                                     "github_hunter", "profile_enricher", "web_mentions",
@@ -63,10 +63,10 @@ SEARCHES: dict[str, dict[str, Any]] = {
     "phone": {"type": EntityType.PHONE, "modules": ("phone_recon", "web_mentions"), "depth": 1},
     "name": {"type": EntityType.PERSON, "modules": ("companies_house", "offshore_leaks", "sanctions_screen",
                                                     "name_guesser", "public_records", "web_mentions", "social_pages",
-                                                    "profile_history", "profile_viewer", "person_documents",
+                                                    "profile_history", "profile_viewer", "profile_snippets", "person_documents",
                                                     "gazette_insolvency", "court_records", "site_trackers"), "depth": 1},
     "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "profile_history", "social_pages",
-                                                               "profile_viewer"),
+                                                               "profile_viewer", "profile_snippets"),
                 "depth": 1},
     "website": {"type": EntityType.DOMAIN, "modules": ("whois_lookup", "site_crawler", "profile_enricher",
                                                        "infrastructure_pivot", "site_history"), "depth": 1},
@@ -718,6 +718,28 @@ def suggestions(cand: dict[str, Any], known: dict[str, Any]) -> list[dict[str, A
     for school in facts.get("education") or []:
         add("schools", str(school).strip()[:200], "a school or university the account lists")
     return out[:16]
+
+
+def from_known_accounts(data: dict[str, Any], found: list[dict[str, Any]]) -> int:
+    """What the person's own accounts (the profiles given as known details) show, as suggestions to tick, like a
+    confirmed account's. A search returns those profiles too; they aren't candidates (they're already known), but
+    their town, employer, schools and links are worth learning. Returns how many suggestions were added."""
+    known = data.get("known") or {}
+    own = {key_of("profile", url) for url in known.get("profiles") or []}
+    dismissed = set(data.get("dismissed_suggestions") or [])
+    pending = {x["id"] for x in data.get("suggestions") or []}
+    added: list[dict[str, Any]] = []
+    for cand in found:
+        if cand.get("kind") != "profile" or cand.get("key") not in own or not cand.get("facts"):
+            continue
+        for s in suggestions(cand, known):
+            if s["id"] not in dismissed and s["id"] not in pending:
+                s["why"] = f"{s['why']} (your known account)"
+                pending.add(s["id"])
+                added.append(s)
+    if added:
+        data["suggestions"] = [*(data.get("suggestions") or []), *added][-50:]
+    return len(added)
 
 
 def accept_suggestions(known: dict[str, Any], picked: list[dict[str, Any]]) -> dict[str, Any]:

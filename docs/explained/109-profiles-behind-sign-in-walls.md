@@ -55,3 +55,12 @@ networks' internal interfaces): that would mean breaking those sites' access con
   (and your organisation's legal basis) allows it.
 * Answers are live and can be wrong or incomplete; a profile is still a possibility, not an
   identification.
+
+## Without a SocialFetch key (1.146.0)
+
+With only a web search key (Brave, or credits), Argus asks the search engine about that exact LinkedIn, X or
+Facebook profile and keeps what its result shows (`profile_snippets`). For LinkedIn that is usually the
+name, headline, current employer, education and location, for example `Jane Doe - Data Engineer - Acme |
+LinkedIn` and `Experience: Acme · Education: University of Leeds · Location: Leeds`. A result for any other
+profile, such as a namesake's, is never used. It holds less than SocialFetch reads (no past jobs, no
+picture) and can be out of date: it's the search engine's copy. At most 5 searches per scan.
