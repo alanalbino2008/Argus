@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.153.0] — Search what confirmed items show, automatically
+
+### Added
+- **Search what confirmed items show, automatically**: a person-search option, off by default. When it
+  is on, the email addresses, phone numbers, usernames and profiles shown on a candidate you confirm are
+  added to the known details and searched straight away, up to five per confirmation. Websites and
+  background details (names, town, employer) still wait for a tick. Each is marked "Added
+  automatically" in What Argus learned and can be forgotten in one click. The confirmation's audit entry
+  records how many were added (`auto_added`).
+
+### Fixed
+- The 1.152.0 notes said Have I Been Pwned breaches were "never shown" in a person search. The case's
+  Breaches & reused passwords panel (a separate lookup through the breach provider chosen in the owner
+  console) already showed them. What 1.152.0 changed is that breaches found by the search itself are now
+  candidates. The 1.152.0 notes and the explainer are corrected.
+
 ## [1.152.0] — More ways to find a person: Google Lens and Yandex, posts and news, archived pages, breaches
 
 ### Added
@@ -20,7 +36,8 @@
   and paste labels, and a breach's details.
 
 ### Fixed
-- Have I Been Pwned breaches were found by a person search but never shown in it.
+- Have I Been Pwned breaches found by a person search were only in the graph, not candidates. (The
+  separate Breaches & reused passwords panel was unaffected.)
 
 ## [1.151.0] — Every web search on every search engine: Google, Bing, DuckDuckGo and Yandex beside Brave
 

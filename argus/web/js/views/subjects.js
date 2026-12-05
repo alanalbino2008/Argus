@@ -16,7 +16,7 @@ const KIND = { name: "Name", username: "Username", email: "Email", phone: "Phone
 const LISTS = [["names", "Full names", "Jane Doe, J. Doe"], ["usernames", "Usernames", "jdoe, jane_d"], ["emails", "Email addresses", "jane@example.org"],
   ["phones", "Phone numbers (with country code)", "+44 7700 900123"], ["profiles", "Links to their accounts", "https://github.com/jdoe"], ["websites", "Websites", "janedoe.dev"],
   ["schools", "Schools and universities (used to score what is found, not searched)", "University of Leeds"], ["past_employers", "Past employers (used to score what is found, not searched)", "Acme Ltd"]];
-const VIA = { rules: "Found by Argus", claude: "Read by Claude", confirm: "On confirming" };
+const VIA = { rules: "Found by Argus", claude: "Read by Claude", confirm: "On confirming", auto: "Added automatically" };
 let el = null;
 let caseRef = null;
 let people = [];
@@ -188,6 +188,13 @@ function suggestionsView(s) {
   </div>`;
 }
 
+const AUTO_TITLE = "When you confirm something, the email addresses, phone numbers, usernames and accounts it shows (up to 5) are added to the known details and searched straight away, without ticking them first. They are marked \u201cAdded automatically\u201d under What Argus learned: forget any that belong to someone else.";
+const AUTO_OPTION = (s, row = false) => html`<label class="${row ? "check-row" : ""}" title="${AUTO_TITLE}"><input type="checkbox" data-sj-opt="auto_search_found" ${s.options?.auto_search_found ? "checked" : ""}>${row ? html`<span>Search what confirmed items show, automatically</span>` : " Search what confirmed items show, automatically"}</label>`;
+const OPTION_TOASTS = {
+  capture_likely: ["Likely candidates' pages will be preserved after each search", "Only confirmed accounts are preserved"],
+  auto_search_found: ["Contact details and accounts shown on what you confirm will be searched straight away", "Details shown on what you confirm will wait for you to tick them"],
+};
+
 function learnedView(s) {
   const list = [...(s.learned || [])].reverse();
   if (!list.length) return "";
@@ -195,7 +202,7 @@ function learnedView(s) {
     <p class="muted small" style="margin:4px 0 8px">Details added from accounts you confirmed. They score what is found and, apart from schools and past employers, start new searches. Forget one that is wrong: it is taken out of the known details and not suggested again.</p>
     <div class="list">${list.map((x) => html`<div class="list-row" style="align-items:flex-start"><div class="list-main">
       <div class="list-title"><span class="muted">${x.label}:</span> <span style="word-break:break-all">${x.value}</span></div>
-      <div class="list-sub"><span class="pill ${x.via === "claude" ? "accent" : ""}" style="text-transform:none">${VIA[x.via] || x.via}</span> ${x.why}${x.from ? `, from ${x.from}` : ""} · ${x.by}, ${timeAgo(x.at)}</div></div>
+      <div class="list-sub"><span class="pill ${x.via === "claude" ? "accent" : x.via === "auto" ? "warn" : ""}" style="text-transform:none">${VIA[x.via] || x.via}</span> ${x.why}${x.from ? `, from ${x.from}` : ""} · ${x.by}, ${timeAgo(x.at)}</div></div>
       ${canEdit() ? html`<button class="btn sm ghost" data-sj="forget" data-id="${x.id}" aria-label="Forget ${x.label}: ${x.value}">Forget</button>` : ""}</div>`)}</div>
   </div></details>`;
 }
@@ -341,8 +348,9 @@ function subjectCard(s) {
       <label><input type="checkbox" id="sj-run-confirm"> Legitimate purpose (${caseRef.purpose})</label>
       <label>Follow what is found <select class="select" id="sj-rounds"><option value="1">known details only</option><option value="2" selected>one step further</option><option value="3">two steps further</option></select></label>
       <label><input type="checkbox" id="sj-fresh"> Search everything again</label>
-      <label title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}> Preserve likely candidates' pages</label></div>`
-      : canEdit() ? html`<label class="check-row" title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}><span>Preserve likely candidates' pages after each search</span></label>` : ""}
+      <label title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}> Preserve likely candidates' pages</label>
+      ${AUTO_OPTION(s)}</div>`
+      : canEdit() ? html`<label class="check-row" title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}><span>Preserve likely candidates' pages after each search</span></label>${AUTO_OPTION(s, true)}` : ""}
     ${suggestionsView(s)}
     <div class="folds">${runView(s.run)}${learnedView(s)}${deeperView(s)}</div>
     <div class="card-head" style="margin-top:20px;flex-wrap:wrap"><h3>Candidates</h3>
@@ -408,7 +416,8 @@ export function initSubjects(root, changed) {
       if (sj === "confirm") {
         current = await api.post(`${path}/candidates/${enc(id)}/confirm`, { search: true });
         const found = (current.suggestions || []).filter((x) => x.candidate === id && x.status === "pending").length;
-        toast(`Added to the known details and the case.${current.search_refused ? ` ${current.search_refused}` : current.status === "running" ? " Searching from it." : ""}${found ? ` ${found} more detail${found === 1 ? "" : "s"} found on it to review.` : ""}`, "success", 7000);
+        const auto = (current.learned || []).filter((x) => x.candidate === id && x.via === "auto").length;
+        toast(`Added to the known details and the case.${auto ? ` ${auto} detail${auto === 1 ? "" : "s"} it shows added automatically.` : ""}${current.search_refused ? ` ${current.search_refused}` : current.status === "running" ? " Searching from it." : ""}${found ? ` ${found} more detail${found === 1 ? "" : "s"} found on it to review.` : ""}`, "success", 7000);
         onChanged({ quiet: true });
         draw();
         return poll();
@@ -490,7 +499,8 @@ export function initSubjects(root, changed) {
     if (e.target.matches("[data-sj-opt]") && current) {
       try {
         current = await api.put(`${base()}/${enc(current.id)}/options`, { [e.target.dataset.sjOpt]: e.target.checked });
-        toast(e.target.checked ? "Likely candidates' pages will be preserved after each search" : "Only confirmed accounts are preserved", "success");
+        const [on, off] = OPTION_TOASTS[e.target.dataset.sjOpt] || ["Saved", "Saved"];
+        toast(e.target.checked ? on : off, "success");
       } catch (err) { toast(err.message, "error", 8000); }
       return;
     }

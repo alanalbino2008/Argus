@@ -831,6 +831,18 @@ def accept_suggestions(known: dict[str, Any], picked: list[dict[str, Any]]) -> d
     return clean_known(data)
 
 
+# Searched by themselves when "search what is found on what I confirm" is on: leads that identify the person.
+# Town, employer, schools, names and websites stay suggestions: background, or (a website) visited when searched.
+AUTO_FIELDS = ("emails", "phones", "usernames", "profiles")
+MAX_AUTO = 5  # per confirmation: a page naming more is more likely naming other people too
+
+
+def auto_pick(new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The suggestions to add and search by themselves, marked as added automatically."""
+    picked = sorted((x for x in new if x["field"] in AUTO_FIELDS), key=lambda x: AUTO_FIELDS.index(x["field"]))
+    return [{**x, "via": "auto", "why": f"{x['why']} (added automatically)"} for x in picked[:MAX_AUTO]]
+
+
 # ---------------------------------------------------------------------------- what Argus learned, and from where
 LEARN_FIELDS = {"name": "names", "city": "city", "employer": "employer", "past_employer": "past_employers",
                 "school": "schools", "website": "websites", "account": "profiles", "username": "usernames",

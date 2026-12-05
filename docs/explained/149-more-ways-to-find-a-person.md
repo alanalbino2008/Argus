@@ -50,8 +50,10 @@ paste.
 
 ## 4. Breaches and pastes in the person search
 
-`hibp` was already run on every known email address, but its breaches never reached the person search
-(they weren't candidates). Now:
+`hibp` was already run on every known email address, but its breaches weren't candidates in the person
+search: they were only in the graph. (The case's separate **Breaches & reused passwords** panel, from
+[119](119-breach-intelligence.md), is a different, on-demand lookup through the breach provider chosen in
+the owner console; it is unchanged.) Now:
 
 * each **breach** is a record candidate: "Data breach: Canva with jane@example.com", with the date,
   what was exposed and a link to Have I Been Pwned's page about it. A breach means the address had an
@@ -63,7 +65,8 @@ paste.
   breach leads to more details.
 
 HIBP never reveals what was leaked (passwords, usernames): only that the address was in a breach and what
-kinds of data it held. Argus doesn't use leaked data itself.
+kinds of data it held. The person search uses only that. Leaked data itself (such as reused-password
+hashes from a `custom` breach provider) stays in the Breaches panel, behind its own approval rules.
 
 ## Keys
 

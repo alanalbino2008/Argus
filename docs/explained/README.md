@@ -148,3 +148,4 @@ designed that way, and how it was tested. Newest last.
 | 147 | [Search dorks for a person](147-search-dorks.md) |
 | 148 | [Every search engine at once](148-search-engines.md) |
 | 149 | [More ways to find a person](149-more-ways-to-find-a-person.md) |
+| 150 | [Searching what confirmed items show, automatically](150-automatic-pivoting.md) |

@@ -599,6 +599,15 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
         dismissed = set(data.get("dismissed_suggestions") or [])
         pending = {x["id"] for x in data.get("suggestions") or []}
         new = [x for x in S.suggestions(cand, data["known"]) if x["id"] not in dismissed and x["id"] not in pending]
+        if (data.get("options") or {}).get("auto_search_found"):
+            auto = S.auto_pick(new)
+            if auto:  # contact details and accounts it shows: added and searched without ticking
+                data["known"] = S.accept_suggestions(data["known"], auto)
+                S.record_learned(data, auto, by=ws.principal.name, at=_now())
+                _settle(data)
+                taken = {x["id"] for x in auto}
+                new = [x for x in new if x["id"] not in taken]
+                cand = {**cand, "auto_added": len(auto)}
         data["suggestions"] = [*(data.get("suggestions") or []), *new][-50:]
         return dict(cand)
 
@@ -615,6 +624,7 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
     )  # fmt: skip
     await audit(request, ws.principal, "subject.confirm", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "kind": cand["kind"], "score": cand.get("score"),
+                         "auto_added": cand.get("auto_added", 0),
                          "authorization": case.get("authorization") or ""})  # fmt: skip
     location = (cand.get("facts") or {}).get("location")
     if location:
@@ -930,8 +940,13 @@ _reveal_limiter = SlidingWindowLimiter(limit=6, window=300, name="breach_reveal"
 
 
 class SubjectOptions(BaseModel):
-    capture_likely: bool = Field(
-        description="After each search, preserve the pages of new likely candidates (up to 10)"
+    capture_likely: bool | None = Field(
+        default=None, description="After each search, preserve the pages of new likely candidates (up to 10)"
+    )
+    auto_search_found: bool | None = Field(
+        default=None,
+        description="On confirming something, add the email addresses, phone numbers, usernames and accounts it "
+        "shows (up to 5) to the known details and search them, without ticking them first",
     )
 
 
@@ -942,10 +957,11 @@ async def set_subject_options(case_id: str, subject_id: str, body: SubjectOption
     _open(case)
 
     def apply(row: SubjectRow, data: dict[str, Any]) -> None:
-        data["options"] = {**(data.get("options") or {}), "capture_likely": body.capture_likely}
+        data["options"] = {**(data.get("options") or {}), **body.model_dump(exclude_none=True)}
 
     updated, _ = await request.app.state.subjects.change(subject_id, apply)
-    await audit(request, ws.principal, "subject.options", subject_id, details={"case": case_id, **body.model_dump()})
+    await audit(request, ws.principal, "subject.options", subject_id,
+                details={"case": case_id, **body.model_dump(exclude_none=True)})  # fmt: skip
     return updated
 
 

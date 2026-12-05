@@ -113,3 +113,50 @@ def test_details_accepted_during_a_search_are_searched_by_it(make_client):
     gate.set()
     done = wait(c, case_id, sid)
     assert done["run"]["status"] == "completed" and "jane@doe.family" in scans.targets
+
+
+def test_what_confirmed_items_show_can_be_searched_automatically(make_client):
+    """1.153.0: with the switch on, the contact details and accounts a confirmed item shows are added and
+    searched without ticking; background (town, employer, names, websites) still waits for the investigator."""
+    c = make_client(monitors_enabled="false")
+    scans = LearningScans()
+    c.app.state.playbook_scan = scans
+    case_id = c.post("/api/cases", json={"title": "F", "purpose": "Fraud report R-20", "confirmed": True}).json()["id"]
+    sid = c.post(f"/api/cases/{case_id}/subjects", json={"name": "Jane Doe", "confirmed": True,
+                 "known": {"names": ["Jane Doe"], "usernames": ["janedoe84"]}}).json()["id"]  # fmt: skip
+    base = f"/api/cases/{case_id}/subjects/{sid}"
+    opts = c.put(f"{base}/options", json={"auto_search_found": True}).json()
+    assert opts["options"]["auto_search_found"] is True
+    assert c.put(f"{base}/options", json={"capture_likely": True}).json()["options"] == {
+        "auto_search_found": True,
+        "capture_likely": True,
+    }  # one option set never clears another
+    assert run(c, case_id, sid, rounds=1).status_code == 202
+    insta = next(x for x in wait(c, case_id, sid)["candidates"] if x["value"] == INSTA)
+
+    after = c.post(f"{base}/candidates/{insta['id']}/confirm", json={"search": True}).json()
+    known = after["known"]
+    assert known["emails"] == ["hello@janedoe.dev"] and known["phones"] == ["+447700900123"]
+    assert "https://tiktok.com/@janed_x" in known["profiles"]
+    auto = [x for x in after["learned"] if x["via"] == "auto"]
+    assert {x["field"] for x in auto} == {"emails", "phones", "profiles"}
+    assert all("added automatically" in x["why"] and x["candidate"] == insta["id"] for x in auto)
+    # background and websites still wait for a tick
+    assert {x["field"] for x in after["suggestions"] if x["status"] == "pending"} == {"names", "city", "websites"}
+    wait(c, case_id, sid)
+    assert "hello@janedoe.dev" in scans.targets and "+447700900123" in scans.targets
+    assert "janedoe.dev" not in scans.targets  # a website is visited when searched: only when ticked
+    # one click takes a wrong one back out
+    phone = next(x for x in auto if x["field"] == "phones")
+    forgot = c.post(f"{base}/learned/forget", json={"ids": [phone["id"]]}).json()
+    assert forgot["known"]["phones"] == []
+    events = c.get("/api/audit?action=subject.confirm").json()
+    rows = events.get("events") if isinstance(events, dict) else events
+    assert any((e.get("details") or {}).get("auto_added") == len(auto) for e in rows or [])
+
+
+def test_no_more_than_five_are_added_automatically():
+    new = [{"id": f"s{i}", "field": "emails", "value": f"a{i}@x.example", "why": "shown", "candidate": "c"}
+           for i in range(8)] + [{"id": "t", "field": "city", "value": "Leeds", "why": "shown", "candidate": "c"}]  # fmt: skip
+    picked = S.auto_pick(new)
+    assert len(picked) == S.MAX_AUTO and all(x["via"] == "auto" and x["field"] == "emails" for x in picked)
