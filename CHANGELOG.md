@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.154.0] — Domains a person registered, their phone number every way it's written, professional registers
+
+### Added
+- **Domains a person registered** (`domain_registrations`): WHOIS history searched by the person's email
+  addresses and name (Whoxy), finding websites they registered now or years ago, before privacy masking.
+  Each is a record candidate with the dates, registrar and registrant details as published. One found by a
+  known email address is graded strong; one found by the name is only possible, and the known town comes
+  first. Confirming one offers its website, email address and phone number to search. Needs a Whoxy API
+  key (owner console, `ARGUS_WHOXY_API_KEY`, or `secrets.whoxyApiKey` in the Helm chart).
+- **A deeper phone search**: a known number is searched in each way people write it (`07911 123456`,
+  `+44 7911 123456`, `+44 (0)7911 123456`, `(415) 555-2671`...), and on marketplaces, social networks,
+  business listings, CVs and in WhatsApp `wa.me` links. At most 11 searches; only pages really showing the
+  number are kept. Replaces the single combined search.
+- **Professional registers** (`professional_registers`): the US NPI Registry (every US healthcare
+  provider, free official API, narrowed to the known town) as record candidates, and the UK registers (FCA,
+  Find a Solicitor, SRA, GMC, NMC, HCPC, GDC, GPhC, Architects Register, RICS, ICAEW) through the search
+  engines, marked "On a professional register".
+
 ## [1.153.0] — Search what confirmed items show, automatically
 
 ### Added

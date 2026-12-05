@@ -59,12 +59,14 @@ SEARCHES: dict[str, dict[str, Any]] = {
                  "variants": True},
     "email": {"type": EntityType.EMAIL, "modules": ("email_recon", "hibp", "pgp_keyserver", "username_hunter",
                                                     "github_hunter", "profile_enricher", "web_mentions",
-                                                    "git_identity", "person_dorks", "page_archive"), "depth": 2},
-    "phone": {"type": EntityType.PHONE, "modules": ("phone_recon", "web_mentions"), "depth": 1},
+                                                    "git_identity", "person_dorks", "page_archive",
+                                                    "domain_registrations"), "depth": 2},
+    "phone": {"type": EntityType.PHONE, "modules": ("phone_recon", "person_dorks"), "depth": 1},
     "name": {"type": EntityType.PERSON, "modules": ("companies_house", "offshore_leaks", "sanctions_screen",
                                                     "name_guesser", "public_records", "web_mentions", "person_dorks", "news_mentions", "social_pages",
                                                     "profile_history", "profile_viewer", "profile_snippets", "person_documents",
-                                                    "gazette_insolvency", "court_records", "site_trackers", "page_archive"), "depth": 1},
+                                                    "gazette_insolvency", "court_records", "site_trackers", "page_archive",
+                                                    "domain_registrations", "professional_registers"), "depth": 1},
     "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "profile_history", "social_pages",
                                                                "profile_viewer", "profile_snippets"),
                 "depth": 1},
@@ -454,6 +456,9 @@ def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_i
         if entity.type == EntityType.BREACH:
             out += _breach_candidates(entity, breached.get(entity.id, []), search, investigation_id)
             continue
+        if entity.type == EntityType.DOMAIN and (entity.metadata or {}).get("registration"):
+            out.append(_domain_candidate(entity, search, investigation_id))
+            continue
         kind = CANDIDATE_TYPES.get(entity.type)
         if kind is None:
             continue
@@ -493,7 +498,7 @@ def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_i
             facts["timezone"] = md["timezone"]
         if md.get("engines"):
             facts["engines"] = md["engines"]  # the search engines that found it
-        if md.get("mention_kind") in ("news", "paste site"):
+        if md.get("mention_kind") in ("news", "paste site", "professional register"):
             facts["mention_kind"] = md["mention_kind"]
         if md.get("same_picture"):
             facts["same_picture"] = True
@@ -573,12 +578,43 @@ def _breach_candidates(entity: Entity, emails: list[str], search: dict[str, Any]
     return out
 
 
+def _domain_candidate(entity: Entity, search: dict[str, Any], investigation_id: str) -> dict[str, Any]:
+    """A domain registered with a known email address or the person's name (WHOIS history): a record to check.
+    Its website is in the facts, so confirming it offers the website to search."""
+    reg = (entity.metadata or {}).get("registration") or {}
+    shown = reg.get("registrant") or {}
+    by_email = reg.get("found_by") == "email"
+    years = " to ".join(dict.fromkeys(x[:4] for x in (reg.get("created"), reg.get("expires")) if x))
+    value = f"Domain registration: {entity.value}"
+    key = key_of("record", value)
+    who = ", ".join(shown[k] for k in ("name", "organisation", "town", "region", "country") if shown.get(k))
+    bio = (f"{entity.value} was registered {'with ' + reg.get('searched', '') if by_email else 'in the name of ' + (shown.get('name') or reg.get('searched', ''))}"
+           f"{f' ({years})' if years else ''}. Registrant: {who or 'hidden'}."
+           f"{' Email: ' + shown['email'] + '.' if shown.get('email') else ''}"
+           f"{' Phone: ' + shown['phone'] + '.' if shown.get('phone') else ''}")  # fmt: skip
+    return {
+        "id": candidate_id(key), "key": key, "kind": "record", "value": value,
+        "label": f"Registered {entity.value}{f' ({years})' if years else ''}", "platform": "",
+        "url": f"https://{entity.value}", "grade": "strong" if by_email else "possible", "avatar_hash": None,
+        "source": entity.source_module,
+        "facts": _trim({"bio": bio, "display_name": shown.get("name") or "", "company": shown.get("organisation") or "",
+                        "location": ", ".join(shown[k] for k in ("town", "country") if shown.get(k)),
+                        "public_email": shown.get("email") or "", "public_phone": shown.get("phone") or "",
+                        "website": f"https://{entity.value}", "date": reg.get("created") or "",
+                        "record": "Domain registration", "registrar": reg.get("registrar") or "",
+                        "registered": {k: reg.get(k) for k in ("created", "updated", "expires", "found_by")}}),
+        "found_from": [{"kind": search["kind"], "value": search["value"], "investigation_id": investigation_id}],
+    }  # fmt: skip
+
+
 def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id: str) -> list[dict[str, Any]]:
     """Insolvency notices and court cases in the person's name: each a record to check."""
     md = entity.metadata or {}
     out = []
     items = [("Insolvency notice", n) for n in md.get("insolvency_notices") or []]
     items += [("Court case", c) for c in md.get("court_cases") or []]
+    items += [(str(r.get("register") or "Professional register"), r) for r in md.get("professional_records") or []
+              if isinstance(r, dict)]  # fmt: skip
     for label, item in items[:15]:
         if not isinstance(item, dict):
             continue
@@ -593,7 +629,9 @@ def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id:
             "url": url or None, "grade": "possible", "avatar_hash": None, "source": entity.source_module,
             "facts": _trim({"display_name": entity.value, "bio": f"{about} {item.get('summary') or ''}".strip(),
                             "date": when, "record": label,
-                            "court": item.get("court"), "type": item.get("type")}),
+                            "court": item.get("court"), "type": item.get("type"),
+                            "location": ", ".join(x for x in (item.get("town"), item.get("state")) if x),
+                            "public_phone": item.get("phone")}),
             "found_from": [{"kind": search["kind"], "value": search["value"], "investigation_id": investigation_id}],
         })  # fmt: skip
     return out

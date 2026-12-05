@@ -114,26 +114,35 @@ CATALOGUE["socialfetch"] = {
     "snapchat": Operation("/v1/snapchat/profiles/{handle}", {"handle": _HANDLE}, {}, 1),
     "youtube": Operation("/v1/youtube/channel", {"handle": _HANDLE}, {}, 1),
 }
+# Whoxy: WHOIS history searched backwards, by a registrant's email address or name (historic records too).
+CATALOGUE["whoxy"] = {
+    "by_email": Operation(
+        "/", {"email": re.compile(r"^[^@\s]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$")}, {"reverse": "whois"}, 1
+    ),
+    "by_name": Operation("/", {"name": re.compile(r"^[^\W\d_][\w .'-]{2,79}$")}, {"reverse": "whois"}, 1),
+}
 BASES = {"companies_house": COMPANIES_HOUSE, "web_search": WEB_SEARCH, "tineye": "https://api.tineye.com/rest",
          "opencorporates": "https://api.opencorporates.com/v0.4", "courtlistener": "https://www.courtlistener.com/api/rest/v4",
          "socialfetch": "https://api.socialfetch.dev", "serper": "https://google.serper.dev",
-         "serpapi": "https://serpapi.com"}  # fmt: skip
+         "serpapi": "https://serpapi.com", "whoxy": "https://api.whoxy.com"}  # fmt: skip
 LABELS = {"companies_house": "UK Companies House", "web_search": "Web search", "opencorporates": "OpenCorporates",
           "courtlistener": "US court records (CourtListener)", "tineye": "Reverse image search (TinEye)",
-          "socialfetch": "SocialFetch", "serper": "Google search (Serper)", "serpapi": "SerpApi"}  # fmt: skip
+          "socialfetch": "SocialFetch", "serper": "Google search (Serper)", "serpapi": "SerpApi", "whoxy": "Domain registrations (Whoxy)"}  # fmt: skip
 
 
 def _auth_query(provider: str, key: str) -> dict[str, str]:
     """Sources that take the key as a query parameter rather than a header."""
     if provider == "serpapi":
         return {"api_key": key}  # SerpApi takes the key only this way (sent over HTTPS, never logged)
+    if provider == "whoxy":
+        return {"key": key}
     return {"api_token": key} if provider == "opencorporates" else {}
 
 
 def _auth(provider: str, key: str) -> dict[str, str]:
     if provider == "web_search":
         return {"X-Subscription-Token": key}
-    if provider in ("opencorporates", "serpapi"):
+    if provider in ("opencorporates", "serpapi", "whoxy"):
         return {}
     if provider == "serper":
         return {"X-API-KEY": key}

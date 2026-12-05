@@ -21,6 +21,11 @@ kind of site where people like them appear. This module runs that plan through t
 * the name with **each known username** (pages that tie the two together), and a long name's short form
   ("Alan Albino Pathippillil" as "Alan Pathippillil") with the town and employer and on LinkedIn;
 * for an **email address**: its own part (``jane.example84``) as a handle on other sites;
+* for a **phone number**: each way people write it, searched on its own (``"07700 900123"``,
+  ``"+44 7700 900123"``, ``"07700900123"``, ``"+44 (0)7700 900123"``, ``"(415) 555-2671"``...), because a
+  search engine matches a number only as written; then the number on classified ads and marketplaces, on
+  social networks, in business listings and directories, in CVs and documents, and in WhatsApp
+  ``wa.me`` links people put in their bios;
 * for a **username**: the handle on the sites people reuse handles on (TikTok, Pinterest, Reddit,
   SoundCloud, Twitch, GitHub, YouTube, Snapchat, VSCO, Spotify, Steam) and link-in-bio pages, pages
   titled with it, and posts that mention or tag ``@handle``.
@@ -44,10 +49,13 @@ from argus.accounts.connectors import ConnectError
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, ScanConfig
 from argus.modules.base import BaseModule
-from argus.modules.identity.web_mentions import MAX_QUERY, kind_of, mention_entities, name_pattern
+from argus.modules.identity.phone_recon import describe
+from argus.modules.identity.web_mentions import MAX_QUERY, kind_of, mention_entities, name_pattern, phone_pattern
 
 MAX_SEARCHES = 22
 MAX_HANDLE_SEARCHES = 4
+MAX_PHONE_SEARCHES = 11
+MAX_PHONE_FORMS = 6
 MAX_CONTEXT = 8  # known details searched with the name, one at a time
 MAX_KEPT = 30
 HUBS = ("linktr.ee", "beacons.ai", "about.me", "carrd.co", "bio.link", "lnk.bio", "linkin.bio", "solo.to")
@@ -59,6 +67,11 @@ COMMUNITIES = ("reddit.com", "medium.com", "github.com", "soundcloud.com", "pint
 GENERIC_LOCAL = {"info", "contact", "admin", "hello", "sales", "support", "office", "enquiries", "mail", "team",
                  "noreply", "no-reply", "accounts", "billing", "help", "jobs", "careers", "press", "media"}  # fmt: skip
 SOCIAL_POSTS = ("instagram.com", "tiktok.com", "x.com", "twitter.com", "threads.net", "youtube.com")
+MARKETPLACES = ("gumtree.com", "craigslist.org", "facebook.com/marketplace", "ebay.co.uk", "ebay.com", "preloved.co.uk",
+                "vinted.co.uk", "olx.", "kijiji.ca", "locanto.com", "leboncoin.fr", "kleinanzeigen.de")  # fmt: skip
+PHONE_SOCIAL = ("facebook.com", "instagram.com", "linkedin.com", "x.com", "tiktok.com", "twitter.com")
+LISTINGS = ("yell.com", "yelp.com", "yelp.co.uk", "checkatrade.com", "trustpilot.com", "192.com", "freeindex.co.uk",
+            "cylex-uk.co.uk", "bark.com", "nextdoor.com", "yellowpages.com")  # fmt: skip
 HANDLE_SITES = ("tiktok.com", "pinterest.com", "reddit.com", "soundcloud.com", "twitch.tv", "github.com",
                 "youtube.com", "snapchat.com", "vsco.co", "open.spotify.com", "steamcommunity.com", "tumblr.com")  # fmt: skip
 
@@ -137,6 +150,42 @@ def handle_plan(handle: str) -> list[tuple[str, str]]:
             ("posts mentioning or tagging the handle", any_site(f'"@{handle}"', SOCIAL_POSTS))][:MAX_HANDLE_SEARCHES]  # fmt: skip
 
 
+def phone_forms(facts: dict[str, Any]) -> list[str]:
+    """The ways people write a number, most common first: a search engine finds a number only as written."""
+    national = str(facts.get("national") or "")
+    digits = "".join(c for c in national if c.isdigit())
+    international = str(facts.get("international") or "")
+    forms = [national, international, digits, str(facts.get("e164") or "")]
+    if national.startswith("0") and international.startswith("+"):
+        code, _, rest = international.partition(" ")
+        forms.append(f"{code} (0){rest}")  # "+44 (0)7700 900123": the UK and European habit
+    groups = re.findall(r"\d+", national)
+    if len(groups) >= 2:
+        forms += ["-".join(groups), ".".join(groups)]  # 415-555-2671, 415.555.2671, 07700-900123
+    out: list[str] = []
+    for form in forms:
+        if len("".join(c for c in form if c.isdigit())) >= 7 and form not in out:
+            out.append(form)
+    return out[:MAX_PHONE_FORMS]
+
+
+def phone_plan(facts: dict[str, Any]) -> list[tuple[str, str]]:
+    """(what it looks for, the search) for a valid phone number."""
+    forms = phone_forms(facts)
+    if not forms:
+        return []
+    main = f'"{forms[0]}"'
+    plan = [(f"written as {f}", f'"{f}"') for f in forms]
+    plan += [
+        ("classified ads and marketplaces", any_site(main, MARKETPLACES)),
+        ("social networks", any_site(main, PHONE_SOCIAL)),
+        ("business listings and directories", any_site(main, LISTINGS)),
+        ("CVs and documents", f"{main} (filetype:pdf OR filetype:doc OR filetype:docx)"),
+        ("WhatsApp links", f'"wa.me/{str(facts.get("e164") or "").lstrip("+")}"'),
+    ]
+    return plan[:MAX_PHONE_SEARCHES]
+
+
 class PersonDorksModule(BaseModule):
     name = "person_dorks"
     description = (
@@ -144,7 +193,8 @@ class PersonDorksModule(BaseModule):
         "each known town, employer and school, LinkedIn, Facebook, link-in-bio pages, directories, school sites "
         "and communities, and a username on the sites handles are reused on (search engine; own key)"
     )
-    supported_entity_types: ClassVar[list[EntityType]] = [EntityType.PERSON, EntityType.USERNAME, EntityType.EMAIL]
+    supported_entity_types: ClassVar[list[EntityType]] = [
+        EntityType.PERSON, EntityType.USERNAME, EntityType.EMAIL, EntityType.PHONE]  # fmt: skip
     third_party_safe = True  # asks a search engine; never contacts the pages or the person
     timeout_factor = 4.0  # many searches, spaced out to keep within the search plan's rate
     attack_techniques = ("T1593.002",)
@@ -166,6 +216,11 @@ class PersonDorksModule(BaseModule):
             if short:
                 pattern = re.compile(f"(?:{pattern.pattern})|(?:{name_pattern(short).pattern})", re.I)
             return name_plan(name, hints), pattern
+        if entity.type == EntityType.PHONE:
+            facts = describe(entity.value)
+            if not facts or not facts["valid"]:
+                return [], None  # an invented or mistyped number: no search is worth paying for
+            return phone_plan(facts), phone_pattern(facts["e164"].removeprefix(facts["dial_code"]))
         handle = entity.value.strip().lstrip("@")
         if entity.type == EntityType.EMAIL:
             # The address's own part is often the person's handle elsewhere (jane.example84@... -> jane.example84).

@@ -237,6 +237,15 @@ FIELDS: list[Setting] = [
         placeholder="google, bing, duckduckgo",
     ),
     Setting(
+        "whoxy_api_key",
+        "sources",
+        "Whoxy API key (domain registrations)",
+        "Finds the websites a person registered, now or in the past, from WHOIS history: by their email "
+        "address and by their name (whoxy.com: about $10 for 1,000 searches). Each search uses one.",
+        "secret",
+        pattern=r"^\S{8,256}$",
+    ),
+    Setting(
         "anthropic_api_key",
         "ai",
         "Claude (Anthropic) API key",

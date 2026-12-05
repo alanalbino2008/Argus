@@ -115,6 +115,9 @@ secrets:
   # results) and SerpApi (Bing, DuckDuckGo, Yandex, or Google without Serper). Also in the owner console.
   serperApiKey: ""
   serpapiApiKey: ""
+  # Whoxy API key: the websites a person registered, from WHOIS history (reverse WHOIS by their
+  # email address and name). Also in the owner console.
+  whoxyApiKey: ""
   # OpenCorporates API token (company registers of ~140 countries) and CourtListener API token
   # (US federal court cases; free account): on the account service they pay for customers'
   # lookups (credits); elsewhere lookups go direct. Both can also be set in the owner console.

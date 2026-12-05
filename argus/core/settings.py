@@ -195,6 +195,9 @@ class Settings(BaseSettings):
         pattern=r"^[a-z, ]{0,60}$",
         description="Which engines SerpApi searches (google, bing, duckduckgo, yandex): each costs a SerpApi search",
     )
+    whoxy_api_key: SecretStr | None = Field(
+        default=None, description="Whoxy API key: domains a person registered (reverse WHOIS history; without it: off)"
+    )
     companies_house_officer_limit: int = Field(
         default=8, ge=0, le=35, description="Directors whose other companies are looked up per company (1 credit each)"
     )

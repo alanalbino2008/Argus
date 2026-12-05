@@ -12,7 +12,7 @@
 
 services:
   argus:
-    image: ghcr.io/alanalbino2008/argus:1.153.0   # pin a release; change the tag to upgrade
+    image: ghcr.io/alanalbino2008/argus:1.154.0   # pin a release; change the tag to upgrade
     restart: unless-stopped
     depends_on:
       migrate:
@@ -60,7 +60,7 @@ services:
 
   # Brings the database schema up to date before Argus starts, then exits.
   migrate:
-    image: ghcr.io/alanalbino2008/argus:1.153.0   # keep the same tag as "argus"
+    image: ghcr.io/alanalbino2008/argus:1.154.0   # keep the same tag as "argus"
     restart: "no"
     command: ["argus", "--migrate"]
     depends_on:

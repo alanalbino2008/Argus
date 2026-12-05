@@ -18,7 +18,7 @@ from argus.core.settings import get_settings
 OWN_KEYS = {"companies_house": "companies_house_api_key", "web_search": "web_search_api_key",
             "opencorporates": "opencorporates_api_key", "courtlistener": "courtlistener_api_key",
             "tineye": "tineye_api_key", "socialfetch": "socialfetch_api_key", "serper": "serper_api_key",
-            "serpapi": "serpapi_api_key"}  # fmt: skip
+            "serpapi": "serpapi_api_key", "whoxy": "whoxy_api_key"}  # fmt: skip
 SEARCH_ENGINES = ("web_search", "serper", "serpapi")  # every key that adds a search engine to web searches
 
 

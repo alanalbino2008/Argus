@@ -165,6 +165,9 @@
         "serpapiApiKey": {
           "type": "string"
         },
+        "whoxyApiKey": {
+          "type": "string"
+        },
         "stripeSecretKey": {
           "type": "string"
         },

@@ -143,9 +143,11 @@ function candidateNotes(c) {
   if (f.similar_picture) notes.push(html`<span class="why conflict">${ico("alert")}Only a similar picture: may be someone else</span>`);
   if (f.mention_kind === "news") notes.push(html`<span class="why">${ico("report")}News article</span>`);
   if (f.mention_kind === "paste site") notes.push(html`<span class="why">${ico("alert")}Paste that listed the address</span>`);
+  if (f.mention_kind === "professional register") notes.push(html`<span class="why">${ico("check")}On a professional register</span>`);
+  if (f.record === "Domain registration") notes.push(html`<span class="why">${ico("domain")}${f.registered?.found_by === "email" ? "Registered with a known email address" : "Registered in the same name: may be someone else"}${f.registrar ? ` · ${f.registrar}` : ""}</span>`);
   if (f.archive?.archive_url && safeUrl(f.archive.archive_url)) notes.push(html`<a class="why" href="${f.archive.archive_url}" target="_blank" rel="noopener noreferrer">${ico("history")}Archived ${f.archive.first_archived === f.archive.last_archived ? f.archive.last_archived : `${f.archive.first_archived} to ${f.archive.last_archived}`}${f.archive.versions > 1 ? ` (${f.archive.versions} versions)` : ""}</a>`);
   if (f.engines?.length) notes.push(html`<span class="why">${ico("search")}Found by ${f.engines.map((e) => ENGINE_NAMES[e] || e).join(", ")}</span>`);
-  const about = f.record === "Data breach" || f.mention_kind ? f.bio : "";
+  const about = ["Data breach", "Domain registration", "US NPI Registry"].includes(f.record) || f.mention_kind ? f.bio : "";
   return notes.length || about ? html`${about ? html`<div class="cand-sub">${String(about).slice(0, 300)}</div>` : ""}${notes.length ? html`<div class="cand-why">${notes}</div>` : ""}` : "";
 }
 

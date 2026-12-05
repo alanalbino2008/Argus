@@ -21,6 +21,7 @@ from argus.modules.identity.deep_person import (
     SiteHistoryModule,
     SiteTrackersModule,
 )
+from argus.modules.identity.domain_registrations import DomainRegistrationsModule
 from argus.modules.identity.email_recon import EmailReconModule
 from argus.modules.identity.git_identity import GitIdentityModule
 from argus.modules.identity.github_hunter import GitHubHunterModule
@@ -31,6 +32,7 @@ from argus.modules.identity.page_archive import PageArchiveModule
 from argus.modules.identity.person_dorks import PersonDorksModule
 from argus.modules.identity.pgp_keyserver import PgpKeyserverModule
 from argus.modules.identity.phone_recon import PhoneReconModule
+from argus.modules.identity.professional_registers import ProfessionalRegistersModule
 from argus.modules.identity.profile_enricher import ProfileEnricherModule
 from argus.modules.identity.profile_history import ProfileHistoryModule
 from argus.modules.identity.profile_snippets import ProfileSnippetsModule
@@ -120,6 +122,8 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     WebMentionsModule,
     PersonDorksModule,
     NewsMentionsModule,
+    DomainRegistrationsModule,
+    ProfessionalRegistersModule,
     PageArchiveModule,
     NetworkRangesModule,
 ]
