@@ -27,7 +27,7 @@ import unicodedata
 from typing import Any
 from urllib.parse import urlsplit
 
-from argus.intel.avatars import same_picture
+from argus.intel.avatars import picture_match
 from argus.intel.names import similarity
 
 STOPWORDS = {"a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "has", "have", "i", "im", "i'm", "in", "into", "is", "it", "its", "just", "me", "my", "of", "on", "or", "our", "so", "that", "the", "their", "this", "to", "was", "we", "were", "with", "you", "your", "about", "all", "also", "am", "can", "do", "get", "here", "like", "more", "new", "not", "now", "one", "out", "see", "than", "then", "they", "up", "what", "when", "who", "will", "love", "life", "living", "based", "official", "account", "page", "profile", "welcome", "hello", "hi", "follow", "followers", "following", "posts", "post", "photos", "videos", "news"}  # fmt: skip
@@ -90,8 +90,9 @@ def compare(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
         agree.append(f"both link to {', '.join(sorted(shared_sites)[:2])}")
         linked = True
 
-    if same_picture(a.get("avatar_hash") or fa.get("avatar_hash"), b.get("avatar_hash") or fb.get("avatar_hash")):
-        agree.append("the same profile photo")
+    match = picture_match(a.get("avatar_hash") or fa.get("avatar_hash"), b.get("avatar_hash") or fb.get("avatar_hash"))
+    if match:
+        agree.append("the same profile photo" if match == "same" else "the same profile photo, flipped")
 
     name_a, name_b = str(fa.get("display_name") or "").strip(), str(fb.get("display_name") or "").strip()
     if name_a and name_b:

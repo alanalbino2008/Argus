@@ -146,6 +146,7 @@ function candidateNotes(c) {
   if (f.mention_kind === "professional register") notes.push(html`<span class="why">${ico("check")}On a professional register</span>`);
   if (f.record === "Domain registration") notes.push(html`<span class="why">${ico("domain")}${f.registered?.found_by === "email" ? "Registered with a known email address" : "Registered in the same name: may be someone else"}${f.registrar ? ` · ${f.registrar}` : ""}</span>`);
   if (f.archive?.archive_url && safeUrl(f.archive.archive_url)) notes.push(html`<a class="why" href="${f.archive.archive_url}" target="_blank" rel="noopener noreferrer">${ico("history")}Archived ${f.archive.first_archived === f.archive.last_archived ? f.archive.last_archived : `${f.archive.first_archived} to ${f.archive.last_archived}`}${f.archive.versions > 1 ? ` (${f.archive.versions} versions)` : ""}</a>`);
+  if (f.activity?.hours_utc) notes.push(html`<span class="why">${ico("history")}Posts most at ${(f.activity.busiest_utc || []).map(hh).join(", ")} UTC; quiet ${hh(f.activity.quiet_utc[0])} to ${hh(f.activity.quiet_utc[1])} (${f.activity.posts} posts)</span>`);
   if (f.engines?.length) notes.push(html`<span class="why">${ico("search")}Found by ${f.engines.map((e) => ENGINE_NAMES[e] || e).join(", ")}</span>`);
   const about = ["Data breach", "Domain registration", "US NPI Registry"].includes(f.record) || f.mention_kind ? f.bio : "";
   return notes.length || about ? html`${about ? html`<div class="cand-sub">${String(about).slice(0, 300)}</div>` : ""}${notes.length ? html`<div class="cand-why">${notes}</div>` : ""}` : "";
@@ -234,6 +235,9 @@ function timelinePanel(t) {
     ${activityPanel(t.activity)}`;
 }
 
+const hh = (h) => `${String(h).padStart(2, "0")}:00`;
+const utcName = (o) => (o ? `UTC${o > 0 ? "+" : ""}${o}` : "UTC");
+
 function activityPanel(a) {
   if (!a) return "";
   const max = Math.max(1, ...Object.values(a.hours_utc || {}));
@@ -242,7 +246,7 @@ function activityPanel(a) {
     ${a.samples ? html`<div role="img" aria-label="Activity by hour (UTC)" style="display:flex;align-items:flex-end;gap:2px;height:60px;margin:6px 0">
         ${bars.map((n, h) => html`<div title="${String(h).padStart(2, "0")}:00 UTC: ${n}" style="flex:1;background:${a.busiest_utc.includes(h) ? "var(--accent)" : "var(--border)"};height:${Math.round((n / max) * 100)}%;min-height:2px"></div>`)}</div>
       <div class="muted small" style="display:flex;justify-content:space-between"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00 UTC</span></div>
-      <div class="small">Busiest: ${a.busiest_utc.map((h) => `${String(h).padStart(2, "0")}:00`).join(", ")} UTC, from ${a.samples} dated posts and account dates${a.utc_offset ? ` (their usual time zone: UTC${a.utc_offset})` : ""}.</div>`
+      <div class="small">Busiest: ${a.busiest_utc.map((h) => `${String(h).padStart(2, "0")}:00`).join(", ")} UTC, from ${a.samples} dated posts and account dates${a.utc_offset ? ` (their usual time zone: UTC${a.utc_offset})` : ""}.${a.quiet_utc ? ` Quietest ${hh(a.quiet_utc[0])} to ${hh(a.quiet_utc[1])} UTC (often when they sleep), which fits roughly ${utcName(a.likely_utc_offset)}, give or take two hours.` : ""}</div>`
       : html`<p class="muted small">Not enough dated posts yet (a public Telegram channel or account creation times give them).</p>`}
     ${a.gaps.length ? html`<b class="small">Gaps of a year or more with nothing found</b>${a.gaps.map((g) => html`<div class="small">${g.from} → ${g.to} (${Math.round(g.days / 365)} year${g.days >= 730 ? "s" : ""}): after “${g.after}”</div>`)}` : ""}
     <p class="muted small">${a.note}</p></div>`;

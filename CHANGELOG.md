@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.155.0] — When accounts are active, and the same picture on two sites
+
+### Added
+- **Activity hours** (`account_activity`): the hours of the day an account posts at, from its recent public
+  activity on Bluesky, Mastodon and GitHub (times only). The person search compares each open account with
+  the confirmed accounts' hours (Telegram channels included): the same daily rhythm counts for it, a day
+  centred 6 hours or more away counts against it. The activity panel shows the quiet stretch and the time
+  zone it roughly suggests; account cards show their busiest and quiet hours.
+
+### Fixed
+- **Profile pictures**: a flipped copy of a picture now matches ("the same profile picture, flipped").
+- Default pictures that are not a plain colour (Gravatar's silhouette, X/Twitter's default, Mastodon's
+  "missing", Reddit's default Snoos, Twitch's) could link strangers who both kept one. They are now
+  recognised by address and fingerprint and never matched.
+- The person search compared pictures between two accounts on the same site, although the documentation
+  said it never did. It now compares them only across sites.
+
 ## [1.154.0] — Domains a person registered, their phone number every way it's written, professional registers
 
 ### Added

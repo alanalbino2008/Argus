@@ -55,20 +55,20 @@ SEARCHES: dict[str, dict[str, Any]] = {
     "username": {"type": EntityType.USERNAME, "modules": ("username_hunter", "github_hunter", "profile_enricher",
                                                           "git_identity", "developer_footprint", "web_mentions", "person_dorks",
                                                           "profile_history", "social_pages", "profile_viewer",
-                                                          "profile_snippets", "archived_accounts", "person_documents", "site_trackers", "page_archive"), "depth": 1,
+                                                          "profile_snippets", "archived_accounts", "person_documents", "site_trackers", "page_archive", "account_activity"), "depth": 1,
                  "variants": True},
     "email": {"type": EntityType.EMAIL, "modules": ("email_recon", "hibp", "pgp_keyserver", "username_hunter",
                                                     "github_hunter", "profile_enricher", "web_mentions",
                                                     "git_identity", "person_dorks", "page_archive",
-                                                    "domain_registrations"), "depth": 2},
+                                                    "domain_registrations", "account_activity"), "depth": 2},
     "phone": {"type": EntityType.PHONE, "modules": ("phone_recon", "person_dorks"), "depth": 1},
     "name": {"type": EntityType.PERSON, "modules": ("companies_house", "offshore_leaks", "sanctions_screen",
                                                     "name_guesser", "public_records", "web_mentions", "person_dorks", "news_mentions", "social_pages",
                                                     "profile_history", "profile_viewer", "profile_snippets", "person_documents",
                                                     "gazette_insolvency", "court_records", "site_trackers", "page_archive",
-                                                    "domain_registrations", "professional_registers"), "depth": 1},
+                                                    "domain_registrations", "professional_registers", "account_activity"), "depth": 1},
     "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "profile_history", "social_pages",
-                                                               "profile_viewer", "profile_snippets"),
+                                                               "profile_viewer", "profile_snippets", "account_activity"),
                 "depth": 1},
     "website": {"type": EntityType.DOMAIN, "modules": ("whois_lookup", "site_crawler", "profile_enricher",
                                                        "infrastructure_pivot", "site_history"), "depth": 1},
@@ -349,12 +349,14 @@ def _facts_text(facts: dict[str, Any]) -> str:
     return " ".join(parts).lower()
 
 
-def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | None = None) -> dict[str, Any]:
+def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | None = None,
+          against: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
     """How well a candidate fits what is known: a score from 0 to 100, a verdict, and the reasons.
-    ``extra``: what it strongly shares with confirmed accounts (a picture, a link), counted as agreements."""
+    ``extra``: what it strongly shares with confirmed accounts (a picture, a link), counted as agreements;
+    ``against``: what sets it apart from them (posting at other hours of the day), counted as conflicts."""
     facts = candidate.get("facts") or {}
     agree: list[str] = list(extra or [])
-    conflict: list[str] = []
+    conflict: list[str] = list(against or [])
     kind = candidate["kind"]
     if kind == "profile":
         result = compare(reference(known), {"url": candidate["value"], "facts": facts,
@@ -496,6 +498,8 @@ def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_i
             facts["guessed"] = True
         if md.get("timezone"):
             facts["timezone"] = md["timezone"]
+        if (md.get("activity") or {}).get("hours_utc"):
+            facts["activity"] = md["activity"]  # the hours of the day it posts at
         if md.get("engines"):
             facts["engines"] = md["engines"]  # the search engines that found it
         if md.get("mention_kind") in ("news", "paste site", "professional register"):
@@ -672,9 +676,56 @@ def merge(existing: dict[str, dict[str, Any]], found: list[dict[str, Any]], *, s
 
 def rescore(candidates: dict[str, dict[str, Any]], known: dict[str, Any]) -> None:
     shared = cluster_reasons({"candidates": candidates})
+    same_hours, other_hours = activity_reasons(candidates)
     for cand in candidates.values():
         if cand.get("status") == "open":
-            cand.update(score(cand, known, extra=shared.get(cand["id"])))
+            extra = [*shared.get(cand["id"], []), *same_hours.get(cand["id"], [])]
+            cand.update(score(cand, known, extra=extra, against=other_hours.get(cand["id"])))
+
+
+def confirmed_hours(candidates: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """The hours of the day the confirmed accounts post at, together (their own posts and channels)."""
+    from argus.intel.activity_hours import combine
+
+    found = []
+    for c in candidates.values():
+        if c.get("status") != "confirmed":
+            continue
+        facts = c.get("facts") or {}
+        if (facts.get("activity") or {}).get("hours_utc"):
+            found.append(facts["activity"])
+        channel_hours = (facts.get("channel") or {}).get("post_hours_utc") or {}
+        if channel_hours:
+            found.append({"hours_utc": channel_hours})
+    return combine(found)
+
+
+def activity_reasons(candidates: dict[str, dict[str, Any]]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """For each open account with enough posts: whether it keeps the confirmed accounts' hours of the day.
+    The same hours count for it; hours far apart (the centre of its day 6 hours or more from theirs) against it."""
+    from argus.intel.activity_hours import ALIKE, UNALIKE, alike, hours_apart
+
+    theirs = confirmed_hours(candidates)
+    same: dict[str, list[str]] = {}
+    other: dict[str, list[str]] = {}
+    if theirs is None:
+        return same, other
+    for cand in candidates.values():
+        mine = (cand.get("facts") or {}).get("activity") or {}
+        if cand.get("status") != "open" or not mine.get("hours_utc"):
+            continue
+        how = alike(mine, theirs)
+        if how is None:
+            continue
+        if how >= ALIKE:
+            same[cand["id"]] = [
+                f"posts at the same hours of the day as the confirmed accounts ({int(how * 100)}% alike)"
+            ]
+        elif how <= UNALIKE and hours_apart(mine, theirs) >= 6:
+            other[cand["id"]] = [f"posts at other hours of the day, about {round(hours_apart(mine, theirs))} hours "
+                                 f"from the confirmed accounts (busiest {mine['busiest_utc'][0]:02d}:00 UTC, theirs "
+                                 f"{theirs['busiest_utc'][0]:02d}:00 UTC)"]  # fmt: skip
+    return same, other
 
 
 def follow_up(cand: dict[str, Any]) -> dict[str, Any] | None:
@@ -1184,7 +1235,7 @@ def check_dossier(output: dict[str, Any], sources: dict[str, dict[str, Any]]) ->
 
 
 # ---------------------------------------------------------------------------- clusters and the person's graph
-STRONG_LINKS = {"the same profile picture", "one links to the other"}
+STRONG_LINKS = {"the same profile picture", "the same profile picture, flipped", "one links to the other"}
 STRONG_PREFIXES = ("the same analytics ID",)  # one tracking account: one operator
 
 
@@ -1206,12 +1257,15 @@ def _hosts(cand: dict[str, Any]) -> set[str]:
 
 def _pair_reasons(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
     """What two candidates share that suggests one owner."""
-    from argus.intel.avatars import same_picture
+    from argus.intel.avatars import picture_match, same_platform
 
     fa, fb = a.get("facts") or {}, b.get("facts") or {}
     reasons = []
-    if same_picture(a.get("avatar_hash"), b.get("avatar_hash")):
-        reasons.append("the same profile picture")
+    # Never between two accounts on one site: both may show that site's default picture.
+    match = None if same_platform(a.get("platform"), b.get("platform")) else picture_match(a.get("avatar_hash"),
+                                                                                          b.get("avatar_hash"))  # fmt: skip
+    if match:
+        reasons.append("the same profile picture" if match == "same" else "the same profile picture, flipped")
     la, lb = {_norm_url(u) for u in _urls(fa.get("links"))}, {_norm_url(u) for u in _urls(fb.get("links"))}
     if (a.get("url") and _norm_url(a["url"]) in lb) or (b.get("url") and _norm_url(b["url"]) in la):
         reasons.append("one links to the other")
@@ -1407,6 +1461,8 @@ def activity(data: dict[str, Any]) -> dict[str, Any]:
         facts = c.get("facts") or {}
         for hour, count in ((facts.get("channel") or {}).get("post_hours_utc") or {}).items():
             hours[int(hour)] = hours.get(int(hour), 0) + int(count)
+        for hour, count in ((facts.get("activity") or {}).get("hours_utc") or {}).items():
+            hours[int(hour)] = hours.get(int(hour), 0) + int(count)
         created = str(facts.get("created_at") or "")
         if re.match(r"\d{4}-\d{2}-\d{2}T\d{2}", created):
             hours[int(created[11:13])] = hours.get(int(created[11:13]), 0) + 1
@@ -1421,6 +1477,10 @@ def activity(data: dict[str, Any]) -> dict[str, Any]:
             gaps.append({"from": ea["date"], "to": eb["date"], "days": days,
                          "after": ea["title"], "before": eb["title"]})  # fmt: skip
     zone = (data.get("known") or {}).get("utc_offset")
+    from argus.intel.activity_hours import MIN_POSTS, describe
+
+    rhythm = describe(hours) if total >= MIN_POSTS else {}
     return {"hours_utc": {str(h): hours[h] for h in sorted(hours)}, "samples": total, "busiest_utc": busiest,
+            "quiet_utc": rhythm.get("quiet_utc"), "likely_utc_offset": rhythm.get("likely_utc_offset"),
             "utc_offset": zone, "gaps": gaps,
             "note": "Hours are in UTC; with a known time zone, local time = UTC + offset. A few samples say little."}  # fmt: skip
