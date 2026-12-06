@@ -26,6 +26,7 @@ known year of birth makes them a child.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import datetime, timezone
 from itertools import pairwise
@@ -374,12 +375,26 @@ def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | N
     city = str(known.get("city") or "").strip().lower()
     if kind != "profile" and len(city) >= 3 and re.search(r"\b" + re.escape(city) + r"\b", text):
         agree.append(f"mentions the known town ({known['city']})")
+    # Compare whole identifiers within a single source field. Digits separated by
+    # field boundaries (or by prose) cannot establish a phone-number match.
+    emails: dict[str, tuple[str, str]] = {}
+    phones: dict[str, tuple[str, str]] = {}
+    for field in ("public_email", "email", "public_phone", "phone", "bio"):
+        value = str(facts.get(field) or "")
+        for token in CONTACT_EMAIL.finditer(value):
+            emails.setdefault(token.group().casefold(), (field, token.group()))
+        for token in PHONE_TOKEN.finditer(value):
+            phones.setdefault(re.sub(r"\D", "", token.group()), (field, token.group()))
+    contact_evidence = []
     for email in known.get("emails") or []:
-        if email.lower() in text:
+        if match := emails.get(email.casefold()):
             agree.append(f"shows a known email address ({email})")
+            contact_evidence.append({"field": match[0], "quote": match[1]})
     for phone in known.get("phones") or []:
-        if len(norm_phone(phone)) >= 8 and norm_phone(phone).lstrip("+")[-8:] in re.sub(r"\D", "", text):
+        digits = re.sub(r"\D", "", phone)
+        if len(digits) >= 8 and (match := phones.get(digits)):
             agree.append(f"shows a known phone number ({phone})")
+            contact_evidence.append({"field": match[0], "quote": match[1]})
     employer = (known.get("employer") or "").strip().lower()
     if employer and len(employer) >= 3 and kind != "profile" and employer in text:
         agree.append(f"names the known employer ({known['employer']})")
@@ -425,7 +440,13 @@ def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | N
         verdict = "possible"
     else:
         verdict = "weak"
-    return {"score": points, "verdict": verdict, "agree": agree, "conflict": conflict}
+    return {
+        "score": points,
+        "verdict": verdict,
+        "agree": agree,
+        "conflict": conflict,
+        "contact_evidence": contact_evidence,
+    }
 
 
 def _minutes(offset: str) -> int:
@@ -650,6 +671,22 @@ def _trim(facts: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def record_observation(current: dict[str, Any], incoming: dict[str, Any], observed_at: str | None) -> None:
+    """Keep bounded source observations for review. Rediscovery adds no scoring weight."""
+    fields = ("display_name", "company", "location", "born")
+    facts = {k: v[:300] for k in fields if isinstance(v := incoming["facts"].get(k), str) and v}
+    if not facts:
+        return
+    observation = {"facts": facts, "collector": incoming.get("source"), "url": incoming.get("url")}
+    history = current.setdefault("observations", [])
+    if any(all(entry.get(k) == v for k, v in observation.items()) for entry in history):
+        return
+    history.append({**observation, "observed_at": observed_at})
+    if len(history) > 24:
+        del history[1]  # retain the baseline and most recent changes
+        current["observations_truncated"] = True
+
+
 def merge(existing: dict[str, dict[str, Any]], found: list[dict[str, Any]], *, skip: set[str],
           known: dict[str, Any]) -> list[dict[str, Any]]:  # fmt: skip
     """Add newly found candidates to ``existing`` (by id), merging duplicates; returns those that are new."""
@@ -660,9 +697,13 @@ def merge(existing: dict[str, dict[str, Any]], found: list[dict[str, Any]], *, s
         current = existing.get(cand["id"])
         if current is None:
             cand.update(status="open", first_seen=_now().isoformat())
+            record_observation(cand, cand, cand["first_seen"])
             existing[cand["id"]] = cand
             new.append(cand)
         else:
+            if "observations" not in current:
+                record_observation(current, current, None)  # legacy aggregate has no field-level observation date
+            record_observation(current, cand, _now().isoformat())
             current["found_from"] = (current.get("found_from") or []) + [
                 f for f in cand["found_from"] if f not in (current.get("found_from") or [])][:10]  # fmt: skip
             for k, v in cand["facts"].items():
@@ -768,6 +809,8 @@ CASE_ITEM_TYPES = {"profile": "account", "username": "username", "email": "email
 
 
 # ---------------------------------------------------------------------------- learning from confirmed accounts
+CONTACT_EMAIL = re.compile(r"[\w.!#$%&'*+/=?^_`{|}~-]+@[\w-]+(?:\.[\w-]+)+")
+PHONE_TOKEN = re.compile(r"(?<![\w+])\+?\d(?:[\d ().-]*\d)?(?!\w)")
 BIO_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 BIO_URL = re.compile(r"\b(?:https?://|www\.)[^\s<>\"')|]+", re.I)
 BIO_SOCIAL = re.compile(
@@ -977,6 +1020,48 @@ def prune_learned(data: dict[str, Any]) -> None:
     """Drop entries for details no longer known (the investigator removed them by hand)."""
     known = data.get("known") or {}
     data["learned"] = [e for e in data.get("learned") or [] if _known_has(known, e["field"], e["value"])]
+
+
+def withdraw_learned(data: dict[str, Any], candidate: dict[str, Any]) -> None:
+    """Retire only details introduced by this decision and lacking another recorded source."""
+    entries = data.get("learned") or []
+    retiring = [e for e in entries if e["candidate"] == candidate["id"]]
+    retained = [e for e in entries if e["candidate"] != candidate["id"]]
+    field = candidate.pop("introduced_field", None)
+    if field:
+        retiring.append({"field": field, "value": candidate["value"]})
+    alternatives = [
+        (c, add_to_known({}, c))
+        for c in data["candidates"].values()
+        if c["id"] != candidate["id"] and c.get("status") == "confirmed" and c.get("decision_id")
+    ]
+    remove = []
+    for entry in retiring:
+        field, value = entry["field"], entry["value"]
+        if any(e["field"] == field and str(e["value"]).casefold() == str(value).casefold() for e in retained):
+            continue
+        for other, details in alternatives:
+            if _known_has(details, field, value):
+                retained.append(
+                    learned_entry(
+                        {
+                            "field": field,
+                            "value": value,
+                            "candidate": other["id"],
+                            "from": other["label"],
+                            "why": "Also supported by this confirmed finding",
+                            "via": "confirm",
+                        },
+                        by=other["decided_by"],
+                        at=other["decided_at"],
+                    )
+                )
+                break
+        else:
+            remove.append(entry)
+    data["known"] = forget(data["known"], remove)
+    data["learned"] = retained
+    data["suggestions"] = [s for s in data.get("suggestions") or [] if s.get("candidate") != candidate["id"]]
 
 
 def forget(known: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1229,9 +1314,28 @@ def check_dossier(output: dict[str, Any], sources: dict[str, dict[str, Any]]) ->
             out.append(item)
         return out
 
-    return {**output, "established": resolve(output.get("established") or [], "established"),
-            "likely": resolve(output.get("likely") or [], "likely"),
-            "conflicts": resolve(output.get("conflicts") or [], "conflicts")}  # fmt: skip
+    result = {**output, **{k: resolve(output.get(k) or [], k) for k in ("established", "likely", "conflicts")}}
+    return classify_dossier(result)
+
+
+def classify_dossier(result: dict[str, Any]) -> dict[str, Any]:
+    """Apply the same placement rules to new findings and previously stored drafts."""
+    sections: dict[str, list[dict[str, Any]]] = {key: [] for key in ("established", "likely", "conflicts", "review")}
+    for original in sections:
+        for finding in result.get(original) or []:
+            section = original
+            if finding.get("unsupported") or not finding.get("sources"):
+                section = "review"
+            elif original == "established" and all(s["kind"] == "open" for s in finding["sources"]):
+                section = "likely"
+                finding = {**finding, "confidence": "possible", "downgraded": True}
+            sections[section].append(finding)
+    return {**result, **sections}
+
+
+def dossier_revision(material: str, sources: dict[str, Any]) -> str:
+    content = json.dumps([material, sources], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(content.encode()).hexdigest()
 
 
 # ---------------------------------------------------------------------------- clusters and the person's graph

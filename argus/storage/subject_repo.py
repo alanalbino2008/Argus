@@ -10,11 +10,12 @@ from __future__ import annotations
 import asyncio
 import copy
 import secrets
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from argus.storage.db import Database, SubjectRow
@@ -53,6 +54,9 @@ def as_dict(row: SubjectRow, *, candidates: bool = True) -> dict[str, Any]:
     return out
 
 
+RelatedWrite = Callable[[AsyncSession, SubjectRow, Any], Awaitable[None]]
+
+
 class SubjectRepository:
     def __init__(self, db: Database):
         self.db = db
@@ -89,16 +93,16 @@ class SubjectRepository:
         return [as_dict(r, candidates=False) for r in rows]
 
     async def change(
-        self, subject_id: str, fn: Callable[[SubjectRow, dict[str, Any]], Any]
+        self, subject_id: str, fn: Callable[[SubjectRow, dict[str, Any]], Any], *, related: RelatedWrite | None = None
     ) -> tuple[dict[str, Any] | None, Any]:
         """Apply ``fn(row, data)`` to the subject in one transaction; ``data`` is a copy saved afterwards."""
         if self.db.dialect == "sqlite":
             async with self._lock:
-                return await self._change(subject_id, fn)
-        return await self._change(subject_id, fn)
+                return await self._change(subject_id, fn, related=related)
+        return await self._change(subject_id, fn, related=related)
 
     async def _change(
-        self, subject_id: str, fn: Callable[[SubjectRow, dict[str, Any]], Any]
+        self, subject_id: str, fn: Callable[[SubjectRow, dict[str, Any]], Any], *, related: RelatedWrite | None = None
     ) -> tuple[dict[str, Any] | None, Any]:
         async with self.db.session() as s, s.begin():
             query = select(SubjectRow).where(SubjectRow.id == subject_id)
@@ -110,6 +114,8 @@ class SubjectRepository:
             data = copy.deepcopy(row.data or {})
             data.setdefault("candidates", {})
             result = fn(row, data)
+            if related is not None:
+                await related(s, row, result)
             row.data = data
             flag_modified(row, "data")  # nested changes are not seen by comparing values
             row.updated_at = _now()

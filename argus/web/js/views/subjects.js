@@ -162,7 +162,16 @@ function candidateRow(c) {
       <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span></div>
       <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
       ${c.agree?.length || c.conflict?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}</div>` : ""}
+      ${(c.contact_evidence || []).map((e) => html`<div class="cand-sub">${e.field.replace("_", " ")}: <q>${e.quote}</q></div>`)}
       ${candidateNotes(c)}
+      ${c.observations?.length ? html`<details><summary>Source observations (${c.observations.length})</summary>
+        ${c.observations.map((o) => html`<div class="note"><b>${o.collector || "Unknown collector"}</b>
+          · ${o.observed_at ? formatDate(o.observed_at) : "Date unrecorded"}
+          ${safeUrl(o.url) ? html`<a href="${o.url}" target="_blank" rel="noopener noreferrer">Source</a>` : ""}
+          ${Object.entries(o.facts).map(([field, value]) => html`<div>${field.replace("_", " ")}: ${value}</div>`)}
+        </div>`)}
+        ${c.observations_truncated ? html`<p>Showing the first observation and the latest changes.</p>` : ""}
+      </details>` : ""}
       ${c.note ? html`<div class="cand-sub">Note: ${c.note}</div>` : ""}
       ${c.capture ? html`<div class="small ${c.capture.status === "failed" ? "error-text" : "muted"}">${ico("shield")}${{ capturing: "Preserving the page as evidence…", done: "Page preserved as evidence (fingerprinted, in the case)", failed: `Page not preserved: ${c.capture.detail || "error"}` }[c.capture.status] || ""}</div>` : ""}
       ${c.read ? html`<div class="cand-sub">Read by Claude ${timeAgo(c.read.at)}: ${c.read.found} new detail${c.read.found === 1 ? "" : "s"}${c.read.dropped ? `, ${c.read.dropped} left out (not quoted exactly)` : ""}</div>` : ""}
@@ -170,6 +179,7 @@ function candidateRow(c) {
     <div class="cand-acts">${safeUrl(c.url) ? html`<a href="${c.url}" target="_blank" rel="noopener noreferrer" class="btn sm ghost">${ico("external")}Open</a>` : ""}
       ${canEdit() && c.status === "open" ? html`<button class="btn sm primary" data-sj="confirm" data-id="${c.id}" title="It is theirs: add it to the known details and the case">${ico("check")}Theirs</button>
         <button class="btn sm" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">${ico("x")}Not theirs</button>` : ""}
+      ${canEdit() && c.status === "confirmed" && c.decision_id ? html`<button class="btn sm ghost" data-sj="withdraw" data-id="${c.id}">Withdraw attribution</button>` : ""}
       ${canEdit() && c.status === "rejected" ? html`<button class="btn sm ghost" data-sj="reopen" data-id="${c.id}">Undo</button>` : ""}
       ${canEdit() && c.status === "confirmed" && ["profile", "record", "page"].includes(c.kind) ? html`<button class="btn sm ghost" data-sj="read" data-id="${c.id}" title="Claude reads this account and lists what it says about them, each with the exact words, for you to tick">${ico("sparkle")}${c.read ? "Read again" : "Read with Claude"}</button>` : ""}</div>
   </div>`;
@@ -210,7 +220,7 @@ function learnedView(s) {
   </div></details>`;
 }
 
-const DOSSIER_SECTIONS = [["established", "Established"], ["likely", "Likely, not confirmed"], ["conflicts", "Conflicts"]];
+const DOSSIER_SECTIONS = [["established", "Established"], ["likely", "Likely, not confirmed"], ["conflicts", "Conflicts"], ["review", "Needs source review"]];
 
 const DEEPER = [["graph", "graph", "Graph", "Everything known and found, and how it connects", ""],
   ["groups", "persona", "Groups", "Accounts that seem to share an owner", ""],
@@ -267,7 +277,7 @@ function dossierPanel(d) {
   return html`<p class="muted small">Written by the AI analyst from what is known and found about this person, each line citing its sources: known details [K], confirmed findings [C], open candidates [P] and the timeline [T]. It is a draft to check, not a finding.</p>
     ${canEdit() ? html`<label class="small"><input type="checkbox" id="sj-ai-ok"> Send this person's material to Anthropic, the company that makes Claude${caseRef.opsec_mode === "anonymous" ? html`, <b>including what you know about the subject of this anonymous case</b>` : ""}</label>
       <div style="margin:6px 0"><button class="btn sm" data-sj="dossier">${ico("sparkle")}${r ? "Write it again" : "Write the dossier"}</button></div>` : ""}
-    ${r ? html`<div class="note"><p>${r.summary}</p>
+    ${r ? html`<div class="note">${d.stale ? html`<p role="status"><b>Verify this draft against the current evidence before using it.</b></p>` : ""}<p>${r.summary}</p>
       ${DOSSIER_SECTIONS.filter(([k]) => r[k]?.length).map(([k, label]) => html`<b class="small">${label}</b>${findings(r[k])}`)}
       ${r.gaps?.length ? html`<b class="small">Gaps</b><ul class="small">${r.gaps.map((g) => html`<li>${g}</li>`)}</ul>` : ""}
       ${r.next_steps?.length ? html`<b class="small">Next steps</b><ul class="small">${r.next_steps.map((x) => html`<li><b>${x.action}</b>: ${x.why} <span class="muted">(${x.how})</span></li>`)}</ul>` : ""}
@@ -428,7 +438,8 @@ export function initSubjects(root, changed) {
         draw();
         return poll();
       }
-      if (sj === "reject") { current = await api.post(`${path}/candidates/${enc(id)}/reject`, {}); return draw(); }
+      if (sj === "withdraw" && !(await confirmDialog({title: "Withdraw this attribution?", message: "The original case decision will be retained as a withdrawn note.", confirm: "Withdraw", danger: true}))) return;
+      if (sj === "reject" || sj === "withdraw") { current = await api.post(`${path}/candidates/${enc(id)}/reject`, {}); return draw(); }
       if (sj === "accept-sugg" || sj === "dismiss-sugg") {
         const ids = [...el.querySelectorAll("[data-sugg]:checked")].map((b) => b.value);
         if (!ids.length) return toast("Tick the details first", "error");

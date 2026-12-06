@@ -70,10 +70,11 @@ def test_the_dossier_material_and_its_checks():
                               {"finding": "Lives in Leeds", "sources": ["K1", "Z9"], "confidence": "confirmed"},
                               {"finding": "Invented", "sources": ["Q7"], "confidence": "likely"}],
               "likely": []}  # fmt: skip
-    checked = S.check_dossier(output, sources)["established"]
-    assert checked[0]["confidence"] == "possible" and checked[0]["downgraded"]  # an open candidate is not established
-    assert [s["ref"] for s in checked[1]["sources"]] == ["K1"] and not checked[1]["unsupported"]
-    assert checked[2]["unsupported"]
+    checked = S.check_dossier(output, sources)
+    assert [f["finding"] for f in checked["established"]] == ["Lives in Leeds"]
+    assert checked["likely"][0]["downgraded"]
+    assert checked["review"][0]["unsupported"]
+    assert S.classify_dossier(checked) == checked
 
 
 def test_the_api(make_client, monkeypatch):
@@ -113,6 +114,9 @@ def test_the_api(make_client, monkeypatch):
     result = made.json()["result"]
     assert result["established"][0]["sources"][0]["ref"] == "C1"
     assert c.get(f"{base}/dossier").json()["result"]["summary"] == "Jane Doe, a nurse in Leeds."
+    assert c.get(f"{base}/dossier").json()["stale"] is False
+    assert c.put(base, json={"name": "Corrected subject"}).status_code == 200
+    assert c.get(f"{base}/dossier").json()["stale"] is True
     entry = next(
         e for e in c.get("/api/audit?limit=50").json() if e["action"] == "subject.dossier" and e["outcome"] == "success"
     )
@@ -134,3 +138,14 @@ def test_coauthors_come_from_the_authors_works():
         {"authorships": [{"author": {"display_name": "J. Doe"}}, {"author": {"display_name": "Ann Lee"}},
                          {"author": {"display_name": "Bo Chan"}}]}]}  # fmt: skip
     assert coauthors(works, "Jane Doe") == ["Ann Lee", "Bo Chan"]
+
+
+def test_observation_changes_remain_distinct_from_rediscovery():
+    candidate = {"facts": {"company": "First Ltd"}, "source": "registry", "url": "https://example.org/record"}
+    stored = {}
+    S.record_observation(stored, candidate, "2025-01-01")
+    S.record_observation(stored, candidate, "2025-02-01")
+    candidate["facts"]["company"] = "Second Ltd"
+    S.record_observation(stored, candidate, "2026-01-01")
+    assert [o["facts"]["company"] for o in stored["observations"]] == ["First Ltd", "Second Ltd"]
+    assert stored["observations"][0]["observed_at"] == "2025-01-01"
