@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.162.0] — A person's name in other scripts and spellings
+
+### Added
+- **Name in other languages** (People tab, on each person): works out the other forms of every known name and
+  offers them as suggestions. A Cyrillic or Greek name is written in Latin letters by each published system
+  (Russian passport, BGN/PCGN, the usual English spelling, official Ukrainian, Greek ELOT 743). A Latin name is
+  written in Cyrillic or Arabic only where it can be worked out: a common given name, plus a Slavic surname
+  ending for Cyrillic, or every part a common name for Arabic. Other Latin spellings are offered too: spelling
+  families (Mohammed and Muhammad), accents and umlauts written out, the old -off ending, and name order. Each
+  form is marked standard, likely or possible, and only standard ones are ticked to start with. Accepted forms
+  join the known names and are searched; dismissed ones are not offered again.
+  API: `POST /api/cases/{id}/subjects/{sid}/name-variants`.
+
+### Changed
+- **Names match across scripts and spellings** when findings are scored: `Дмитрий Иванов` is the same name as
+  `Dmitry Ivanov`, and `Muhammad Ali` nearly the same as `Mohammed Ali`. Each finding is compared with the
+  known name most like the one it shows, not only the first known name.
+
 ## [1.161.0] — Challenging a finding
 
 ### Added

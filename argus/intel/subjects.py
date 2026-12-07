@@ -38,6 +38,7 @@ from argus.core.models import Entity, EntityType
 from argus.intel.identity import _link_grade, _profile_facts
 from argus.intel.names import similarity
 from argus.intel.profiles import GENERIC_HOSTS, _host, _norm_url, _urls, compare
+from argus.intel.transliterate import script_of
 
 LISTS = ("names", "usernames", "emails", "phones", "profiles", "websites")
 # Background known about the person: used to score what is found, never searched on its own.
@@ -330,11 +331,22 @@ def searches(known: dict[str, Any], searched: set[str], available: set[str] | No
 
 
 # ---------------------------------------------------------------------------- candidates and their scores
-def reference(known: dict[str, Any]) -> dict[str, Any]:
-    """What is known, shaped as a profile, so it can be compared with each one found."""
+def best_name(known: dict[str, Any], shown: str) -> str:
+    """The known name most like ``shown`` (the first known name when nothing is shown)."""
     names = known.get("names") or []
+    if not names:
+        return ""
+    if not shown:
+        return str(names[0])
+    script = script_of(shown)  # on a tie, the known name written the way the profile writes it
+    return str(max(names, key=lambda n: (similarity(shown, str(n), kind="person"), script_of(str(n)) == script)))
+
+
+def reference(known: dict[str, Any], shown: str = "") -> dict[str, Any]:
+    """What is known, shaped as a profile, so it can be compared with each one found (``shown``: the name the
+    profile shows, so it is compared with the most alike of the known names: a variant counts)."""
     return {"url": None, "avatar_hash": known.get("photo_hash"),
-            "facts": {"display_name": names[0] if names else "", "location": known.get("city") or "",
+            "facts": {"display_name": best_name(known, shown), "location": known.get("city") or "",
                       "bio": known.get("employer") or "",
                       "links": [*(known.get("profiles") or []), *(known.get("websites") or [])]}}  # fmt: skip
 
@@ -360,15 +372,15 @@ def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | N
     conflict: list[str] = list(against or [])
     kind = candidate["kind"]
     if kind == "profile":
-        result = compare(reference(known), {"url": candidate["value"], "facts": facts,
+        result = compare(reference(known, str(facts.get("display_name") or "")), {"url": candidate["value"], "facts": facts,
                                             "avatar_hash": candidate.get("avatar_hash")})  # fmt: skip
         agree += result["agree"]
         conflict += result["conflict"]
     else:
-        names = known.get("names") or []
         shown = str(facts.get("display_name") or (candidate["value"] if kind == "record" else ""))
-        if names and shown and similarity(shown, names[0], kind="person") >= 0.9:
-            agree.append(f"the same name ({names[0]})")
+        name = best_name(known, shown)
+        if name and shown and similarity(shown, name, kind="person") >= 0.9:
+            agree.append(f"the same name ({name})")
     if facts.get("same_picture"):
         agree.append("uses the same picture (reverse image search)")
     text = _facts_text(facts)
@@ -412,8 +424,9 @@ def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | N
             break
     names = known.get("names") or []
     archived = [n for n in facts.get("archived_names") or [] if str(n) != str(facts.get("display_name") or "")]
-    if names and any(similarity(str(n), names[0], kind="person") >= 0.9 for n in archived):
-        agree.append(f"showed the same name in an archived copy ({names[0]})")
+    old = next((k for k in names for n in archived if similarity(str(n), str(k), kind="person") >= 0.9), None)
+    if old:
+        agree.append(f"showed the same name in an archived copy ({old})")
     zone = (facts.get("timezone") or {}).get("usual_offset") if isinstance(facts.get("timezone"), dict) else None
     if known.get("utc_offset") and zone:
         apart = abs(_minutes(zone) - _minutes(known["utc_offset"]))

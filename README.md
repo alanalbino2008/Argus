@@ -578,6 +578,10 @@ the addresses published on a website) and it follows the money.
   what it rests on with itself taken out, what contradicts it among the known details and the other confirmed
   findings, impossible dates, how thin the basis is, and optionally how many namesakes share the site, with
   the tests that would settle it ([`docs/explained/157-challenging-a-finding.md`](docs/explained/157-challenging-a-finding.md)).
+- **Name in other languages**: a person's name in other scripts and spellings (Cyrillic and Greek by each
+  transliteration system, Russian, Ukrainian and Arabic forms of common names, spelling families, accents and
+  name order), offered as suggestions with how sure each one is, and names matched across scripts when
+  findings are scored ([`docs/explained/158-name-variants.md`](docs/explained/158-name-variants.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

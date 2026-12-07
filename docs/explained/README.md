@@ -156,3 +156,4 @@ designed that way, and how it was tested. Newest last.
 | 155 | [Citation tracing](155-citation-tracing.md) |
 | 156 | [Time-window search, and dates as DD/MM/YYYY](156-time-window-search.md) |
 | 157 | [Challenging a finding](157-challenging-a-finding.md) |
+| 158 | [A person's name in other scripts and spellings](158-name-variants.md) |

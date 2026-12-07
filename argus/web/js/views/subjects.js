@@ -188,16 +188,18 @@ function candidateRow(c) {
   </div>`;
 }
 
+const VARIANT = { standard: ["ok", "Standard spelling"], likely: ["", "Likely: check it"], possible: ["warn", "Possible: shared by others too"] };
+
 function suggestionsView(s) {
   const list = (s.suggestions || []).filter((x) => x.status === "pending");
   if (!list.length) return "";
   return html`<div class="note" style="margin:12px 0" id="sj-suggestions">
-    <b>${ico("sparkle")}Found on confirmed accounts (${list.length})</b>
-    <p class="muted small" style="margin:4px 0 8px">Not added yet: a bio can mention a friend's account or an old job. Tick what is theirs; Argus adds it to the known details and searches from it.</p>
+    <b>${ico("sparkle")}${list.every((x) => x.via === "variants") ? "Their name in other scripts and spellings" : "Suggested details"} (${list.length})</b>
+    <p class="muted small" style="margin:4px 0 8px">Not added yet: a bio can mention a friend's account or an old job, and a name variant can belong to other people too. Tick what is theirs; Argus adds it to the known details and searches from it.</p>
     ${list.map((x) => html`<label class="list-row" style="cursor:pointer;align-items:flex-start">
-      ${canEdit() ? html`<input type="checkbox" value="${x.id}" data-sugg checked style="margin-top:3px">` : ""}
+      ${canEdit() ? html`<input type="checkbox" value="${x.id}" data-sugg ${x.via === "variants" && x.confidence !== "standard" ? "" : "checked"} style="margin-top:3px">` : ""}
       <div class="list-main"><div class="list-title"><span class="muted">${x.label}:</span> <span style="word-break:break-all">${x.value}</span></div>
-      <div class="list-sub">${x.via === "claude" ? html`<span class="pill accent" style="text-transform:none">${ico("sparkle")}Read by Claude</span> ` : ""}${x.why}, on ${x.from}</div></div></label>`)}
+      <div class="list-sub">${x.via === "claude" ? html`<span class="pill accent" style="text-transform:none">${ico("sparkle")}Read by Claude</span> ` : ""}${x.via === "variants" ? html`<span class="pill ${VARIANT[x.confidence]?.[0] || ""}" style="text-transform:none">${VARIANT[x.confidence]?.[1] || x.confidence}</span> ${x.why}, from ${x.from.replace("the known name ", "")}` : html`${x.why}, on ${x.from}`}</div></div></label>`)}
     ${canEdit() ? html`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       <button class="btn sm primary" data-sj="accept-sugg">${ico("check")}Add ticked and search</button>
       <button class="btn sm ghost" data-sj="dismiss-sugg">Dismiss ticked</button></div>` : ""}
@@ -358,6 +360,7 @@ function subjectCard(s) {
       ${canEdit() ? html`<span style="display:flex;gap:6px;flex-wrap:wrap">
         ${running ? html`<button class="btn sm ghost" data-sj="stop">Stop</button>` : html`<button class="btn sm primary" data-sj="run">${ico("search")}Search from what is known</button>`}
         <button class="btn sm ghost" data-sj="edit">Edit known details</button>
+        ${(s.known.names || []).length ? html`<button class="btn sm ghost" data-sj="variants" title="Their name in other scripts and spellings: Cyrillic, Greek, Arabic, passport spellings, other orders">${ico("search")}Name in other languages</button>` : ""}
         <label class="btn sm ghost" style="cursor:pointer">${ico("plus")}Photo<input type="file" accept="image/*" data-sj-photo hidden></label>
         <button class="btn sm ghost" data-sj="watch" title="Search again every week and raise an alert when new candidates turn up">${ico("eye")}${s.watch ? "Stop watching" : "Watch weekly"}</button>
         <button class="btn sm ghost icon" data-sj="delete" aria-label="Remove this person">${ico("trash")}</button></span>` : ""}</div>
@@ -511,6 +514,11 @@ export function initSubjects(root, changed) {
         if (!(await confirmDialog({ title: "Forget this detail?", message: `${entry?.label}: ${entry?.value}. It is taken out of the known details, candidates are scored again without it, and it is not suggested again. Searches already made from it stay.`, confirm: "Forget", danger: true }))) return;
         current = await api.post(`${path}/learned/forget`, { ids: [id] });
         toast("Forgotten", "success");
+        return draw();
+      }
+      if (sj === "variants") {
+        current = await api.post(`${path}/name-variants`);
+        toast(current.variants_added ? `${current.variants_added} variant${current.variants_added === 1 ? "" : "s"} of their name to review, at the top` : "No new variants: every one is already known or dismissed", current.variants_added ? "success" : "info", 6000);
         return draw();
       }
       if (sj === "challenge") return openChallenge(path, current.candidates.find((c) => c.id === id), () => reload(current.id));

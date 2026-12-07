@@ -19,6 +19,8 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
+from argus.intel.transliterate import FAMILY, latin_forms
+
 LEGAL_FORMS = {
     "ltd", "limited", "llc", "l l c", "inc", "incorporated", "corp", "corporation", "co", "company", "plc", "llp",
     "lp", "gmbh", "ag", "sa", "s a", "sas", "sarl", "srl", "spa", "bv", "nv", "oy", "ab", "as", "aps", "kg", "ooo",
@@ -57,6 +59,8 @@ def company_tokens(name: str) -> list[str]:
 def _word(a: str, b: str) -> float:
     if a == b:
         return 1.0
+    if b in FAMILY.get(a, ()):  # spellings of the same name: Dmitry, Dmitrii; Mohammed, Muhammad
+        return 0.95
     if len(a) == 1 or len(b) == 1:  # an initial matches the word it abbreviates
         return 0.9 if a[0] == b[0] else 0.0
     return SequenceMatcher(None, a, b).ratio()
@@ -79,8 +83,21 @@ def _best_pairing(short: list[str], long: list[str]) -> list[float]:
     return scores
 
 
+_OTHER_SCRIPT = re.compile(r"[\u0370-\u03ff\u0400-\u052f]")  # Greek, Cyrillic
+
+
 def similarity(a: str, b: str, *, kind: str = "person") -> float:
-    """How alike two names are, 0..1, for ``kind`` "person" or "company"."""
+    """How alike two names are, 0..1, for ``kind`` "person" or "company". A Cyrillic or Greek name is also
+    compared in Latin letters, in every transliteration system (Дмитрий Иванов is Dmitry Ivanov)."""
+    best = _similarity(a, b, kind)
+    if best < 1.0 and (_OTHER_SCRIPT.search(a) or _OTHER_SCRIPT.search(b)):
+        for x in latin_forms(a):
+            for y in latin_forms(b):
+                best = max(best, _similarity(x, y, kind))
+    return best
+
+
+def _similarity(a: str, b: str, kind: str) -> float:
     ta = person_tokens(a) if kind == "person" else company_tokens(a)
     tb = person_tokens(b) if kind == "person" else company_tokens(b)
     if not ta or not tb:

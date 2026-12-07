@@ -15,6 +15,7 @@ quotas, and are audited scan by scan like playbooks. See :mod:`argus.intel.subje
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import secrets
 from datetime import datetime, timezone
@@ -1482,3 +1483,35 @@ async def challenge_candidate(case_id: str, subject_id: str, candidate_id: str, 
                 details={"case": case_id, "candidate": candidate_id, "verdict": result["verdict"],
                          "against": len(result["against"]), "namesakes": bool(query)})  # fmt: skip
     return result
+
+
+# ---------------------------------------------------------------------------- names in other scripts and spellings
+@router.post("/cases/{case_id}/subjects/{subject_id}/name-variants")
+async def name_variants(case_id: str, subject_id: str, request: Request, ws: WorkspaceContext = ANALYST):
+    """The known names in other scripts and spellings (Дмитрий Иванов, Dmitrii Ivanov, Dmitri Ivanoff...),
+    offered as suggestions to tick: what is ticked is added to the known names and searched."""
+    from argus.intel import transliterate
+
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+
+    def apply(row: SubjectRow, data: dict[str, Any]) -> int:
+        known = data.get("known") or {}
+        dismissed = set(data.get("dismissed_suggestions") or [])
+        pending = {x["id"] for x in data.get("suggestions") or []}
+        new = []
+        for name in known.get("names") or []:
+            for v in transliterate.variants(name):
+                sid = "s_" + hashlib.sha256(f"variant|names|{v['value'].casefold()}".encode()).hexdigest()[:12]
+                if sid in dismissed or sid in pending or S._known_has(known, "names", v["value"]):
+                    continue
+                pending.add(sid)
+                new.append({"id": sid, "field": "names", "label": S.SUGGESTION_LABELS["names"], "value": v["value"],
+                            "why": v["how"], "via": "variants", "confidence": v["confidence"],
+                            "from": f"the known name {name}", "candidate": None, "status": "pending"})  # fmt: skip
+        data["suggestions"] = [*(data.get("suggestions") or []), *new][-60:]
+        return len(new)
+
+    subject, added = await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.name_variants", subject_id, details={"case": case_id, "added": added})
+    return {**subject, "variants_added": added}
