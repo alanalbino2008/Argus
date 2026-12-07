@@ -6,7 +6,7 @@ import { ico } from "../components.js";
 import { $, formatDate, html, on, setHTML, toast } from "../dom.js";
 
 const safe = (u) => /^https?:\/\//i.test(u || "");
-const ext = (url, text) => html`<a href="${url}" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer">${text} ↗</a>`;
+const ext = (url, text) => html`<a href="${url}" style="text-decoration:underline" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer">${text} ↗</a>`;
 
 /** One-click searches on other engines for an image's address (they open in the browser). */
 export function imageSearchLinks(url) {
@@ -102,4 +102,56 @@ export async function openImageSearch(caseId, preset = "") {
     }
   });
   if (preset) $("#image-form", root).requestSubmit();
+}
+
+// ------------------------------------------------------------------ director on a date
+const VERDICT = {
+  director: ["ok", "Director on that date"],
+  not_director: ["warn", "Not a director on that date"],
+  ambiguous: ["warn", "More than one person of this name"],
+  not_found: ["", "Not on the register"],
+};
+
+export function openDirectorCheck(caseId, onSaved) {
+  const root = modal("Director on a date", "Was this person a director of this company on a given date, for example when a contract was awarded? Answered from the Companies House register, with the sources and the checks that could overturn it.",
+    html`<form id="director-form" class="form-grid" style="display:grid;gap:8px">
+      <label>Person's name<input class="input" id="dc-name" placeholder="John Smith" required minlength="3" maxlength="120"></label>
+      <label>Award notice on Find a Tender <span class="muted small">(optional: gives the date and the supplier)</span><input class="input" id="dc-notice" placeholder="012345-2026 or https://www.find-tender.service.gov.uk/Notice/…"></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label style="flex:1;min-width:160px">Company number<input class="input" id="dc-number" placeholder="From the notice, or 01234567" maxlength="10"></label>
+        <label style="flex:1;min-width:160px">Date<input class="input" id="dc-date" type="date"></label>
+        <label style="flex:1;min-width:160px">Notice date to check<select class="input" id="dc-basis"><option value="">Award (else signature)</option><option value="award">Award decision</option><option value="signed">Contract signed</option><option value="published">Notice published</option></select></label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="dc-save" checked> Keep the answer as a note in this case</label>
+      <div><button class="btn primary" type="submit">${ico("search")}Check</button></div></form>
+      <div id="director-out" style="margin-top:12px" aria-live="polite"></div>`);
+  const out = $("#director-out", root);
+  $("#dc-name", root).focus();
+  $("#director-form", root).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = { name: $("#dc-name", root).value.trim(), notice: $("#dc-notice", root).value.trim(), company_number: $("#dc-number", root).value.trim(),
+      date: $("#dc-date", root).value, save: $("#dc-save", root).checked };
+    if ($("#dc-basis", root).value) body.basis = $("#dc-basis", root).value;
+    setHTML(out, html`<p class="muted small">Reading the register…</p>`);
+    try {
+      const r = await api.post(`/api/cases/${enc(caseId)}/checks/director`, body);
+      const [tone, label] = VERDICT[r.verdict] || ["", r.verdict];
+      const n = r.notice;
+      setHTML(out, html`<p><span class="pill ${tone}">${label}</span> ${r.summary}</p>
+        <p class="muted small">Date checked: <b>${r.question.date}</b>, ${r.question.basis_text}.${n ? html` Notice: ${ext(n.url, n.title || n.id)}${n.buyer ? `, buyer ${n.buyer}` : ""}.` : ""}</p>
+        ${r.officers.length ? html`<h3 class="small">On the register</h3><table class="table"><thead><tr><th>Officer</th><th>Appointed</th><th>Resigned</th><th>Born</th></tr></thead><tbody>
+          ${r.officers.map((m) => html`<tr><td>${ext(m.url, m.name)} <span class="muted small">${m.role}</span>${m.in_post ? html` <span class="pill ok">in post</span>` : ""}</td>
+            <td>${m.appointed_on || "?"}</td><td>${m.resigned_on || "-"}</td><td>${m.born || "not given"}</td></tr>`)}</tbody></table>` : ""}
+        ${r.filings.length ? html`<h3 class="small">When it happened, and when it was filed</h3><table class="table"><thead><tr><th>Form</th><th>Took effect</th><th>Filed</th><th></th></tr></thead><tbody>
+          ${r.filings.map((f) => html`<tr><td>${f.type} <span class="muted small">${f.what}</span></td><td>${f.effective || "?"}</td>
+            <td>${f.filed || "?"}${f.days_late > 14 ? html` <span class="pill warn">${f.days_late} days later</span>` : ""}</td>
+            <td class="small">${ext(f.url, "Filing")}${f.document ? html` · ${ext(f.document, "Form")}` : ""}</td></tr>`)}</tbody></table>` : ""}
+        <h3 class="small">Checks that could overturn this</h3><ul class="small">${r.overturn.map((x) => html`<li>${x}</li>`)}</ul>
+        <h3 class="small">Sources</h3><ul class="small">${r.sources.map((s) => html`<li>${ext(s.url, s.title)}</li>`)}</ul>
+        ${r.item_id ? html`<p class="muted small">Kept in the case as a note.</p>` : ""}`);
+      if (r.item_id) onSaved?.();
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  });
 }

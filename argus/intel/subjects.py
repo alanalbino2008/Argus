@@ -1033,7 +1033,7 @@ def withdraw_learned(data: dict[str, Any], candidate: dict[str, Any]) -> None:
     alternatives = [
         (c, add_to_known({}, c))
         for c in data["candidates"].values()
-        if c["id"] != candidate["id"] and c.get("status") == "confirmed" and c.get("decision_id")
+        if c["id"] != candidate["id"] and c.get("status") == "confirmed"  # earlier confirmations count too
     ]
     remove = []
     for entry in retiring:

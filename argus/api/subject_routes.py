@@ -22,6 +22,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, audit, in_workspace, require_approval
@@ -949,10 +950,10 @@ async def reject_candidate(case_id: str, subject_id: str, candidate_id: str, bod
             return {"repeat": True}
         if cand.get("status") == "confirmed":
             if not cand.get("decision_id"):
-                raise HTTPException(
-                    status_code=409,
-                    detail="This earlier confirmation has no linked decision record. Review its case evidence before correcting it.",
-                )
+                # Confirmed before 1.156.0: no linked case item and no record of which known detail it added.
+                # Its learned details are withdrawn as usual; its case items are found by value (below), and
+                # a known detail it may have added stays, to be removed by hand (it may have been typed in).
+                cand["legacy_decision"] = True
             S.withdraw_learned(data, cand)
         cand.update(status="rejected", decided_by=ws.principal.name, decided_at=_now(), note=body.note)
         data["rejected"] = list(dict.fromkeys([*(data.get("rejected") or []), cand["key"]]))[-2000:]
@@ -960,13 +961,18 @@ async def reject_candidate(case_id: str, subject_id: str, candidate_id: str, bod
         return dict(cand)
 
     async def withdraw(session, row, decision):
-        if not decision or not decision.get("decision_id"):
+        if not decision or decision.get("repeat"):
             return
-        for item_id in (decision["decision_id"], decision.get("decision_place_id")):
-            if not item_id:
-                continue
-            item = await session.get(CaseItemRow, item_id)
-            if item and item.case_id == row.case_id:
+        items = []
+        if decision.get("decision_id"):
+            for item_id in (decision["decision_id"], decision.get("decision_place_id")):
+                item = await session.get(CaseItemRow, item_id) if item_id else None
+                if item and item.case_id == row.case_id:
+                    items.append(item)
+        elif decision.get("legacy_decision"):
+            items = await _legacy_items(session, row, decision)
+        for item in items:
+            if item.kind == "entity":
                 item.kind = "note"
                 item.title = f"Withdrawn attribution: {item.title}"[:300]
                 item.body = f"Withdrawn by {ws.principal.name} on {decision['decided_at']}. {body.note}\nPrevious decision: {item.body}"
@@ -980,8 +986,29 @@ async def reject_candidate(case_id: str, subject_id: str, candidate_id: str, bod
     if cand.get("repeat"):
         return subject
     await audit(request, ws.principal, "subject.reject", subject_id,
-                details={"case": case_id, "candidate": candidate_id, "kind": cand["kind"]})  # fmt: skip
+                details={"case": case_id, "candidate": candidate_id, "kind": cand["kind"],
+                         "legacy_decision": bool(cand.get("legacy_decision"))})  # fmt: skip
     return subject
+
+
+async def _legacy_items(session: Any, row: SubjectRow, decision: dict[str, Any]) -> list[CaseItemRow]:
+    """The case items a confirmation made before 1.156.0 wrote: the finding itself (its value, for this person)
+    and the town it gave, which carried no link back to the decision."""
+    town_note = f"{row.name}: where {decision.get('label')} says they are"
+    found = []
+    rows = await session.execute(
+        select(CaseItemRow).where(CaseItemRow.case_id == row.case_id, CaseItemRow.kind == "entity")
+    )
+    for item in rows.scalars():
+        data = item.data or {}
+        attributes = data.get("attributes") or {}
+        if attributes.get("subject") != row.id or attributes.get("candidate"):
+            continue  # another person's, or written with a decision link (handled by id)
+        if (data.get("value") == decision["value"] and data.get("type") != "location") or (
+            data.get("type") == "location" and item.body == town_note
+        ):
+            found.append(item)
+    return found
 
 
 @router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/reopen")
@@ -1000,6 +1027,7 @@ async def reopen_candidate(case_id: str, subject_id: str, candidate_id: str, req
         cand["status"] = "open"
         cand.pop("decision_id", None)
         cand.pop("decision_place_id", None)
+        cand.pop("legacy_decision", None)
         data["rejected"] = [k for k in data.get("rejected") or [] if k != cand["key"]]
         S.rescore(data["candidates"], data.get("known") or {})
         return True

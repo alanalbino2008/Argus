@@ -47,6 +47,15 @@ CATALOGUE: dict[str, dict[str, Operation]] = {
             {"items_per_page": "25"},
             1,
         ),
+        "officers_all": Operation(  # every officer, past and present, for the director check
+            "/company/{number}/officers", {"number": _COMPANY_NUMBER}, {"items_per_page": "100"}, 1
+        ),
+        "filing_history": Operation(  # the appointment and resignation forms (AP01, TM01...) and corrections
+            "/company/{number}/filing-history",
+            {"number": _COMPANY_NUMBER},
+            {"category": "officers", "items_per_page": "100"},
+            1,
+        ),
         "search_officers": Operation("/search/officers", {"q": None}, {"items_per_page": "10"}, 1),
         "appointments": Operation(
             "/officers/{officer_id}/appointments", {"officer_id": _OFFICER_ID}, {"items_per_page": "35"}, 1

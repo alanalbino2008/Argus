@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.157.0] — Director on a date
+
+### Added
+- **Director on a date** (case → More case actions): was this person a director of this company on a given
+  date, for example when a contract was awarded? Give a Find a Tender award notice (it supplies the date
+  and the supplier's company number) or a company number and a date. Argus reads every officer, past and
+  present, and the officer filings from Companies House, and answers with the dates in post. It shows when
+  each appointment or resignation took effect and when it was filed, the sources, and the checks that could
+  overturn the answer: a date near the start or end of the appointment, the notice's other dates, a
+  different supplier number, late or corrected filings, namesakes, and directors the register does not list.
+  The answer is kept as a case note. API: `POST /api/cases/{id}/checks/director`.
+- Companies House lookups `officers_all` (up to 100 officers) and `filing_history` (officer filings).
+
+### Fixed
+- **Findings confirmed before 1.156.0 can be rejected.** They were refused with a 409 because they had no
+  linked case item. Their case items are now found by the finding's value and the person, and turned into
+  "Withdrawn attribution" notes. Details learned from them are withdrawn unless another confirmed finding
+  supports them. The value itself stays in the known details, since it may have been typed in. Older
+  confirmations now also count as support when another finding is withdrawn.
+
 ## [1.156.0] — Evidence integrity for person searches
 
 ### Changed

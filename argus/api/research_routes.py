@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, Literal
 
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -24,7 +24,7 @@ from argus.accounts.connectors import ConnectError
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.api.opsec_routes import route_for
-from argus.intel import page_history
+from argus.intel import director_check, page_history
 from argus.intel.account_watch import client
 from argus.security.auth import Role
 
@@ -113,3 +113,95 @@ async def image_search(case_id: str, body: ImageSearch, request: Request, ws: Wo
     await audit(request, ws.principal, "case.image_search", case_id,
                 details={"matches": len(found), "route": route.name if route else "direct"})  # fmt: skip
     return {"image_url": image, "matches": found, "total": stats.get("total_results", len(found))}
+
+
+# ---------------------------------------------------------------------------- director on a date
+class DirectorCheck(BaseModel):
+    name: str = Field(min_length=3, max_length=120, description="The person's name, as on the register if known")
+    company_number: str = Field(default="", max_length=10, description="Companies House number (or from the notice)")
+    date: str = Field(default="", max_length=10, description="The date to check (YYYY-MM-DD), or from the notice")
+    notice: str = Field(default="", max_length=300, description="A Find a Tender award notice: its id or address")
+    basis: Literal["award", "signed", "published"] | None = Field(
+        default=None, description="Which of the notice's dates to check (default: the award date, else signature)"
+    )
+    save: bool = Field(default=True, description="Keep the answer, with its sources, as a note in the case")
+
+
+async def _notice(http: Any, wanted: str) -> dict[str, Any]:
+    url = f"{director_check.FIND_A_TENDER}/api/1.0/ocdsReleasePackages/{wanted}"
+    try:
+        async with http.get(url, headers={"Accept": "application/json"}) as resp:
+            if resp.status == 404:
+                raise HTTPException(status_code=404, detail=f"Find a Tender has no notice {wanted}")
+            if resp.status != 200:
+                raise HTTPException(status_code=502, detail=f"Find a Tender answered {resp.status}: try again later")
+            package = await resp.json(content_type=None)
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="Find a Tender could not be reached; try again later") from exc
+    facts = director_check.notice_facts(package if isinstance(package, dict) else {}, wanted)
+    if not facts:
+        raise HTTPException(status_code=404, detail=f"Find a Tender has no notice {wanted}")
+    return facts
+
+
+@router.post("/cases/{case_id}/checks/director")
+async def check_director(case_id: str, body: DirectorCheck, request: Request, ws: WorkspaceContext = ANALYST):
+    """Was this person a director of this company on this date (for example, when a contract was awarded)?
+    From the Companies House register and, optionally, a Find a Tender award notice, with the sources and the
+    checks that could overturn the answer."""
+    case = await _case(request, ws, case_id)
+    if body.save and case["status"] != "open":
+        raise HTTPException(status_code=409, detail="Reopen the case to add to it")
+    if not available("companies_house"):
+        raise HTTPException(status_code=409, detail="The director check needs a Companies House key (owner console)")
+    wanted = director_check.notice_id(body.notice) if body.notice.strip() else None
+    if body.notice.strip() and not wanted:
+        raise HTTPException(
+            status_code=422, detail="Give the notice's id (like 012345-2026) or its Find a Tender address"
+        )
+    route = route_for(request.app.state.settings, case, None)
+    try:
+        async with client(request.app.state.settings, route) as http:
+            notice = await _notice(http, wanted) if wanted else None
+            number = body.company_number.strip().upper()
+            if not number and notice:
+                numbers = [s["company_number"] for s in notice["suppliers"] if s["company_number"]]
+                if len(numbers) != 1:
+                    raise HTTPException(
+                        status_code=422, detail="The notice does not name one supplier's company number: give it"
+                    )
+                number = numbers[0]
+            if not number:
+                raise HTTPException(status_code=422, detail="Give the company number, or an award notice that names it")
+            try:
+                on, basis = director_check.date_in_question(body.date.strip() or None, notice, body.basis)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            company = await lookup(http, "companies_house", "company", {"number": number})
+            if company.get("not_found"):
+                raise HTTPException(status_code=404, detail=f"Companies House has no company {number}")
+            number = str(company.get("company_number") or number)
+            officers = await lookup(http, "companies_house", "officers_all", {"number": number})
+            filings = await lookup(http, "companies_house", "filing_history", {"number": number})
+    except ConnectError as exc:
+        raise HTTPException(
+            status_code=exc.status if exc.status in (402, 409, 422, 429) else 502, detail=exc.detail
+        ) from exc
+    items = [o for o in officers.get("items") or [] if isinstance(o, dict)]
+    result = director_check.check(body.name.strip(), number, company, items,
+                                  [f for f in filings.get("items") or [] if isinstance(f, dict)], on, basis, notice)  # fmt: skip
+    if int(officers.get("total_results") or 0) > len(items):
+        result["overturn"].insert(0, f"The company has {officers['total_results']} officers and only the first "
+                                     f"{len(items)} were read: check the full list on Companies House.")  # fmt: skip
+    if body.save:
+        title, text = director_check.as_note(result)
+        saved = await request.app.state.cases.add_item(
+            case_id, by=ws.principal.name, kind="note", title=title, body=text,
+            data={"check": "director", "verdict": result["verdict"], "question": result["question"],
+                  "sources": result["sources"]},
+        )  # fmt: skip
+        result["item_id"] = saved["id"]
+    await audit(request, ws.principal, "case.director_check", case_id,
+                details={"company": number, "date": on, "basis": basis, "notice": wanted or "",
+                         "verdict": result["verdict"], "route": route.name if route else "direct"})  # fmt: skip
+    return result

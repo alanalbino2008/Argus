@@ -10,7 +10,7 @@ import { initSubjects, renderSubjects } from "./subjects.js";
 import { initImports, renderImports } from "./imports.js";
 import { initChart, renderChart } from "./casechart.js";
 import { openProfile } from "./profile.js";
-import { openImageSearch, openPageHistory } from "./research.js";
+import { openDirectorCheck, openImageSearch, openPageHistory } from "./research.js";
 import { empty, ico } from "../components.js";
 import { attachMenu } from "../menu.js";
 import { $, closeModal, confirmDialog, formatDate, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
@@ -171,6 +171,7 @@ function caseMenu() {
     { label: "Scan for this case", hint: "A domain or IP, linked to this case", icon: "search", run: () => runAct("case-scan") },
     { label: "Page history", hint: "Every archived version of a web page", icon: "history", run: () => runAct("page-history") },
     { label: "Reverse image search", hint: "Where else a picture appears", icon: "search", run: () => runAct("image-search") },
+    { label: "Director on a date", hint: "Was someone a company director when a contract was awarded?", icon: "organization", run: () => runAct("director-check") },
     { label: "Safety", hint: "How this case reaches the internet", icon: "shield", run: () => runAct("safety") },
     { label: "Evidence bundle", hint: "Everything, verifiable, in one zip", icon: "download", run: () => runAct("export") },
     { separator: true, hidden: !admin && !canEdit() },
@@ -623,6 +624,7 @@ export function initCases(el, actions) {
       if (act === "import-people") return openImport();
       if (act === "page-history") return openPageHistory(current.id, () => refresh());
       if (act === "image-search") return openImageSearch(current.id);
+      if (act === "director-check") return openDirectorCheck(current.id, () => refresh());
       if (act === "watch-check") {
         btn.disabled = true;
         const r = await api.post(`/api/cases/${enc(current.id)}/watches/${enc(id)}/check`).finally(() => { btn.disabled = false; });

@@ -557,6 +557,10 @@ the addresses published on a website) and it follows the money.
   Internet Archive (capture any as evidence), and where else a picture appears (TinEye in
   Argus; Google Lens, Bing and Yandex one click away)
   ([`docs/explained/54-page-history-and-images.md`](docs/explained/54-page-history-and-images.md)).
+- **Director on a date** in every case: was this person a director of this company when, say, a contract
+  was awarded? From the Companies House register and, optionally, a Find a Tender award notice, with when
+  each appointment took effect and when it was filed, the sources, and the checks that could overturn the
+  answer ([`docs/explained/153-director-on-a-date.md`](docs/explained/153-director-on-a-date.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

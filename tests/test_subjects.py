@@ -371,6 +371,39 @@ def test_confirmation_retry_and_withdrawal(sj):
     assert c.post(f"{path}/confirm", json={}).status_code == 409
 
 
+def test_a_confirmation_from_before_decision_records_can_be_withdrawn(sj):
+    """Confirmed before 1.156.0: no decision_id on the finding, and case items with no link back to it."""
+    c, _, case_id = sj
+    sid = create(c, case_id).json()["id"]
+    assert run(c, case_id, sid, rounds=1).status_code == 202
+    candidate = next(x for x in wait(c, case_id, sid)["candidates"] if x["value"] == "https://github.com/jdoe")
+    path = f"/api/cases/{case_id}/subjects/{sid}/candidates/{candidate['id']}"
+    assert c.post(f"{path}/confirm", json={"capture": False}).status_code == 200
+    cases, repo = c.app.state.cases, c.app.state.subjects
+
+    def make_legacy(row, data):
+        cand = data["candidates"][candidate["id"]]
+        for key in ("decision_id", "decision_place_id", "introduced_field"):
+            cand.pop(key, None)
+
+    async def setup():
+        await repo.change(sid, make_legacy)
+        old = {"type": "account", "value": candidate["value"], "attributes": {"subject": sid, "score": 0.9}}
+        mine = await cases.add_item(case_id, by="a", kind="entity", title="old", data=old)
+        theirs = await cases.add_item(case_id, by="a", kind="entity", title="other person's",
+                                      data={**old, "attributes": {"subject": "subj_other"}})  # fmt: skip
+        return mine["id"], theirs["id"]
+
+    mine, theirs = c.portal.call(setup)
+    answer = c.post(f"{path}/reject", json={"note": "Different person"})
+    assert answer.status_code == 200
+    assert next(x for x in answer.json()["candidates"] if x["id"] == candidate["id"])["status"] == "rejected"
+    items = {i["id"]: i for i in c.get(f"/api/cases/{case_id}").json()["items"]}
+    assert items[mine]["kind"] == "note" and items[mine]["title"] == "Withdrawn attribution: old"
+    assert items[theirs]["kind"] == "entity"  # the same account noted for someone else is left alone
+    assert c.post(f"{path}/reopen").status_code == 200
+
+
 def test_failed_case_record_rolls_back_subject_decision(sj):
     c, _, case_id = sj
     sid = create(c, case_id).json()["id"]
