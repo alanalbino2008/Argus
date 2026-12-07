@@ -324,3 +324,43 @@ export function openWindowSearch(caseId, onSaved, { terms = [] } = {}) {
     }
   });
 }
+
+// ------------------------------------------------------------------ challenging a finding
+const CHALLENGE = { contradicted: ["critical", "Contradicted"], weak_basis: ["warn", "Weak basis"], holds_up: ["ok", "Holds up"] };
+
+export function challengePill(ch) {
+  if (!ch) return "";
+  const [tone, label] = CHALLENGE[ch.verdict] || ["", ch.verdict];
+  return html`<span class="pill ${tone}" title="${ch.summary} (challenged ${dmy(ch.at)} by ${ch.by})">Challenged: ${label}</span>`;
+}
+
+export function openChallenge(path, cand, onDone) {
+  const profile = cand.kind === "profile";
+  const root = modal("Challenge this finding", "Look for the evidence that would show it is wrong: what it rests on (scored without it, so it cannot vouch for itself), what contradicts it among the known details and the other confirmed findings, whether its dates are possible, and the tests that would settle it.",
+    html`<form id="challenge-form" style="display:grid;gap:8px">
+      <p class="small"><b>${cand.label}</b> <span class="muted">(${cand.status === "confirmed" ? "marked theirs" : "to review"})</span></p>
+      ${profile ? html`<label class="check-row"><input type="checkbox" id="ch-namesakes"> Count other accounts on the same site under the same name <span class="muted small">(one web search)</span></label>` : ""}
+      <label class="check-row"><input type="checkbox" id="ch-save" checked> Keep the answer as a note in this case</label>
+      <div><button class="btn primary" type="submit">${ico("search")}Challenge it</button></div></form>
+      <div id="challenge-out" style="margin-top:12px" aria-live="polite"></div>`);
+  const out = $("#challenge-out", root);
+  $("#challenge-form", root).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setHTML(out, html`<p class="muted small">Looking for what would prove it wrong…</p>`);
+    try {
+      const r = await api.post(`${path}/candidates/${enc(cand.id)}/challenge`, { namesakes: !!$("#ch-namesakes", root)?.checked, save: $("#ch-save", root).checked });
+      const [tone, label] = CHALLENGE[r.verdict] || ["", r.verdict];
+      const list = (title, items) => (items.length ? html`<h3 class="small">${title}</h3><ul class="small">${items.map((x) => html`<li>${x}</li>`)}</ul>` : "");
+      setHTML(out, html`<p><span class="pill ${tone}">${label}</span> ${r.summary}${r.item_id ? html` <span class="pill ok">Kept as a case note</span>` : ""}</p>
+        ${list("Against it", r.against.map((a) => html`<b>${a.check}:</b> ${a.detail}`))}
+        ${list("Weaknesses", r.weak)}
+        ${list("What it rests on (without itself)", r.rests_on.length ? r.rests_on : ["nothing beyond the search that found it"])}
+        ${r.namesakes?.examples?.length ? list(`Others under the name (${r.namesakes.count})`, r.namesakes.examples.map((x) => (safe(x.url) ? ext(x.url, x.title || x.url) : x.url))) : ""}
+        ${list("Checked", r.checked)}
+        ${list("Tests that would settle it", r.tests)}`);
+      onDone?.();
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  });
+}

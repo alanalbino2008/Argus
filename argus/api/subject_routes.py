@@ -1409,3 +1409,76 @@ async def investigate(body: InvestigateRequest, request: Request, ws: WorkspaceC
         started, problem = subject, str(exc.detail)
     return {"case_id": case["id"], "subject_id": subject["id"], "field": field, "name": name, "subject": started,
             "started": problem is None, "problem": problem}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- challenging a finding
+_challenge_limiter = SlidingWindowLimiter(limit=10, window=60, name="subject_challenge")
+
+
+class ChallengeRequest(BaseModel):
+    namesakes: bool = Field(default=False, description="Also count other accounts on the same site under the name "
+                                                       "(one web search)")  # fmt: skip
+    save: bool = Field(default=True, description="Keep the answer as a note in the case")
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/challenge")
+async def challenge_candidate(case_id: str, subject_id: str, candidate_id: str, body: ChallengeRequest,
+                              request: Request, ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Look for the evidence that would show a finding is wrong: what it rests on (scored without it), what
+    contradicts it (known details, the other confirmed findings, its own timeline), how many namesakes it
+    could be, and the tests that would settle it."""
+    from argus.accounts.connect_client import available, lookup
+    from argus.accounts.connectors import ConnectError
+    from argus.intel import disconfirm
+    from argus.intel.account_watch import client
+
+    case, subject = await _subject(request, ws, case_id, subject_id)
+    if body.save:
+        _open(case)
+    data = await request.app.state.subjects.data(subject_id) or {}
+    cand = (data.get("candidates") or {}).get(candidate_id)
+    if cand is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    if cand.get("status") == "rejected":
+        raise HTTPException(status_code=409, detail="It is already marked not theirs")
+    if not await _challenge_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many challenges at once; try again in a minute")
+    found = None
+    query = disconfirm.namesake_query(cand, data.get("known") or {}) if body.namesakes else None
+    if body.namesakes and query is None:
+        raise HTTPException(status_code=422, detail="Namesakes are counted for accounts, when a name is known")
+    if query:
+        if not available("web_search"):
+            raise HTTPException(status_code=409, detail="Counting namesakes needs a search engine key (owner console)")
+        route = route_for(request.app.state.settings, case, None)
+        try:
+            async with client(request.app.state.settings, route) as http:
+                answer = await lookup(http, "web_search", "web", {"q": query})
+        except ConnectError as exc:
+            raise HTTPException(status_code=exc.status if exc.status in (402, 409, 429) else 502,
+                                detail=exc.detail) from exc  # fmt: skip
+        found = disconfirm.namesakes(query, (answer.get("web") or {}).get("results") or [], cand)
+    result = disconfirm.challenge(cand, data, found)
+    now = datetime.now(timezone.utc)
+    result["at"] = now.isoformat()
+    if body.save:
+        title, text = disconfirm.as_note(result, subject["name"], now.date())
+        item = await request.app.state.cases.add_item(
+            case_id, by=ws.principal.name, kind="note", title=title, body=text,
+            data={"challenge": {k: result[k] for k in ("candidate", "verdict", "basis", "against", "weak")}
+                  | {"subject": subject_id}},
+        )  # fmt: skip
+        result["item_id"] = item["id"]
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> None:
+        latest = d["candidates"].get(candidate_id)
+        if latest is not None:
+            latest["challenge"] = {"at": result["at"], "by": ws.principal.name, "verdict": result["verdict"],
+                                   "summary": result["summary"], "against": len(result["against"]),
+                                   "weak": len(result["weak"]), "item_id": result.get("item_id")}  # fmt: skip
+
+    await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.challenge", subject_id,
+                details={"case": case_id, "candidate": candidate_id, "verdict": result["verdict"],
+                         "against": len(result["against"]), "namesakes": bool(query)})  # fmt: skip
+    return result

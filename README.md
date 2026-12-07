@@ -574,6 +574,10 @@ the addresses published on a website) and it follows the money.
   and a site's pages the Internet Archive copied in the window. Dates are shown and typed DD/MM/YYYY
   everywhere; the API stays ISO
   ([`docs/explained/156-time-window-search.md`](docs/explained/156-time-window-search.md)).
+- **Challenge a finding**: for any account or detail found about a person, look for what would prove it wrong:
+  what it rests on with itself taken out, what contradicts it among the known details and the other confirmed
+  findings, impossible dates, how thin the basis is, and optionally how many namesakes share the site, with
+  the tests that would settle it ([`docs/explained/157-challenging-a-finding.md`](docs/explained/157-challenging-a-finding.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

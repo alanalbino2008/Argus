@@ -155,3 +155,4 @@ designed that way, and how it was tested. Newest last.
 | 154 | [Reading a document](154-reading-documents.md) |
 | 155 | [Citation tracing](155-citation-tracing.md) |
 | 156 | [Time-window search, and dates as DD/MM/YYYY](156-time-window-search.md) |
+| 157 | [Challenging a finding](157-challenging-a-finding.md) |

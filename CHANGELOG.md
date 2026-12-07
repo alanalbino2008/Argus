@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.161.0] — Challenging a finding
+
+### Added
+- **Challenge** (People tab, on every finding not marked "not theirs"): looks for the evidence that would show
+  a finding is wrong. It scores the finding again with itself taken out of the known details, so it cannot
+  vouch for itself. It looks for conflicts with the known details and with every other confirmed finding
+  (town, year of birth, time zone, name, hours of activity), and for impossible dates (an account dated before
+  its platform opened, or opened when the person would have been under 13). It flags a thin basis (a name or
+  username alone, nothing at all, a guessed address, or reasons already judged not enough for a rejected
+  finding). It can count namesakes on the same site with one web search. The answer is Contradicted, Weak
+  basis or Holds up, with what was checked and the tests that would settle it. It is kept as a case note and
+  shown on the finding. API: `POST /api/cases/{id}/subjects/{sid}/candidates/{cid}/challenge`.
+
+### Fixed
+- **Withdraw attribution** is offered for findings confirmed before 1.156.0 too (the server has accepted them
+  since 1.157.0, but the button was hidden).
+
 ## [1.160.0] — Time-window search, and dates as DD/MM/YYYY
 
 ### Added
