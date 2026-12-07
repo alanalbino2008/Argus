@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.156.0] — Evidence integrity for person searches
+
+### Changed
+- **Confirming a finding records its case evidence in the same transaction.** The case item (and the
+  place it states, when that is a new town) is written together with the confirmation, so a confirmation
+  never exists without its evidence. Confirming an already confirmed finding does nothing; a rejected one
+  must be reopened first.
+- **Rejecting a confirmed finding withdraws it properly.** Its case items are kept but turned into notes
+  marked "Withdrawn attribution", with who withdrew it and the earlier decision. The details learned from
+  it are taken out of the known details, unless another confirmed finding also supports them. Findings
+  confirmed before this release have no linked case item, so they cannot be rejected this way: the
+  investigator is asked to review their case evidence first.
+- **Known emails and phone numbers must match whole.** A finding scores for "shows a known email address"
+  or "phone number" only when the full identifier appears in one field, and the field and the exact text
+  are shown on the card. Digits scattered across fields or prose no longer count.
+- **Source observations.** Each finding keeps a short history of what each source showed (name, company,
+  location, year of birth) and when, under "Source observations" on its card. Finding it again adds no score.
+- **Dossiers know when they are out of date.** A draft dossier records the evidence it was written from;
+  when the evidence changes it is marked stale, and saving a draft written from evidence that changed
+  meanwhile is refused. Findings resting only on unconfirmed sources are placed under "likely", and those
+  without sources under "review".
+- An AI suggestion is refused when its finding changed while being reviewed.
+
 ## [1.155.0] — When accounts are active, and the same picture on two sites
 
 ### Added
