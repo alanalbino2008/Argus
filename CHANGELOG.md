@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.160.0] — Time-window search, and dates as DD/MM/YYYY
+
+### Added
+- **Search a time window** (case → More case actions): what the web or the news said between two dates. Every
+  engine that can limit its results to dates is asked, each in its own form: Brave, Google (Serper or SerpApi)
+  and DuckDuckGo (SerpApi). Bing and Yandex have no date range and are not asked; the answer says so. Each
+  result is dated again from what the engine says of it and marked inside the window, undated or outside it,
+  with Read and Capture on each. Give a site to list its pages the Internet Archive copied in the window.
+  The results can be kept as a case note. API: `POST /api/cases/{id}/search/window`.
+
+### Changed
+- **Dates are DD/MM/YYYY** wherever a person reads or types one: the browser (with MM/YYYY for a month and
+  DD/MM/YYYY HH:MM for a moment), case notes written by the director check, citation tracing and document
+  reading, case and brand reports, the status page, the evidence inspector and the compliance export header.
+  Date fields (director check, remediation due and risk-acceptance dates, the owner console's paid-until)
+  take DD/MM/YYYY and refuse dates that don't exist. The API, stored data and file names stay ISO
+  (YYYY-MM-DD); endpoints that take a typed date read both forms.
+- A citation trace's date facts are shown DD/MM/YYYY, with the ISO date kept in `value`.
+
 ## [1.159.0] — Citation tracing
 
 ### Added

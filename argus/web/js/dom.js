@@ -78,16 +78,53 @@ export function timeAgo(iso) {
   const hours = Math.round(mins / 60);
   if (hours < 24) return `${hours} h ago`;
   const days = Math.round(hours / 24);
-  return days < 30 ? `${days} d ago` : new Date(iso).toLocaleDateString();
+  return days < 30 ? `${days} d ago` : dmy(iso);
+}
+
+// Dates are shown DD/MM/YYYY (a month MM/YYYY, a moment DD/MM/YYYY HH:MM in the browser's time zone).
+// The API's dates stay ISO (YYYY-MM-DD); only what a person reads or types changes.
+const pad = (n) => String(n).padStart(2, "0");
+
+function asDate(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function dmy(value) {
+  if (value === null || value === undefined || value === "") return "";
+  const s = String(value).trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/); // a day: no time zone to shift it
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  m = s.match(/^(\d{4})-(\d{2})$/);
+  if (m) return `${m[2]}/${m[1]}`;
+  if (/^\d{4}$/.test(s) || !/^\d{4}-\d{2}-\d{2}[T ]\d/.test(s)) return s; // a year, or not a date at all
+  const d = asDate(s);
+  return d ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : s;
+}
+
+export function dmyTime(value) {
+  const d = value ? asDate(value) : null;
+  return d ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}` : "";
+}
+
+// A typed date, DD/MM/YYYY (or D/M/YYYY, with "-", "." or spaces), to YYYY-MM-DD; "" when empty, null when wrong.
+export function parseDmy(text) {
+  const s = String(text || "").trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{1,2})\s*[/.\- ]\s*(\d{1,2})\s*[/.\- ]\s*(\d{4})$/);
+  const [y, mo, d] = m ? [+m[3], +m[2], +m[1]] : (m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/)) ? [+m[1], +m[2], +m[3]] : [];
+  if (!y) return null;
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null;
+  return `${y}-${pad(mo)}-${pad(d)}`;
 }
 
 export function formatDate(iso) {
-  return iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "—";
+  return dmyTime(iso) || "—";
 }
 
 export function formatDay(iso) {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString([], { dateStyle: "medium" }) : "—";
+  return (iso && asDate(iso) && dmy(iso)) || "—";
 }
 
 export function plural(n, word, pluralWord = `${word}s`) {

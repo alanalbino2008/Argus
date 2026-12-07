@@ -52,7 +52,7 @@ async def export_framework_csv(framework_id: str, request: Request, ws: Workspac
             sum(1 for g in c["gaps"] if not g.get("task")),
         ])  # fmt: skip
     writer.writerow([])
-    writer.writerow([f"Generated {now:%Y-%m-%d %H:%M} UTC by Argus {__version__}. {DISCLAIMER}"])
+    writer.writerow([f"Generated {now:%d/%m/%Y %H:%M} UTC by Argus {__version__}. {DISCLAIMER}"])
     await audit(request, ws.principal, "compliance.export", framework_id, details={"format": "csv", **fw["counts"]})
     return Response(out.getvalue(), media_type="text/csv", headers={
         "Content-Disposition": f'attachment; filename="argus-{framework_id}-{now:%Y%m%d}.csv"'})  # fmt: skip

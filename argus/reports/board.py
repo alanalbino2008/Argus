@@ -108,7 +108,7 @@ class _BoardDoc(BaseDocTemplate):
         c.line(MARGIN, 14 * mm, PAGE_W - MARGIN, 14 * mm)
         c.setFont(_Fonts.regular, 7.5)
         c.setFillColor(MUTED)
-        footer = f"{m['report_id']} · {m['generated_at']:%d %b %Y}"
+        footer = f"{m['report_id']} · {m['generated_at']:%d/%m/%Y}"
         if self.branding.footer_note:
             footer += f" · {_plain(self.branding.footer_note)[:80]}"
         c.drawString(MARGIN, 10 * mm, footer)

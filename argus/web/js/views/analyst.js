@@ -6,7 +6,7 @@
 
 import { api, enc } from "../api.js";
 import { ico } from "../components.js";
-import { $, confirmDialog, formatDate, html, on, setHTML, toast } from "../dom.js";
+import { $, confirmDialog, dmy, formatDate, html, on, setHTML, toast } from "../dom.js";
 import { state } from "../state.js";
 
 const TASKS = {
@@ -69,7 +69,7 @@ function suggestionRow(kind, s, i) {
   const ticked = s.verified && !s.already_in_case;
   return html`<tr>
     <td>${canEdit() ? html`<input type="checkbox" data-pick="${kind}:${i}" aria-label="Add ${s.value || s.title}" ${ticked ? "checked" : ""}>` : ""}</td>
-    <td>${kind === "entity" ? html`<span class="pill">${s.type}</span>` : html`${s.date}${s.approximate ? " (approx.)" : ""}`}</td>
+    <td>${kind === "entity" ? html`<span class="pill">${s.type}</span>` : html`${dmy(s.date)}${s.approximate ? " (approx.)" : ""}`}</td>
     <td><b>${kind === "entity" ? s.value : s.title}</b>${s.details ? html`<div class="muted small">${s.details}</div>` : ""}
       <div class="small" style="margin-top:2px">“${s.quote}”</div></td>
     <td>${s.source ? sourceChips([s.source]) : html`<span class="pill warn">unknown source</span>`}</td>
@@ -164,7 +164,7 @@ async function addPicked(answer) {
       ? { kind: "entity", title: s.value, body: `Found by the AI analyst in ${origin}: “${s.quote}”`,
         data: { type: s.type, value: s.value, attributes: { ...(s.details ? { details: s.details } : {}), found_in: origin.slice(0, 900) } } }
       : { kind: "event", title: s.title, occurred_at: s.occurred_at,
-        body: `${s.approximate ? `Date given as ${s.date}. ` : ""}Found by the AI analyst in ${origin}: “${s.quote}”` };
+        body: `${s.approximate ? `Date given as ${dmy(s.date)}. ` : ""}Found by the AI analyst in ${origin}: “${s.quote}”` };
     await api.post(`/api/cases/${enc(caseRef.id)}/items`, body);
     added++;
   }

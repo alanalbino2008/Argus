@@ -569,6 +569,11 @@ the addresses published on a website) and it follows the money.
   each source, and see which state the same names, dates and numbers, until an original record (a register,
   court, gazette or government page) is reached. Dead links are read from the Internet Archive
   ([`docs/explained/155-citation-tracing.md`](docs/explained/155-citation-tracing.md)).
+- **Search a time window** in every case: what the web or the news said between two dates, from every
+  search engine that can keep to dates, with each result dated again and marked inside, outside or undated;
+  and a site's pages the Internet Archive copied in the window. Dates are shown and typed DD/MM/YYYY
+  everywhere; the API stays ISO
+  ([`docs/explained/156-time-window-search.md`](docs/explained/156-time-window-search.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

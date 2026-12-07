@@ -5,7 +5,7 @@ import { imageSearchLinks } from "./research.js";
 import { api, enc } from "../api.js";
 import { empty, entityIcon, ico, noInvestigation, severityPill } from "../components.js";
 import { fillRecent } from "../recent.js";
-import { $, $$, formatDay, html, on, setHTML, timeAgo, toast } from "../dom.js";
+import { $, $$, dmy, formatDay, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { ENTITY_TYPES, typeInfo } from "../icons.js";
 import * as graph from "../graph.js";
 import { isRunning, on as onState, state } from "../state.js";
@@ -641,7 +641,7 @@ function screeningBlock(md) {
   }
   if (md.matched_person) {
     out.push(html`<div class="section"><div class="section-title">Why this was linked</div>
-      <p class="small">${md.matched_person.name}${md.matched_person.born ? ` (born ${md.matched_person.born})` : ""} is an officer here: <b>${md.matched_person.how}</b>.</p></div>`);
+      <p class="small">${md.matched_person.name}${md.matched_person.born ? ` (born ${dmy(md.matched_person.born)})` : ""} is an officer here: <b>${md.matched_person.how}</b>.</p></div>`);
   }
   if (md.insolvency_notices?.length) {
     out.push(html`<div class="section"><div class="section-title">Insolvency notices (The Gazette)</div>
@@ -759,7 +759,7 @@ function companyBlock(md) {
   if (md.sec_cik) {
     out.push(html`<div class="section"><div class="section-title">SEC filings (United States)</div>
       ${kvRows([["Name", md.sec_name], ["Ticker", md.ticker], ["CIK", md.sec_cik], ["Industry", md.sic], ["Incorporated in", md.state_of_incorporation], ["Business address", md.business_address], ["Former names", md.former_names],
-        ["Recent filings", (md.recent_filings || []).slice(0, 6).map((f) => `${f.form} (${f.date})`)]])}
+        ["Recent filings", (md.recent_filings || []).slice(0, 6).map((f) => `${f.form} (${dmy(f.date)})`)]])}
       <p class="small" style="margin-top:6px">${ext(md.sec_url, "Open on EDGAR")}</p></div>`);
   }
   return out;
@@ -775,7 +775,7 @@ function officerBlock(md) {
   if (md.officer_matches?.length) {
     out.push(html`<div class="section"><div class="section-title">Directors with this name</div>
       <p class="muted small">People on the register with this name. Several people can share a name: the month and year of birth help tell them apart. Their companies are shown as possible links.</p>
-      ${md.officer_matches.map((m) => html`<div class="list-row"><span class="pill">${Math.round(m.score * 100)}%</span><div class="list-main"><div class="list-title">${m.name}</div><div class="list-sub">born ${m.born || "?"} · ${m.appointments ?? "?"} appointment(s) · ${m.address || ""}</div></div></div>`)}</div>`);
+      ${md.officer_matches.map((m) => html`<div class="list-row"><span class="pill">${Math.round(m.score * 100)}%</span><div class="list-main"><div class="list-title">${m.name}</div><div class="list-sub">born ${dmy(m.born) || "?"} · ${m.appointments ?? "?"} appointment(s) · ${m.address || ""}</div></div></div>`)}</div>`);
   }
   if (md.via_possible_match) out.push(html`<p class="small muted" style="margin:8px 0">${ico("info")} Linked through a possible match: ${md.via_possible_match}</p>`);
   return out;
@@ -966,7 +966,7 @@ function intelBlocks(entity) {
   if (md.exposed_files) recon.push(["Exposed files", md.exposed_files.length ? md.exposed_files.join(", ") : "None found"]);
   if (md.cloud_storage) recon.push(["Cloud storage", `${md.cloud_storage.found} of ${md.cloud_storage.names_checked} likely names exist`]);
   if (md.platforms_checked) recon.push(["Sites checked", `${md.platforms_checked}${md.platforms_unreliable?.length ? ` · ${md.platforms_unreliable.length} ignored as unreliable (${md.platforms_unreliable.join(", ")})` : ""}`]);
-  if (md.pgp_keys?.length) recon.push(["PGP keys", md.pgp_keys.map((k) => `${k.key_id} (${k.created || "?"}${k.revoked ? ", revoked" : ""})`).join(", ")]);
+  if (md.pgp_keys?.length) recon.push(["PGP keys", md.pgp_keys.map((k) => `${k.key_id} (${dmy(k.created) || "?"}${k.revoked ? ", revoked" : ""})`).join(", ")]);
   if (recon.length) {
     blocks.push(html`<div class="section"><div class="section-title">Deep recon</div><dl class="kv">${recon.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl></div>`);
   }

@@ -190,7 +190,7 @@ COLOUR = {"operational": "var(--ok)", "maintenance": "var(--info)", "degraded": 
 
 
 def _when(iso: str) -> str:
-    return datetime.fromisoformat(iso).strftime("%d %b %Y, %H:%M UTC")
+    return datetime.fromisoformat(iso).strftime("%d/%m/%Y, %H:%M UTC")
 
 
 def _incident(i: dict[str, Any]) -> str:

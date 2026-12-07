@@ -4,7 +4,7 @@
 /* global cytoscape */
 import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
-import { $, confirmDialog, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
+import { $, confirmDialog, dmy, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
 import { openDocumentReader } from "./research.js";
 
@@ -240,7 +240,7 @@ function timelinePanel(t) {
       ${t.contradictions.map((c) => html`<div class="small"><b>${c.what}:</b> ${c.detail}</div>`)}
       <div class="muted small">Either one finding is wrong, or one of them is not this person.</div></div>` : ""}
     ${t.events.length ? html`<div class="list">${t.events.map((e) => html`<div class="list-row"><div class="list-main">
-      <div class="list-title">${e.title}</div><div class="list-sub">${e.date}${e.status === "open" ? " · not confirmed" : ""}</div></div>
+      <div class="list-title">${e.title}</div><div class="list-sub">${dmy(e.date)}${e.status === "open" ? " · not confirmed" : ""}</div></div>
       ${safeUrl(e.url) ? html`<a href="${e.url}" target="_blank" rel="noopener noreferrer" class="small">${ico("external")}Open</a>` : ""}</div>`)}</div>`
       : html`<p class="muted small">Nothing dated yet. Dates come from confirmed accounts (when created, first and last archived, renamed), documents and records.</p>`}
     <label class="small"><input type="checkbox" data-sj-open ${timelineOpen ? "checked" : ""}> Include candidates not yet confirmed</label>
@@ -331,7 +331,7 @@ function breachesPanel(b) {
       <div style="display:flex;flex-wrap:wrap;gap:6px">${(s.stealer.sites || []).map((site) => html`<span class="pill mono">${site}</span>`)}</div>
       ${s.stealer.site_count > (s.stealer.sites || []).length ? html`<div class="muted small">and more</div>` : ""}` : ""}
     ${b.exposures.length ? html`<h3 style="margin-top:12px">Exposures (${b.exposures.length})</h3><div style="overflow-x:auto"><table class="table"><thead><tr><th>Identifier</th><th>Breach</th><th>When</th><th>Password</th><th></th></tr></thead><tbody>
-      ${b.exposures.map((e) => html`<tr><td style="word-break:break-all">${e.identifier}</td><td>${e.breach}</td><td>${e.date || "—"}</td>
+      ${b.exposures.map((e) => html`<tr><td style="word-break:break-all">${e.identifier}</td><td>${e.breach}</td><td>${dmy(e.date) || "—"}</td>
         <td>${e.password_masked || (e.has_password ? (e.hash_only ? "hashed" : "yes") : "—")}</td>
         <td>${canEdit() && e.password_sha256 && !e.hash_only ? html`<button class="btn sm ghost" data-sj="reveal" data-id="${e.identifier}|${e.breach}|${e.password_sha256}" title="Reveal the plaintext (records the reason, needs the case's legal authorisation and, where set, a second approver)">Reveal</button>` : ""}</td></tr>`)}</tbody></table></div>`
       : html`<p class="muted small">No exposures loaded. ${s.breaches?.length ? "" : "Run a look-up, with a breach provider configured."}</p>`}`;

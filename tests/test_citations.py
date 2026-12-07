@@ -36,7 +36,7 @@ def test_dates_are_the_same_whatever_their_format():
 def test_the_facts_of_a_claim():
     facts = C.facts(CLAIM + " It paid £1,200,000.", ["John Smith", "Jane Doe"])
     assert [(f["kind"], f["text"]) for f in facts] == [
-        ("name", "John Smith"), ("date", "2019-03-01"), ("number", "01234567"), ("number", "£1,200,000")]  # fmt: skip
+        ("name", "John Smith"), ("date", "01/03/2019"), ("number", "01234567"), ("number", "£1,200,000")]  # fmt: skip
     assert [f["kind"] for f in C.facts("Founded in 2019 by John Smith.", ["John Smith"])] == ["name", "year"]
 
 
@@ -203,7 +203,7 @@ def test_a_claim_traced_through_a_blog_to_the_register(make_client, web):
     assert r.status_code == 202, r.text
     trace = r.json()["data"]["trace"]
     assert trace["status"] == "done" and trace["verdict"] == "original_states", trace["verdict_text"]
-    assert [f["text"] for f in trace["facts"]] == ["John Smith", "2019-03-01", "01234567"]
+    assert [f["text"] for f in trace["facts"]] == ["John Smith", "01/03/2019", "01234567"]
     first, second = trace["steps"]
     by_url = {x["url"].split(str(web.port))[-1]: x for x in first["checked"]}
     assert by_url["/blog"]["via"] == "footnote" and by_url["/blog"]["support"]["level"] == "states"
@@ -216,7 +216,7 @@ def test_a_claim_traced_through_a_blog_to_the_register(make_client, web):
     assert note["title"].startswith("Citation trace: Traced to an original record") and "Step 2:" in note["body"]
     captures = c.get(f"/api/cases/{case['id']}").json()["captures"]
     assert sum("citation tracing" in (x["note"] or "") for x in captures) == 3  # every source read is evidence
-    assert any("Internet Archive copy of 2020-01-01T" in (x["note"] or "") for x in captures)
+    assert any("Internet Archive copy of 01/01/2020 00:00" in (x["note"] or "") for x in captures)
     assert c.get(f"/api/cases/{case['id']}/citations/{note['id']}").json()["id"] == note["id"]
     forged = c.post(f"/api/cases/{case['id']}/citations/trace", json={**body, "quote": "John Smith was never there"})
     assert forged.status_code == 409

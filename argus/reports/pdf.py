@@ -234,7 +234,7 @@ class _Doc(BaseDocTemplate):
         c.line(MARGIN, 14 * mm, PAGE_W - MARGIN, 14 * mm)
         c.setFont(_Fonts.regular, 7.5)
         c.setFillColor(MUTED)
-        footer = f"{d.report_id} · {d.generated_at:%d %b %Y}"
+        footer = f"{d.report_id} · {d.generated_at:%d/%m/%Y}"
         if d.branding.footer_note:
             footer += f" · {_plain(d.branding.footer_note)}"
         badge_left = PAGE_W - MARGIN - 28 * mm - pdfmetrics.stringWidth(f"TLP:{d.options.tlp}", _Fonts.bold, 6.5) - 8

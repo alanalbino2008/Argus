@@ -3,7 +3,7 @@
 
 import { api, enc } from "../api.js";
 import { ico } from "../components.js";
-import { $, formatDate, html, on, setHTML, toast } from "../dom.js";
+import { $, dmy, formatDate, html, on, parseDmy, setHTML, toast } from "../dom.js";
 
 const safe = (u) => /^https?:\/\//i.test(u || "");
 const ext = (url, text) => html`<a href="${url}" style="text-decoration:underline" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer">${text} ↗</a>`;
@@ -95,8 +95,8 @@ export async function openImageSearch(caseId, preset = "") {
       if (!r.matches.length) return setHTML(out, html`<p class="muted">TinEye has not seen this picture anywhere else. That can mean it's original, or only that it isn't indexed: try the other engines too.</p>`);
       setHTML(out, html`<p class="small"><b>Found on ${r.total} page${r.total === 1 ? "" : "s"}</b>${r.matches.length < r.total ? `; the ${r.matches.length} best matches below` : ""}. Capture any page as evidence with Capture a page.</p>
         <table class="table"><tbody>${r.matches.map((m) => html`<tr><td><b>${m.domain || "?"}</b>${m.size ? html`<div class="muted small">${m.size}</div>` : ""}</td>
-          <td class="small">${m.pages.map((p) => html`<div>${safe(p.url) ? ext(p.url, p.url.length > 70 ? `${p.url.slice(0, 70)}…` : p.url) : p.url}${p.crawled ? html` <span class="muted">· seen ${p.crawled}</span>` : ""}</div>`)}</td>
-          <td class="small">${m.first_seen ? `first seen ${m.first_seen}` : ""}</td></tr>`)}</tbody></table>`);
+          <td class="small">${m.pages.map((p) => html`<div>${safe(p.url) ? ext(p.url, p.url.length > 70 ? `${p.url.slice(0, 70)}…` : p.url) : p.url}${p.crawled ? html` <span class="muted">· seen ${dmy(p.crawled)}</span>` : ""}</div>`)}</td>
+          <td class="small">${m.first_seen ? `first seen ${dmy(m.first_seen)}` : ""}</td></tr>`)}</tbody></table>`);
     } catch (err) {
       setHTML(out, html`<p class="error-text">${err.message}</p>`);
     }
@@ -119,7 +119,7 @@ export function openDirectorCheck(caseId, onSaved) {
       <label>Award notice on Find a Tender <span class="muted small">(optional: gives the date and the supplier)</span><input class="input" id="dc-notice" placeholder="012345-2026 or https://www.find-tender.service.gov.uk/Notice/…"></label>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <label style="flex:1;min-width:160px">Company number<input class="input" id="dc-number" placeholder="From the notice, or 01234567" maxlength="10"></label>
-        <label style="flex:1;min-width:160px">Date<input class="input" id="dc-date" type="date"></label>
+        <label style="flex:1;min-width:160px">Date<input class="input" id="dc-date" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off"></label>
         <label style="flex:1;min-width:160px">Notice date to check<select class="input" id="dc-basis"><option value="">Award (else signature)</option><option value="award">Award decision</option><option value="signed">Contract signed</option><option value="published">Notice published</option></select></label>
       </div>
       <label class="check-row"><input type="checkbox" id="dc-save" checked> Keep the answer as a note in this case</label>
@@ -130,7 +130,8 @@ export function openDirectorCheck(caseId, onSaved) {
   $("#director-form", root).addEventListener("submit", async (e) => {
     e.preventDefault();
     const body = { name: $("#dc-name", root).value.trim(), notice: $("#dc-notice", root).value.trim(), company_number: $("#dc-number", root).value.trim(),
-      date: $("#dc-date", root).value, save: $("#dc-save", root).checked };
+      date: parseDmy($("#dc-date", root).value), save: $("#dc-save", root).checked };
+    if (body.date === null) return toast("Give the date as DD/MM/YYYY", "error");
     if ($("#dc-basis", root).value) body.basis = $("#dc-basis", root).value;
     setHTML(out, html`<p class="muted small">Reading the register…</p>`);
     try {
@@ -138,13 +139,13 @@ export function openDirectorCheck(caseId, onSaved) {
       const [tone, label] = VERDICT[r.verdict] || ["", r.verdict];
       const n = r.notice;
       setHTML(out, html`<p><span class="pill ${tone}">${label}</span> ${r.summary}</p>
-        <p class="muted small">Date checked: <b>${r.question.date}</b>, ${r.question.basis_text}.${n ? html` Notice: ${ext(n.url, n.title || n.id)}${n.buyer ? `, buyer ${n.buyer}` : ""}.` : ""}</p>
+        <p class="muted small">Date checked: <b>${dmy(r.question.date)}</b>, ${r.question.basis_text}.${n ? html` Notice: ${ext(n.url, n.title || n.id)}${n.buyer ? `, buyer ${n.buyer}` : ""}.` : ""}</p>
         ${r.officers.length ? html`<h3 class="small">On the register</h3><table class="table"><thead><tr><th>Officer</th><th>Appointed</th><th>Resigned</th><th>Born</th></tr></thead><tbody>
           ${r.officers.map((m) => html`<tr><td>${ext(m.url, m.name)} <span class="muted small">${m.role}</span>${m.in_post ? html` <span class="pill ok">in post</span>` : ""}</td>
-            <td>${m.appointed_on || "?"}</td><td>${m.resigned_on || "-"}</td><td>${m.born || "not given"}</td></tr>`)}</tbody></table>` : ""}
+            <td>${dmy(m.appointed_on) || "?"}</td><td>${dmy(m.resigned_on) || "-"}</td><td>${dmy(m.born) || "not given"}</td></tr>`)}</tbody></table>` : ""}
         ${r.filings.length ? html`<h3 class="small">When it happened, and when it was filed</h3><table class="table"><thead><tr><th>Form</th><th>Took effect</th><th>Filed</th><th></th></tr></thead><tbody>
-          ${r.filings.map((f) => html`<tr><td>${f.type} <span class="muted small">${f.what}</span></td><td>${f.effective || "?"}</td>
-            <td>${f.filed || "?"}${f.days_late > 14 ? html` <span class="pill warn">${f.days_late} days later</span>` : ""}</td>
+          ${r.filings.map((f) => html`<tr><td>${f.type} <span class="muted small">${f.what}</span></td><td>${dmy(f.effective) || "?"}</td>
+            <td>${dmy(f.filed) || "?"}${f.days_late > 14 ? html` <span class="pill warn">${f.days_late} days later</span>` : ""}</td>
             <td class="small">${ext(f.url, "Filing")}${f.document ? html` · ${ext(f.document, "Form")}` : ""}</td></tr>`)}</tbody></table>` : ""}
         <h3 class="small">Checks that could overturn this</h3><ul class="small">${r.overturn.map((x) => html`<li>${x}</li>`)}</ul>
         <h3 class="small">Sources</h3><ul class="small">${r.sources.map((s) => html`<li>${ext(s.url, s.title)}</li>`)}</ul>
@@ -179,7 +180,7 @@ export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", 
       captureId = result.capture.id;
       onSaved?.();
       const d = result.document;
-      const dates = Object.entries(d.dates || {}).map(([k, v]) => `${k} ${v}`).join(", ");
+      const dates = Object.entries(d.dates || {}).map(([k, v]) => `${k} ${dmy(v)}`).join(", ");
       setHTML(out, html`<p class="small"><b>${d.title || result.capture.url || "The document"}</b>: ${d.kind === "pdf" ? `PDF, ${d.pages} page${d.pages === 1 ? "" : "s"}` : "web page"}, ${d.paragraphs} paragraphs${d.author ? `, by ${d.author}` : ""}.
           ${dates ? html`<br><span class="muted">The document's own dates (when it was written, not when what it describes happened): ${dates}.</span>` : ""}</p>
         ${d.notes.map((n) => html`<p class="small error-text">${n}</p>`)}
@@ -248,11 +249,78 @@ export function traceView(t) {
     <p class="muted" style="margin:0 0 6px">Facts checked: ${t.facts.length ? t.facts.map((f) => f.text).join(", ") : "none (no names, dates or numbers in the passage)"}.</p>
     ${t.steps.map((st) => html`<div style="margin-top:6px"><b>Step ${st.depth}</b><ul style="margin:4px 0;padding-left:18px">${st.checked.map((c) => {
       const [tone, label] = c.support ? SUPPORT[c.support.level] || ["", c.support.level] : ["warn", "could not be read"];
-      return html`<li>${ext(c.url, c.title || new URL(c.url).hostname)} <span class="muted">(${c.via}${c.original ? `, ${c.original}` : ""}${c.archived ? `, Internet Archive copy of ${c.archived.slice(0, 10)}` : ""})</span>
+      return html`<li>${ext(c.url, c.title || new URL(c.url).hostname)} <span class="muted">(${c.via}${c.original ? `, ${c.original}` : ""}${c.archived ? `, Internet Archive copy of ${dmy(c.archived.slice(0, 10))}` : ""})</span>
         <span class="pill ${tone}">${label}</span>
         ${c.support?.missing?.length ? html`<span class="muted"> does not state: ${c.support.missing.map((f) => f.text).join(", ")}</span>` : ""}
         ${c.support?.passage ? html`<div>${ext(c.support.passage.link, c.support.passage.where)}</div>` : ""}
         ${c.detail ? html`<div class="muted">${c.detail}</div>` : ""}</li>`;
     })}</ul></div>`)}
     <p class="muted" style="margin:6px 0 0">Every source read is preserved in the case's evidence; the trace is a note in the case.</p></div>`;
+}
+
+// ------------------------------------------------------------------ a time-window search
+const WINDOW = { inside: ["ok", "Dated inside the window"], undated: ["", "No date given"], outside: ["warn", "Dated outside the window"] };
+
+export function openWindowSearch(caseId, onSaved, { terms = [] } = {}) {
+  const query = terms[0] ? `"${terms[0]}"` : "";
+  const root = modal("Search a time window", "What the web or the news said between two dates, from every search engine that can limit its results to dates. Each result is dated again from what the engine says of it: read the page itself before relying on its date. Give a site too to list its pages the Internet Archive copied in the window.",
+    html`<form id="window-form" style="display:grid;gap:8px">
+      <label>Search for <span class="muted small">(a name in quotes, words, site:example.com…; or leave empty and give a site)</span><input class="input" id="tw-query" value="${query}" maxlength="300"></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label style="flex:1;min-width:150px">From<input class="input" id="tw-since" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off" required></label>
+        <label style="flex:1;min-width:150px">To <span class="muted small">(empty: today)</span><input class="input" id="tw-until" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off"></label>
+        <label style="flex:2;min-width:200px">Site's archived pages <span class="muted small">(optional)</span><input class="input" id="tw-site" placeholder="example.com" maxlength="300"></label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="tw-news"> News only</label>
+      <label class="check-row"><input type="checkbox" id="tw-save" checked> Keep the results as a note in this case</label>
+      <div><button class="btn primary" type="submit">${ico("search")}Search</button></div></form>
+      <div id="window-out" style="margin-top:12px" aria-live="polite"></div>`);
+  const out = $("#window-out", root);
+  $(query ? "#tw-since" : "#tw-query", root).focus();
+  $("#window-form", root).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const since = parseDmy($("#tw-since", root).value);
+    const until = parseDmy($("#tw-until", root).value);
+    if (!since) return toast("Give the From date as DD/MM/YYYY", "error");
+    if (until === null) return toast("Give the To date as DD/MM/YYYY", "error");
+    const body = { query: $("#tw-query", root).value.trim(), since, until, site: $("#tw-site", root).value.trim(),
+      news: $("#tw-news", root).checked, save: $("#tw-save", root).checked };
+    if (!body.query && !body.site) return toast("Give something to search for, or a site", "error");
+    setHTML(out, html`<p class="muted small">Searching…</p>`);
+    try {
+      const r = await api.post(`/api/cases/${enc(caseId)}/search/window`, body);
+      if (r.item_id) onSaved?.();
+      const span = `${dmy(r.since)} to ${dmy(r.until)}`;
+      const engines = Object.keys(r.engines);
+      setHTML(out, html`${r.query ? html`<p class="small"><b>${r.results.length} result${r.results.length === 1 ? "" : "s"}</b> for ${r.query}, ${span}:
+          ${r.counts.inside} dated inside the window, ${r.counts.undated} undated, ${r.counts.outside} outside it.
+          <span class="muted">Engines: ${engines.join(", ") || "none"}.${Object.keys(r.skipped).length ? ` Not asked (no date filter): ${Object.keys(r.skipped).join(", ")}.` : ""}${Object.keys(r.errors).length ? ` Failed: ${Object.keys(r.errors).join(", ")}.` : ""}</span>${r.item_id ? html` <span class="pill ok">Kept as a case note</span>` : ""}</p>
+        <table class="table"><tbody>${r.results.map((x) => { const [tone, label] = WINDOW[x.window]; return html`<tr>
+          <td style="white-space:nowrap"><span class="pill ${tone}" title="${label}${x.date_text ? ` (the engine says “${x.date_text}”)` : ""}">${x.date ? dmy(x.date) : "no date"}</span></td>
+          <td style="word-break:break-word">${safe(x.url) ? ext(x.url, x.title || x.url) : x.url}<div class="muted small">${x.description}</div><div class="muted small">${x.engines.join(", ")}</div>
+            ${safe(x.url) ? html`<div style="display:flex;gap:6px;margin-top:4px"><button class="btn sm" data-tw-read="${x.url}">${ico("report")}Read</button><button class="btn sm" data-tw-capture="${x.url}">${ico("eye")}Capture</button></div>` : ""}</td></tr>`; })}</tbody></table>` : ""}
+        ${r.archive ? html`<h3 class="small">Pages of ${r.archive.site} the Internet Archive copied, ${span}: ${r.archive.pages.length}</h3>
+          ${r.archive.pages.length ? html`<table class="table"><tbody>${r.archive.pages.map((p) => html`<tr><td style="white-space:nowrap">${formatDate(p.date)}</td>
+            <td style="word-break:break-all">${ext(p.archive_url, p.url)}</td>
+            <td class="actions"><button class="btn sm" data-tw-capture="${p.archive_url}" data-tw-date="${p.date}" data-tw-of="${p.url}">${ico("eye")}Capture</button></td></tr>`)}</tbody></table>` : html`<p class="muted small">The archive has no copies from the window.</p>`}` : ""}`);
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  });
+  on(root, "click", "[data-tw-read]", (_e, btn) => openDocumentReader(caseId, onSaved, { url: btn.dataset.twRead, terms }));
+  on(root, "click", "[data-tw-capture]", async (_e, btn) => {
+    btn.disabled = true;
+    btn.textContent = "Capturing…";
+    const note = btn.dataset.twDate ? `Archived copy (Internet Archive) from ${formatDate(btn.dataset.twDate)} of ${btn.dataset.twOf}` : "Found by a time-window search";
+    try {
+      await api.post(`/api/cases/${enc(caseId)}/captures`, { url: btn.dataset.twCapture, note });
+      btn.textContent = "Captured";
+      toast("Captured into the case's evidence", "success");
+      onSaved?.();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = "Capture";
+      toast(err.message, "error", 6000);
+    }
+  });
 }

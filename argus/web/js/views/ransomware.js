@@ -3,7 +3,7 @@
 
 import { api } from "../api.js";
 import { empty, ico } from "../components.js";
-import { $, formatDay, html, on, setHTML, timeAgo } from "../dom.js";
+import { $, dmy, formatDay, html, on, setHTML, timeAgo } from "../dom.js";
 
 let root;
 let data = null;
@@ -21,7 +21,7 @@ const hasFilter = () => Object.values(filters).some(Boolean);
 function sparkline(byDay) {
   const max = Math.max(1, ...byDay.map((d) => d.count));
   return html`<div class="rw-spark" style="display:flex;align-items:flex-end;gap:3px;height:48px">
-    ${byDay.map((d) => html`<div title="${d.day}: ${d.count}" style="flex:1;min-width:6px;background:var(--accent, #6366f1);opacity:${d.count ? 0.4 + 0.6 * (d.count / max) : 0.12};height:${Math.max(4, Math.round((d.count / max) * 48))}px;border-radius:2px"></div>`)}
+    ${byDay.map((d) => html`<div title="${dmy(d.day)}: ${d.count}" style="flex:1;min-width:6px;background:var(--accent, #6366f1);opacity:${d.count ? 0.4 + 0.6 * (d.count / max) : 0.12};height:${Math.max(4, Math.round((d.count / max) * 48))}px;border-radius:2px"></div>`)}
   </div>`;
 }
 

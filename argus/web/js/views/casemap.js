@@ -6,7 +6,7 @@
 
 import { api, download, enc, request } from "../api.js";
 import { ico } from "../components.js";
-import { $, formatDate, html, on, setHTML, toast } from "../dom.js";
+import { $, dmy, formatDate, html, on, setHTML, toast } from "../dom.js";
 import { state } from "../state.js";
 
 const TILE = 256;
@@ -78,10 +78,10 @@ function drawTimeline(el) {
       <button class="btn sm" data-tl="csv">${ico("download")}Spreadsheet (CSV)</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${Object.entries(KIND).filter(([k]) => counts[k]).map(([k, [cls, label]]) => html`<button class="pill ${tl.hidden.has(k) ? "" : cls}" data-tl-kind="${k}" aria-pressed="${!tl.hidden.has(k)}" style="cursor:pointer;${tl.hidden.has(k) ? "opacity:.45;text-decoration:line-through" : ""}">${label} · ${counts[k]}</button>`)}</div>
     <div class="tl-chart" role="img" aria-label="Activity over time">
-      ${keys.map((k) => { const n = buckets.get(k) || 0; return n ? html`<button class="tl-bar ${tl.bucket === k ? "on" : ""}" data-tl-bucket="${k}" title="${k}: ${n} entr${n === 1 ? "y" : "ies"}" aria-label="${k}: ${n} entries" style="height:${Math.max(4, Math.round((n / peak) * 70))}px"></button>` : html`<span class="tl-gap" title="${k}: nothing"></span>`; })}
+      ${keys.map((k) => { const n = buckets.get(k) || 0; return n ? html`<button class="tl-bar ${tl.bucket === k ? "on" : ""}" data-tl-bucket="${k}" title="${dmy(k)}: ${n} entr${n === 1 ? "y" : "ies"}" aria-label="${dmy(k)}: ${n} entries" style="height:${Math.max(4, Math.round((n / peak) * 70))}px"></button>` : html`<span class="tl-gap" title="${dmy(k)}: nothing"></span>`; })}
     </div>
-    <div class="muted small" style="display:flex;justify-content:space-between;margin:4px 0 12px"><span>${keys[0] || ""}</span>${tl.bucket ? html`<a href="#" data-tl="all">Showing ${tl.bucket} only · show everything</a>` : html`<span>per ${scale}: click a bar to focus on it</span>`}<span>${keys.at(-1) || ""}</span></div>
-    ${[...groups.entries()].map(([day, list]) => html`<div class="tl-day"><div class="section-title">${new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "long", year: "numeric" })}</div>
+    <div class="muted small" style="display:flex;justify-content:space-between;margin:4px 0 12px"><span>${dmy(keys[0])}</span>${tl.bucket ? html`<a href="#" data-tl="all">Showing ${dmy(tl.bucket)} only · show everything</a>` : html`<span>per ${scale}: click a bar to focus on it</span>`}<span>${dmy(keys.at(-1))}</span></div>
+    ${[...groups.entries()].map(([day, list]) => html`<div class="tl-day"><div class="section-title">${new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short" })} ${dmy(day)}</div>
       ${list.map((e) => html`<div class="tl-entry"><span class="mono small muted">${PRECISION[e.precision] || `${e.approximate ? "~" : ""}${new Date(e.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`}</span>
         <span class="pill ${KIND[e.kind]?.[0] || ""}">${KIND[e.kind]?.[1] || e.kind}</span>
         <div style="min-width:0"><b>${e.title}</b>${e.detail ? html`<div class="muted small" style="white-space:pre-line">${e.detail.slice(0, 600)}</div>` : ""}

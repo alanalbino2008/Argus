@@ -27,6 +27,8 @@ import re
 from datetime import date
 from typing import Any
 
+from argus.core.dates import dmy, parse_day
+
 CH_SITE = "https://find-and-update.company-information.service.gov.uk"
 FIND_A_TENDER = "https://www.find-tender.service.gov.uk"
 NOTICE_ID = re.compile(r"^\d{6}-\d{4}$")
@@ -122,9 +124,7 @@ def notice_facts(package: dict[str, Any], wanted: str) -> dict[str, Any] | None:
 def date_in_question(given: str | None, notice: dict[str, Any] | None, basis: str | None) -> tuple[str, str]:
     """The date to check and what it is (a key of BASES). Raises ValueError when there is none."""
     if given:
-        if not _day(given):
-            raise ValueError("Give the date as YYYY-MM-DD")
-        return given[:10], "given"
+        return parse_day(given).isoformat(), "given"
     dates = (notice or {}).get("dates") or {}
     for key in [basis] if basis else ["award", "signed", "published"]:
         if key in BASES and dates.get(key):
@@ -209,7 +209,7 @@ def check(
     """The answer, its sources and what could overturn it."""
     day = _day(on)
     if not day:
-        raise ValueError("Give the date as YYYY-MM-DD")
+        raise ValueError("Give the date as DD/MM/YYYY")
     matched = [_officer(o, day, number) for o in officers if same_name(str(o.get("name") or ""), name)]
     directors = [m for m in matched if "director" in m["role"]]
     people = {m["born"] or m["name"].lower() for m in directors}
@@ -221,13 +221,13 @@ def check(
         verdict = "director"
         m = in_post[0]
         summary = (
-            f"{m['name']} was a director of {company_name(company, number)} on {on}: appointed "
-            f"{m['appointed_on']}, {'resigned ' + m['resigned_on'] if m['resigned_on'] else 'still in post'}."
+            f"{m['name']} was a director of {company_name(company, number)} on {dmy(on)}: appointed "
+            f"{dmy(m['appointed_on'])}, {'resigned ' + dmy(m['resigned_on']) if m['resigned_on'] else 'still in post'}."
         )
     else:
         verdict = "not_director"
-        spans = "; ".join(f"{m['appointed_on'] or '?'} to {m['resigned_on'] or 'now'}" for m in directors)
-        summary = f"{name} was a director of {company_name(company, number)}, but not on {on} (in post {spans})."
+        spans = "; ".join(f"{dmy(m['appointed_on']) or '?'} to {dmy(m['resigned_on']) or 'now'}" for m in directors)
+        summary = f"{name} was a director of {company_name(company, number)}, but not on {dmy(on)} (in post {spans})."
     if len(people) > 1:
         verdict = "ambiguous" if verdict != "not_found" else verdict
         summary += f" The register has {len(people)} directors of this name with different dates of birth."
@@ -277,7 +277,7 @@ def overturn(
     ]
     if notice:
         dates = {k: v for k, v in (notice.get("dates") or {}).items() if v}
-        others = [f"{BASES[k].removeprefix('the date ')} {v}" for k, v in dates.items() if k != basis]
+        others = [f"{BASES[k].removeprefix('the date ')} {dmy(v)}" for k, v in dates.items() if k != basis]
         if others:
             out.append(
                 f"The notice gives other dates too ({'; '.join(others)}): check the answer holds for the "
@@ -298,19 +298,19 @@ def overturn(
         if f["what"] == "appointed" and (f["days_late"] or 0) > LATE_DAYS:
             out.append(
                 f"The appointment ({f['type']}) was filed {f['days_late']} days after it took effect: until "
-                f"{f['filed']} the public register did not show it. Check what the parties knew at the time."
+                f"{dmy(f['filed'])} the public register did not show it. Check what the parties knew at the time."
             )
         if f["what"] == "resigned" and (f["days_late"] or 0) > LATE_DAYS:
             out.append(
                 f"The resignation ({f['type']}) was filed {f['days_late']} days after the date it gives "
-                f"(filed {f['filed']}): a date reported late, so check it against other records, such as "
+                f"(filed {dmy(f['filed'])}): a date reported late, so check it against other records, such as "
                 "board minutes, the accounts or the resignation letter."
             )
         filed, took = _day(f["filed"]), _day(f["effective"])
         if filed and took and took <= on < filed:
             out.append(
-                f"On {on.isoformat()} this {f['what']} had happened but was not yet on the public register "
-                f"(filed {f['filed']})."
+                f"On {dmy(on)} this {f['what']} had happened but was not yet on the public register "
+                f"(filed {dmy(f['filed'])})."
             )
     corrections = [f for f in own if f["what"] == "correction"]
     if corrections:
@@ -336,7 +336,7 @@ def overturn(
     elif directors:
         out.append(
             f"Make sure this {name} is the person you mean: match the date of birth "
-            f"({directors[0]['born']}), nationality and service address."
+            f"({dmy(directors[0]['born'])}), nationality and service address."
         )
     status = str((company or {}).get("company_status") or "")
     if status and status != "active":
@@ -365,19 +365,19 @@ def sources(number: str, notice: dict[str, Any] | None) -> list[dict[str, str]]:
 def as_note(result: dict[str, Any]) -> tuple[str, str]:
     """The result as a case note: a title and a body with the sources and the open checks."""
     q = result["question"]
-    title = f"Director check: {q['name']}, {q['company']}, on {q['date']}"[:300]
-    lines = [result["summary"], "", f"Date checked: {q['date']} ({q['basis_text']})."]
+    title = f"Director check: {q['name']}, {q['company']}, on {dmy(q['date'])}"[:300]
+    lines = [result["summary"], "", f"Date checked: {dmy(q['date'])} ({q['basis_text']})."]
     if result.get("notice"):
         n = result["notice"]
         lines.append(f"Award notice: {n['title'] or n['id']} ({n['url']}), buyer {n['buyer'] or 'not given'}.")
     lines += [
-        f"- {m['name']}, {m['role']}: appointed {m['appointed_on'] or '?'}, "
-        f"{'resigned ' + m['resigned_on'] if m['resigned_on'] else 'in post'}"
-        f"{', born ' + m['born'] if m['born'] else ''} ({m['url']})"
+        f"- {m['name']}, {m['role']}: appointed {dmy(m['appointed_on']) or '?'}, "
+        f"{'resigned ' + dmy(m['resigned_on']) if m['resigned_on'] else 'in post'}"
+        f"{', born ' + dmy(m['born']) if m['born'] else ''} ({m['url']})"
         for m in result["officers"]
     ]
     lines += [
-        f"- {f['type']} {f['what']}: took effect {f['effective'] or '?'}, filed {f['filed'] or '?'} ({f['url']})"
+        f"- {f['type']} {f['what']}: took effect {dmy(f['effective']) or '?'}, filed {dmy(f['filed']) or '?'} ({f['url']})"
         for f in result["filings"]
     ]
     lines += ["", "Checks that could overturn this:", *(f"- {x}" for x in result["overturn"]), "", "Sources:"]

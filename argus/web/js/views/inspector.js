@@ -2,7 +2,7 @@
 
 import { api, download, enc, request } from "../api.js";
 import { ico } from "../components.js";
-import { $, formatDate, html, on, openModal, setHTML, toast } from "../dom.js";
+import { $, dmy, formatDate, html, on, openModal, setHTML, toast } from "../dom.js";
 import { state } from "../state.js";
 
 const KINDS = /\.(jpe?g|png|gif|webp|tiff?|heic|pdf|docx|xlsx|pptx)$/i;
@@ -80,7 +80,7 @@ function render() {
 /** The time as the camera wrote it (its own clock and zone), not converted to the viewer's. */
 function cameraTime(t) {
   const [day, time] = t.value.slice(0, 16).split("T");
-  const when = new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const when = dmy(day);
   return `${when}, ${time} ${t.time_zone_known ? `(UTC${t.value.slice(19) || "+00:00"})` : "(camera clock; time zone unknown)"}`;
 }
 

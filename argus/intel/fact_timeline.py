@@ -198,7 +198,7 @@ def scan_changes(scans: list[tuple[Investigation, IntelligenceGraph]]) -> list[d
                     "at": when, "kind": "change", "fact": f"entities_{key}", "precision": "time",
                     "title": f"{total} new on {new_inv.config.target}" if key == "added"
                     else f"{total} gone from {new_inv.config.target}",
-                    "detail": f"Since the scan of {old_inv.created_at:%d %b %Y}, {verb}: {kinds}.\n"
+                    "detail": f"Since the scan of {old_inv.created_at:%d/%m/%Y}, {verb}: {kinds}.\n"
                               f"{', '.join(sample)}{more}",
                     "ref": {"type": "investigation", "id": new_inv.id, "compared_with": old_inv.id},
                     "key": f"{new_inv.id}|{key}",

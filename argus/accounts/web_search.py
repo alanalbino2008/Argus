@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -111,7 +113,7 @@ def normalise(engine: Engine, answer: dict[str, Any]) -> list[dict[str, Any]]:
     """An engine's answer as Brave-shaped results: ``url``, ``title``, ``description``, ``age`` (and ``source``)."""
     if answer.get("not_found"):
         return []
-    if engine.provider == "web_search" and engine.lookup == "web":
+    if engine.provider == "web_search" and engine.lookup in ("web", "web_window"):
         brave = (answer.get("web") or {}).get("results") or []
         return [dict(r) for r in brave if isinstance(r, dict) and r.get("url")]
     error = str(answer.get("error") or "")
@@ -161,14 +163,26 @@ def merge(found: list[tuple[Engine, list[dict[str, Any]]]]) -> list[dict[str, An
     return list(merged.values())[:MAX_RESULTS]
 
 
-async def ask(session: Any, asked: list[Engine], value: str, keys: dict[str, str]) -> dict[str, Any]:
-    """Ask every engine at once and merge their results. Raises ConnectError only when every engine failed."""
+async def ask(
+    session: Any,
+    asked: list[Engine],
+    value: str,
+    keys: dict[str, str],
+    extra: Callable[[Engine], dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Ask every engine at once and merge their results. Raises ConnectError only when every engine failed.
+
+    ``extra`` gives each engine more parameters (a time window, in that engine's own form)."""
     if not asked:
         raise ConnectError(503, "Web search needs a search engine API key (owner console → Data sources)")
 
     async def one(engine: Engine) -> list[dict[str, Any]]:
         answer = await call_source(
-            session, engine.provider, engine.lookup, {engine.param: value}, keys[engine.provider]
+            session,
+            engine.provider,
+            engine.lookup,
+            {engine.param: value, **(extra(engine) if extra else {})},
+            keys[engine.provider],
         )
         return normalise(engine, answer)
 
@@ -213,3 +227,54 @@ async def news(session: Any, query: str, keys: dict[str, str]) -> dict[str, Any]
 async def images(session: Any, picture_url: str, keys: dict[str, str]) -> dict[str, Any]:
     """Pages showing a picture: Google Lens and Yandex Images. ``same_picture`` marks the exact matches."""
     return await ask(session, image_engines(keys), picture_url, keys)
+
+
+# ---------------------------------------------------------------- a time window
+# Each engine's lookup limited to pages dated within a window. Bing and Yandex have no date range in their
+# search APIs (through SerpApi), so a time-window search does not ask them: their results could not be
+# kept to the window.
+WINDOW_LOOKUPS = {
+    ("web_search", "web"): "web_window",
+    ("web_search", "news"): "news_window",
+    ("serper", "web"): "web_window",
+    ("serper", "news"): "news_window",
+    ("serpapi", "google"): "google_window",
+    ("serpapi", "duckduckgo"): "duckduckgo_window",
+    ("serpapi", "google_news"): "google_news_window",
+}
+NO_DATE_FILTER = "its search API cannot limit results to dates, so it is not asked"
+
+
+def window_engines(
+    keys: dict[str, str], serpapi_engines: str = "google", news: bool = False
+) -> tuple[list[Engine], dict[str, str]]:
+    """The engines a time-window search asks, and those it can't (with why)."""
+    asked, skipped = [], {}
+    for engine in news_engines(keys) if news else engines(keys, serpapi_engines):
+        lookup = WINDOW_LOOKUPS.get((engine.provider, engine.lookup))
+        if lookup:
+            asked.append(replace(engine, lookup=lookup))
+        else:
+            skipped[engine.name] = NO_DATE_FILTER
+    return asked, skipped
+
+
+def window_params(engine: Engine, since: date, until: date) -> dict[str, str]:
+    """The window in the engine's own form (Google's is month first; it goes to Google only)."""
+    if engine.provider == "web_search":
+        return {"freshness": f"{since.isoformat()}to{until.isoformat()}"}
+    if engine.lookup == "duckduckgo_window":
+        return {"df": f"{since.isoformat()}..{until.isoformat()}"}
+    return {"tbs": f"cdr:1,cd_min:{since.month}/{since.day}/{since.year},cd_max:{until.month}/{until.day}/{until.year}"}
+
+
+async def window(session: Any, query: str, keys: dict[str, str], since: date, until: date, *,
+                 news: bool = False, serpapi_engines: str = "google") -> dict[str, Any]:  # fmt: skip
+    """A web (or news) search for pages dated from ``since`` to ``until``, on every engine that can."""
+    asked, skipped = window_engines(keys, serpapi_engines, news)
+    if not asked:
+        raise ConnectError(
+            503, "A time-window search needs a Brave, Serper or SerpApi key (owner console → Data sources)"
+        )
+    found = await ask(session, asked, query, keys, lambda e: window_params(e, since, until))
+    return {**found, "skipped": skipped}

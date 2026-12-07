@@ -78,7 +78,7 @@ to look without saving.
 The answer is a reading of the public record with its sources, not legal advice.
 
 **API.** `POST /api/cases/{case_id}/checks/director` with `name` and any of `company_number`, `date`
-(YYYY-MM-DD), `notice`, `basis` (`award`, `signed` or `published`) and `save`. It needs a Companies House
+(DD/MM/YYYY; YYYY-MM-DD is read too), `notice`, `basis` (`award`, `signed` or `published`) and `save`. It needs a Companies House
 key (409 without one).
 
 ## Rejecting findings confirmed before 1.156.0

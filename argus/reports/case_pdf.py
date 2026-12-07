@@ -56,7 +56,7 @@ def clean_chart(png: bytes) -> bytes:
 
 
 def _frame(case_title: str, kind: str) -> Callable[[Any, Any], None]:
-    stamp = datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")
+    stamp = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
 
     def draw(c: Any, doc: Any) -> None:
         c.saveState()

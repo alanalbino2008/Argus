@@ -311,8 +311,8 @@ def _image(data: bytes, media: str, report: Report) -> None:
         except ValueError:
             changed_at = None
         if changed_at and changed_at - taken.replace(tzinfo=None) > timedelta(minutes=5):
-            report.finding("notice", f"Changed on {changed_at:%d %b %Y %H:%M}, after it was taken on "
-                                     f"{taken:%d %b %Y %H:%M}: it was edited or re-saved later.")  # fmt: skip
+            report.finding("notice", f"Changed on {changed_at:%d/%m/%Y %H:%M}, after it was taken on "
+                                     f"{taken:%d/%m/%Y %H:%M}: it was edited or re-saved later.")  # fmt: skip
     if gps and gps.get("time_utc") and taken is not None:
         gps_time = datetime.fromisoformat(gps["time_utc"])
         if zoned:

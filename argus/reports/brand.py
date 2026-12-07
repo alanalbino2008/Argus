@@ -106,7 +106,7 @@ def render_brand_pdf(
     _register_fonts()
     s = _styles(ACCENT)
     buffer = io.BytesIO()
-    generated = generated_at.strftime("%d %b %Y %H:%M UTC")
+    generated = generated_at.strftime("%d/%m/%Y %H:%M UTC")
     doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=MARGIN + 4 * mm,
                             bottomMargin=MARGIN, title="Brand protection report", author=branding.organisation or "Argus")  # fmt: skip
     brands = ", ".join(b["domain"] for b in summary["brands"]) or "no brand watched yet"

@@ -26,6 +26,7 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from argus.core.dates import dmy
 from argus.intel.documents import Document, Segment, _clip, link_to, term_pattern, where
 
 MAX_CITATIONS = 8
@@ -193,7 +194,7 @@ def facts(quote: str, terms: list[str]) -> list[dict[str, Any]]:
         pattern = term_pattern(term)
         if pattern and pattern.search(quote):
             out.append({"kind": "name", "text": term})
-    out += [{"kind": "date", "text": d.isoformat()} for d in sorted(dates_in(quote))]
+    out += [{"kind": "date", "text": dmy(d), "value": d.isoformat()} for d in sorted(dates_in(quote))]
     years_in_dates = {str(d.year) for d in dates_in(quote)}
     seen: set[str] = set()
     for raw in [*COMPANY_NO.findall(quote), *NUMBER.findall(quote)]:
@@ -214,7 +215,7 @@ def _states(fact: dict[str, Any], text: str, its_dates: set[date], numbers: set[
         pattern = term_pattern(value)
         return bool(pattern and pattern.search(text))
     if kind == "date":
-        return date.fromisoformat(value) in its_dates
+        return date.fromisoformat(fact.get("value") or value) in its_dates  # traces before 1.160.0: ISO text
     if kind == "year":
         return bool(re.search(rf"(?<!\d){value}(?!\d)", text))
     if COMPANY_NO.fullmatch(value):
@@ -311,7 +312,7 @@ def as_note(trace: dict[str, Any]) -> tuple[str, str]:
                 continue
             s = c["support"]
             kind = c.get("original") or "secondary source"
-            archived = f", archived copy of {c['archived']}" if c.get("archived") else ""
+            archived = f", archived copy of {dmy(c['archived'], time=True)}" if c.get("archived") else ""
             lines.append(f"- {c['url']} ({kind}{archived}): {s['level'].replace('_', ' ')}"
                          f"{'; missing ' + ', '.join(f['text'] for f in s['missing']) if s['missing'] else ''}"
                          f"; evidence {c.get('capture_id')}"

@@ -186,7 +186,7 @@ class BackupService:
                 "warn",
                 f"No backup for {age.days or round(age.total_seconds() / 3600)} {'days' if age.days else 'hours'}",
             )
-        return "ok", f"Last backup {datetime.fromisoformat(last_ok).strftime('%Y-%m-%d %H:%M')} UTC"
+        return "ok", f"Last backup {datetime.fromisoformat(last_ok).strftime('%d/%m/%Y %H:%M')} UTC"
 
     async def status(self) -> dict[str, Any]:
         conf = await self.config()

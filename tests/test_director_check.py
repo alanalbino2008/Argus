@@ -64,7 +64,7 @@ def test_names_match_on_surname_and_first_name_only():
 
 def test_in_post_on_the_day_with_when_it_was_filed():
     r = D.check("John Smith", "01234567", COMPANY, OFFICERS["items"], FILINGS["items"], "2020-05-01", "given")
-    assert r["verdict"] == "director" and "was a director of ACME WIDGETS LTD (01234567) on 2020-05-01" in r["summary"]
+    assert r["verdict"] == "director" and "was a director of ACME WIDGETS LTD (01234567) on 01/05/2020" in r["summary"]
     assert [m["name"] for m in r["officers"]] == ["SMITH, John Michael"]  # Jane Smith is someone else
     appointed = next(f for f in r["filings"] if f["type"] == "AP01")
     assert (
@@ -82,7 +82,7 @@ def test_in_post_on_the_day_with_when_it_was_filed():
 
 def test_not_in_post_and_not_on_the_register():
     after = D.check("John Smith", "01234567", COMPANY, OFFICERS["items"], FILINGS["items"], "2024-06-30", "given")
-    assert after["verdict"] == "not_director" and "in post 2019-03-01 to 2024-06-30" in after["summary"]
+    assert after["verdict"] == "not_director" and "in post 01/03/2019 to 30/06/2024" in after["summary"]
     assert any("0 days after the resignation" in x for x in after["overturn"])  # the day they left
     nobody = D.check("Alan Jones", "01234567", COMPANY, OFFICERS["items"], FILINGS["items"], "2020-01-01", "given")
     assert nobody["verdict"] == "not_found"  # a secretary, not a director
@@ -112,7 +112,7 @@ def test_the_award_notice_gives_the_date_and_the_supplier():
     award = D.check("John Smith", "01234567", COMPANY, OFFICERS["items"], FILINGS["items"], "2024-06-20", "award", n)
     signed = D.check("John Smith", "01234567", COMPANY, OFFICERS["items"], FILINGS["items"], "2024-07-02", "signed", n)
     assert award["verdict"] == "director" and signed["verdict"] == "not_director"
-    assert any("other dates too" in x and "2024-07-02" in x for x in award["overturn"])
+    assert any("other dates too" in x and "02/07/2024" in x for x in award["overturn"])
     other = D.check("John Smith", "07654321", COMPANY, OFFICERS["items"], [], "2024-06-20", "award", n)
     assert any("supplier is company 01234567, not 07654321" in x for x in other["overturn"])
     title, body = D.as_note(award)

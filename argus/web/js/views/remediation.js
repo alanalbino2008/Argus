@@ -2,7 +2,7 @@
 
 import { api, download, enc } from "../api.js";
 import { empty, ico, severityPill } from "../components.js";
-import { $, closeModal, confirmDialog, formatDay, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
+import { $, closeModal, confirmDialog, dmy, formatDay, html, on, openModal, parseDmy, setHTML, timeAgo, toast } from "../dom.js";
 import { on as onState, state } from "../state.js";
 
 let root;
@@ -140,9 +140,9 @@ function renderTask() {
       ${canEdit() && !["verified", "accepted"].includes(t.status) ? html`<button type="button" class="btn sm" data-task-act="rescan">${ico("compare")}Rescan to verify</button>` : ""}</p>` : ""}
     ${canEdit() ? html`<div class="grid two" style="gap:12px;margin-top:12px">
       <div class="field"><label class="label" for="task-assignee">Owner</label><input id="task-assignee" class="input" list="task-people" value="${t.assignee || ""}" placeholder="name or email" maxlength="128"><datalist id="task-people">${data.assignees.map((p) => html`<option value="${p}">`)}</datalist></div>
-      <div class="field"><label class="label" for="task-due">Due</label><input id="task-due" class="input" type="date" value="${(t.due_at || "").slice(0, 10)}"></div>
+      <div class="field"><label class="label" for="task-due">Due</label><input id="task-due" class="input" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off" value="${dmy((t.due_at || "").slice(0, 10))}"></div>
       <div class="field"><label class="label" for="task-ref">Ticket</label><input id="task-ref" class="input mono" value="${t.external_ref || ""}" placeholder="e.g. SEC-142" maxlength="128"></div>
-      <div class="field" id="task-until-field" hidden><label class="label" for="task-until">Accept until</label><input id="task-until" class="input" type="date"></div>
+      <div class="field" id="task-until-field" hidden><label class="label" for="task-until">Accept until</label><input id="task-until" class="input" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off"></div>
     </div>
     <div class="field"><label class="label" for="task-note">Note</label><textarea id="task-note" class="input" rows="2" maxlength="2000" placeholder="What was done, or why: recorded on the timeline"></textarea></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -172,17 +172,22 @@ async function taskAction(act, btn) {
       pendingStatus = "accepted";
       $("#task-until-field").hidden = false;
       const until = new Date(Date.now() + 90 * 86400000);
-      $("#task-until").value = until.toISOString().slice(0, 10);
+      $("#task-until").value = dmy(until.toISOString().slice(0, 10));
       $("#task-note").placeholder = "Why is this risk acceptable? (required)";
       $("#task-note").focus();
       return toast("Set an end date and say why, then press Accept risk again", "info", 4000);
     }
     const body = { status, note };
-    if (status === "accepted") body.accepted_until = new Date(`${$("#task-until").value}T23:59:59Z`).toISOString();
+    if (status === "accepted") {
+      const until = parseDmy($("#task-until").value);
+      if (!until) return toast("Give the end date as DD/MM/YYYY", "error");
+      body.accepted_until = new Date(`${until}T23:59:59Z`).toISOString();
+    }
     current = { ...(await api.patch(`/api/remediation/${enc(id)}`, body)) };
     toast(ACTION[status] === "Mark fixed" && current.source_type === "attack_path" ? "Marked fixed. The next comparable scan will verify it." : "Updated", "success", 4000);
   } else if (act === "save") {
-    const due = $("#task-due").value;
+    const due = parseDmy($("#task-due").value);
+    if (due === null) return toast("Give the due date as DD/MM/YYYY", "error");
     await api.patch(`/api/remediation/${enc(id)}`, {
       assignee: $("#task-assignee").value.trim(), external_ref: $("#task-ref").value.trim() || null,
       ...(due && due !== (current.due_at || "").slice(0, 10) ? { due_at: new Date(`${due}T23:59:59Z`).toISOString() } : {}), note,

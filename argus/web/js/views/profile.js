@@ -3,7 +3,7 @@
 
 import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
-import { $, formatDate, html, openModal, setHTML, toast } from "../dom.js";
+import { $, dmy, formatDate, html, openModal, setHTML, toast } from "../dom.js";
 
 const CONF = { confirmed: "ok", likely: "accent", possible: "warn", recorded: "" };
 const safeUrl = (u) => /^https?:\/\//.test(u || "");
@@ -15,7 +15,7 @@ function section(title, body, empty) {
 function relRow(r) {
   return html`<div class="small" style="margin-bottom:4px"><span class="pill ${CONF[r.confidence] || ""}">${r.confidence}</span>
     ${r.outgoing === false && !r.symmetric ? html`<b>${r.other}</b> ${r.text} them` : html`${r.text} <b>${r.other}</b>`}
-    <span class="muted">${r.since ? ` · since ${r.since}` : ""}${r.until ? ` · until ${r.until}` : ""}${r.why ? ` · ${r.why}` : ""}</span></div>`;
+    <span class="muted">${r.since ? ` · since ${dmy(r.since)}` : ""}${r.until ? ` · until ${dmy(r.until)}` : ""}${r.why ? ` · ${r.why}` : ""}</span></div>`;
 }
 
 function render(p) {
@@ -38,12 +38,12 @@ function render(p) {
       ${Object.keys(s.facts).length ? html`<dl class="kv">${Object.entries(s.facts).map(([k, v]) => html`<dt>${k.replace(/_/g, " ")}</dt><dd>${v}</dd>`)}</dl>` : ""}
       ${s.sanctions.map((x) => html`<div class="small" style="margin-top:4px"><span class="pill ${x.conflicts.length ? "warn" : "critical"}">Sanctions</span> Similar name on ${x.list}: ${x.name}${x.score ? ` (${Math.round(x.score * 100)}%)` : ""}${x.conflicts.length ? html` <span style="color:var(--ok-text)">· probably a different person: ${x.conflicts.join("; ")}</span>` : ""}</div>`)}
       ${s.offshore_leaks.map((x) => html`<div class="small"><span class="pill warn">Offshore Leaks</span> ${x.name} ${safeUrl(x.url) ? html`<a href="${x.url}" target="_blank" rel="noopener noreferrer nofollow">Open ↗</a>` : ""}</div>`)}
-      ${(s.insolvency_notices || []).map((x) => html`<div class="small" style="margin-top:4px"><span class="pill warn">Insolvency</span> ${x.type}${x.date ? ` · ${x.date}` : ""}${x.match && x.match.startsWith("same name") ? html` <span class="muted">(${x.match})</span>` : ""} ${safeUrl(x.url) ? html`<a href="${x.url}" target="_blank" rel="noopener noreferrer nofollow">Read ↗</a>` : ""}</div>`)}
-      ${(s.court_cases || []).map((x) => html`<div class="small" style="margin-top:4px"><span class="pill">Court case</span> ${x.name}${x.court ? ` · ${x.court}` : ""}${x.filed ? ` · ${x.filed}` : ""}${x.match ? html` <span class="muted">(${x.match})</span>` : ""} ${safeUrl(x.url) ? html`<a href="${x.url}" target="_blank" rel="noopener noreferrer nofollow">Open ↗</a>` : ""}</div>`)}
+      ${(s.insolvency_notices || []).map((x) => html`<div class="small" style="margin-top:4px"><span class="pill warn">Insolvency</span> ${x.type}${x.date ? ` · ${dmy(x.date)}` : ""}${x.match && x.match.startsWith("same name") ? html` <span class="muted">(${x.match})</span>` : ""} ${safeUrl(x.url) ? html`<a href="${x.url}" target="_blank" rel="noopener noreferrer nofollow">Read ↗</a>` : ""}</div>`)}
+      ${(s.court_cases || []).map((x) => html`<div class="small" style="margin-top:4px"><span class="pill">Court case</span> ${x.name}${x.court ? ` · ${x.court}` : ""}${x.filed ? ` · ${dmy(x.filed)}` : ""}${x.match ? html` <span class="muted">(${x.match})</span>` : ""} ${safeUrl(x.url) ? html`<a href="${x.url}" target="_blank" rel="noopener noreferrer nofollow">Open ↗</a>` : ""}</div>`)}
       ${s.appointments.length ? html`<div class="small" style="margin-top:6px"><b>Directorships and control</b>${s.appointments.map((a) => html`<div>${a.role} of ${a.company} <span class="muted">${a.from ? `· ${a.from}` : ""}${a.to ? ` – ${a.to}` : ""}</span></div>`)}</div>` : ""}
       ${s.profiles.map((x) => html`<div class="small" style="margin-top:4px">${ico("persona")} ${x.account}: ${[x.display_name, x.location, x.bio].filter(Boolean).join(" · ")}</div>`)}
     </div>`)}`) : ""}
-    ${section("Timeline", p.timeline.length ? html`${p.timeline.map((t) => html`<div class="small"><span class="mono">${t.date}</span> · ${t.text} <span class="muted">(${t.source})</span></div>`)}` : "", "Nothing dated yet.")}
+    ${section("Timeline", p.timeline.length ? html`${p.timeline.map((t) => html`<div class="small"><span class="mono">${dmy(t.date)}</span> · ${t.text} <span class="muted">(${t.source})</span></div>`)}` : "", "Nothing dated yet.")}
     ${section(`Mentioned in (${p.mentions.length})`, p.mentions.length ? html`${p.mentions.map((m) => html`<div class="note" style="margin-bottom:6px">
       <div class="small"><span class="pill">${m.kind}</span> <b>${m.title || ""}</b> <span class="muted">${m.when ? formatDate(m.when) : ""}</span></div>
       ${m.passages.map((x) => html`<div class="small muted" style="margin-top:3px">“${x}”</div>`)}</div>`)}` : "", "No notes, events or evidence name them yet.")}`;

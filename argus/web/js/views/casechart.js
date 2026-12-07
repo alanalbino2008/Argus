@@ -4,7 +4,7 @@
 
 import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
-import { $, html, on, setHTML, toast } from "../dom.js";
+import { $, dmy, html, on, setHTML, toast } from "../dom.js";
 import { nodeGlyph, typeInfo } from "../icons.js";
 import { state } from "../state.js";
 import { openProfile } from "./profile.js";
@@ -134,7 +134,7 @@ function details(id) {
     ${mine.length ? html`<h3 style="margin-top:10px">Relationships</h3>${mine.map((e) => {
       const out = e.from === id;
       const other = out ? e.to : e.from;
-      return html`<div class="small" style="margin-bottom:4px"><span style="color:${GROUP_COLOR[e.group]}">●</span> ${out || e.symmetric ? e.text : `${e.text} (from)`} ${personLink(other)} <span class="muted">· ${e.confidence}${e.since ? ` · since ${e.since}` : ""}${e.until ? ` · until ${e.until}` : ""}</span></div>`;
+      return html`<div class="small" style="margin-bottom:4px"><span style="color:${GROUP_COLOR[e.group]}">●</span> ${out || e.symmetric ? e.text : `${e.text} (from)`} ${personLink(other)} <span class="muted">· ${e.confidence}${e.since ? ` · since ${dmy(e.since)}` : ""}${e.until ? ` · until ${dmy(e.until)}` : ""}</span></div>`;
     })}` : ""}
     ${n.protected ? "" : html`<button class="btn sm" data-chart="profile" style="margin-top:8px">${ico("person")}Open full profile</button>`}
     <h3 style="margin-top:12px">How are they connected to…</h3>

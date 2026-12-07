@@ -62,10 +62,25 @@ CATALOGUE: dict[str, dict[str, Operation]] = {
         ),
     },
 }
+# A time window, in each engine's own form: Brave "2019-01-01to2019-12-31", Google "cdr:1,cd_min:1/1/2019,cd_max:
+# 12/31/2019" (Google's month-first form, sent to Google only), DuckDuckGo "2019-01-01..2019-12-31".
+_FRESHNESS = re.compile(r"^\d{4}-\d{2}-\d{2}to\d{4}-\d{2}-\d{2}$")
+_TBS = re.compile(r"^cdr:1,cd_min:\d{1,2}/\d{1,2}/\d{4},cd_max:\d{1,2}/\d{1,2}/\d{4}$")
+_DDG_RANGE = re.compile(r"^\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}$")
 CATALOGUE["web_search"] = {
     # The web's mentions of an exact phone number or email address (Brave Search API).
     "web": Operation("/web/search", {"q": None}, {"count": "20", "safesearch": "off", "text_decorations": "false"}, 1),
     "news": Operation("/news/search", {"q": None}, {"count": "20", "safesearch": "off"}, 1),
+    # The same, limited to pages dated within a window (argus/intel/time_window.py)
+    "web_window": Operation(
+        "/web/search",
+        {"q": None, "freshness": _FRESHNESS},
+        {"count": "20", "safesearch": "off", "text_decorations": "false"},
+        1,
+    ),
+    "news_window": Operation(
+        "/news/search", {"q": None, "freshness": _FRESHNESS}, {"count": "20", "safesearch": "off"}, 1
+    ),
 }
 # More search engines, each through its own licensed search API (never by scraping a search engine's pages):
 # Serper (Google's results) and SerpApi (Google, Bing, DuckDuckGo and Yandex). Argus asks them all at once
@@ -75,6 +90,8 @@ CATALOGUE["serper"] = {
     "web": Operation("/search", {"q": None}, {"num": "10"}, 1),
     "news": Operation("/news", {"q": None}, {"num": "10"}, 1),
     "lens": Operation("/lens", {"url": _PICTURE_URL}, {}, 3),  # Google Lens: pages showing a picture
+    "web_window": Operation("/search", {"q": None, "tbs": _TBS}, {"num": "10"}, 1),
+    "news_window": Operation("/news", {"q": None, "tbs": _TBS}, {"num": "10"}, 1),
 }
 CATALOGUE["serpapi"] = {
     "google": Operation("/search.json", {"q": None}, {"engine": "google", "safe": "off"}, 1),
@@ -87,6 +104,9 @@ CATALOGUE["serpapi"] = {
         "/search.json", {"url": _PICTURE_URL}, {"engine": "google_lens", "type": "exact_matches"}, 1
     ),
     "yandex_images": Operation("/search.json", {"url": _PICTURE_URL}, {"engine": "yandex_images"}, 1),
+    "google_window": Operation("/search.json", {"q": None, "tbs": _TBS}, {"engine": "google", "safe": "off"}, 1),
+    "duckduckgo_window": Operation("/search.json", {"q": None, "df": _DDG_RANGE}, {"engine": "duckduckgo"}, 1),
+    "google_news_window": Operation("/search.json", {"q": None, "tbs": _TBS}, {"engine": "google", "tbm": "nws"}, 1),
 }
 POST_JSON = {"serper"}  # sources that take the lookup as a JSON body
 # OpenCorporates: company registers of about 140 jurisdictions, and their officers.

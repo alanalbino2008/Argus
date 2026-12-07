@@ -75,12 +75,12 @@ def _when(value: str | None, precision: str = "time") -> str:
     except ValueError:
         return e(value)
     if precision in ("day", "date") or (moment.hour, moment.minute, moment.second) == (0, 0, 0):
-        return moment.strftime("%d %b %Y")
+        return moment.strftime("%d/%m/%Y")
     if precision == "month":
         return moment.strftime("%b %Y")
     if precision == "year":
         return moment.strftime("%Y")
-    return moment.strftime("%d %b %Y %H:%M UTC")
+    return moment.strftime("%d/%m/%Y %H:%M UTC")
 
 
 def _size(n: int | None) -> str:
@@ -184,7 +184,7 @@ def network_svg(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> str
 def _header(case: dict[str, Any], by: str, generated_at: datetime) -> str:
     tags = " ".join(f'<span class="pill">{e(t)}</span>' for t in case.get("tags") or [])
     return f"""<h1>{e(case["title"])}</h1>
-<p class="muted">Case report · generated {e(generated_at.strftime("%d %b %Y %H:%M UTC"))} by {e(by)}</p>
+<p class="muted">Case report · generated {e(generated_at.strftime("%d/%m/%Y %H:%M UTC"))} by {e(by)}</p>
 <dl class="meta">
 <dt>Purpose</dt><dd>{e(case.get("purpose"))}</dd>{f"<dt>Authorisation</dt><dd>{e(case['authorization'])}</dd>" if case.get("authorization") else ""}
 <dt>Status</dt><dd>{e(str(case.get("status", "")).capitalize())}</dd>

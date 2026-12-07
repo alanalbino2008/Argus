@@ -3,7 +3,7 @@
 
 import { api, download, enc } from "../api.js";
 import { empty, ico } from "../components.js";
-import { formatDate, formatDay, html, on, setHTML, timeAgo, toast } from "../dom.js";
+import { dmy, formatDate, formatDay, html, on, parseDmy, setHTML, timeAgo, toast } from "../dom.js";
 
 let root;
 let days = 30;
@@ -97,7 +97,7 @@ function detailCard() {
         <form id="biz-plan" class="filters" style="margin-top:12px">
           <select class="select" id="biz-plan-plan" aria-label="Plan" style="max-width:160px">${Object.entries(PLAN).map(([k, l]) => html`<option value="${k}" ${k === a.plan ? "selected" : ""}>${l}</option>`)}</select>
           <select class="select" id="biz-plan-status" aria-label="Status" style="max-width:160px">${Object.entries(STATUS).map(([k, [, l]]) => html`<option value="${k}" ${k === a.status ? "selected" : ""}>${l}</option>`)}</select>
-          <input class="input" type="date" id="biz-plan-until" aria-label="Paid until" style="max-width:170px" value="${(a.valid_until || "").slice(0, 10)}">
+          <input class="input" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off" id="biz-plan-until" aria-label="Paid until (DD/MM/YYYY)" style="max-width:170px" value="${dmy((a.valid_until || "").slice(0, 10))}">
           <button class="btn sm" type="submit">Save</button>
         </form>
         <p class="muted small">Payments update this automatically; change it by hand only to correct something or give a free extension. Stripe stays the record of what was paid.</p>
@@ -250,7 +250,8 @@ export function initBusiness(el) {
     e.preventDefault();
     try {
       if (e.target.id === "biz-plan") {
-        const until = root.querySelector("#biz-plan-until").value;
+        const until = parseDmy(root.querySelector("#biz-plan-until").value);
+        if (until === null) return toast("Give the date as DD/MM/YYYY", "error");
         await api.patch(`/api/accounts/${enc(selected.id)}`, {
           plan: root.querySelector("#biz-plan-plan").value, status: root.querySelector("#biz-plan-status").value,
           ...(until ? { valid_until: `${until}T23:59:59Z` } : {}),

@@ -5,6 +5,8 @@
 * ``GET  /api/image-search``: which reverse image searches are available here.
 * ``POST /api/cases/{case_id}/image-search``: TinEye's matches for an image's address: the pages
   and sites where it appears, and when TinEye first saw it there (own key, or Argus credits).
+* ``POST /api/cases/{case_id}/search/window``: what the web or the news said between two dates, and a
+  site's pages archived in that window (``argus/intel/time_window.py``).
 
 Both go out through the case's network route, and both are recorded in the audit log.
 """
@@ -22,14 +24,16 @@ import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from argus.accounts.connect_client import available, lookup
+from argus.accounts import web_search
+from argus.accounts.connect_client import SEARCH_ENGINES, available, lookup, own_key
 from argus.accounts.connectors import ConnectError
 from argus.api.case_routes import _case
 from argus.api.case_routes import _limit as capture_limit
 from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.api.opsec_routes import route_for
+from argus.core.dates import dmy
 from argus.evidence.capture import CaptureError, capture_url
-from argus.intel import citations, director_check, documents, page_history
+from argus.intel import citations, director_check, documents, page_history, time_window
 from argus.intel.account_watch import client
 from argus.security.auth import Role
 from argus.security.ratelimit import SlidingWindowLimiter
@@ -127,7 +131,9 @@ async def image_search(case_id: str, body: ImageSearch, request: Request, ws: Wo
 class DirectorCheck(BaseModel):
     name: str = Field(min_length=3, max_length=120, description="The person's name, as on the register if known")
     company_number: str = Field(default="", max_length=10, description="Companies House number (or from the notice)")
-    date: str = Field(default="", max_length=10, description="The date to check (YYYY-MM-DD), or from the notice")
+    date: str = Field(
+        default="", max_length=10, description="The date to check (DD/MM/YYYY, or YYYY-MM-DD), or from the notice"
+    )
     notice: str = Field(default="", max_length=300, description="A Find a Tender award notice: its id or address")
     basis: Literal["award", "signed", "published"] | None = Field(
         default=None, description="Which of the notice's dates to check (default: the award date, else signature)"
@@ -294,7 +300,7 @@ async def keep_passage(case_id: str, capture_id: str, body: PassageSave, request
     text = (f"“{passage['quote']}”\n\n{label}, {passage['where']}.\nOpen at the passage: {passage['link']}\n"
             f"Preserved copy: evidence {capture_id} (SHA-256 digest {evidence['digest']}).")  # fmt: skip
     if doc.dates:
-        text += "\nThe document's own dates: " + ", ".join(f"{k} {v}" for k, v in doc.dates.items()) + "."
+        text += "\nThe document's own dates: " + ", ".join(f"{k} {dmy(v)}" for k, v in doc.dates.items()) + "."
     if body.note:
         text += f"\n\n{body.note}"
     item = await request.app.state.cases.add_item(
@@ -384,7 +390,7 @@ async def _source(app: Any, case: dict[str, Any], route: Any, url: str, by: str,
     except documents.DocumentError as exc:
         raise _SourceError(str(exc)) from exc
     note = "Cited source, preserved by citation tracing" + (
-        f" (Internet Archive copy of {archived})" if archived else ""
+        f" (Internet Archive copy of {dmy(archived, time=True)})" if archived else ""
     )
     saved = await app.state.cases.add_capture(case["id"], workspace_id, capture, by=by, note=note)
     return saved, doc, archived
@@ -490,3 +496,93 @@ async def get_trace(case_id: str, item_id: str, request: Request, ws: WorkspaceC
     if item is None or "trace" not in (item.get("data") or {}):
         raise HTTPException(status_code=404, detail="Trace not found")
     return item
+
+
+# ---------------------------------------------------------------------------- a time-window search
+_window_limiter = SlidingWindowLimiter(limit=10, window=60, name="window_search")
+
+
+class WindowSearch(BaseModel):
+    query: str = Field(default="", max_length=300, description="What to search for (a name in quotes, words, site:)")
+    since: str = Field(min_length=8, max_length=10, description="From (DD/MM/YYYY, or YYYY-MM-DD)")
+    until: str = Field(default="", max_length=10, description="To (DD/MM/YYYY, or YYYY-MM-DD); today when empty")
+    news: bool = Field(default=False, description="Search news rather than the whole web")
+    site: str = Field(default="", max_length=300, description="Also list a site's pages archived in the window")
+    save: bool = Field(default=False, description="Keep the results as a note in the case")
+
+
+async def _archived(settings: Any, route: Any, where: str, start: Any, end: Any) -> list[dict[str, Any]]:
+    base = (settings.wayback_url or "").rstrip("/")
+    endpoint, params = time_window.archive_query(base, where, start, end)
+    try:
+        async with client(settings, route) as http, http.get(endpoint, params=params) as resp:
+            if resp.status != 200:
+                raise HTTPException(
+                    status_code=502, detail=f"The Internet Archive answered {resp.status}: try again later"
+                )
+            text = await resp.text()
+            rows = json.loads(text) if text.strip() else []
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=502, detail="The Internet Archive could not be reached; try again later"
+        ) from exc
+    return time_window.archived(rows if isinstance(rows, list) else [], base)
+
+
+@router.post("/cases/{case_id}/search/window")
+async def window_search(case_id: str, body: WindowSearch, request: Request, ws: WorkspaceContext = ANALYST):
+    """What the web (or the news) said between two dates: every engine that can limit its results to dates,
+    each result dated again and marked inside, outside or undated; and, for a site, its pages the Internet
+    Archive copied in the window."""
+    case = await _case(request, ws, case_id)
+    settings = request.app.state.settings
+    query, where = body.query.strip(), body.site.strip()
+    if body.save and case["status"] != "open":
+        raise HTTPException(status_code=409, detail="Reopen the case to add to it")
+    if not query and not where:
+        raise HTTPException(status_code=422, detail="Give something to search for, or a site")
+    today = datetime.now(timezone.utc).date()
+    try:
+        start, end = time_window.window(body.since, body.until, today)
+        where = time_window.site(where) if where else ""
+    except page_history.HistoryError as exc:
+        raise HTTPException(status_code=422, detail=f"Site: {exc}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if query and not available("web_search"):
+        raise HTTPException(status_code=409, detail="The time-window search needs a Brave, Serper or SerpApi key (owner console → Data sources)")  # fmt: skip
+    if where and not settings.wayback_url:
+        raise HTTPException(status_code=409, detail="Page history is switched off on this server: no archived pages")
+    route = route_for(settings, case, None)
+    if not await _window_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many searches at once; try again in a minute")
+    result: dict[str, Any] = {"query": query, "since": start.isoformat(), "until": end.isoformat(), "news": body.news,
+                              "engines": {}, "skipped": {}, "errors": {}, "results": [],
+                              "counts": {"inside": 0, "undated": 0, "outside": 0}, "archive": None}  # fmt: skip
+    if query:
+        keys = {p: own_key(p) for p in SEARCH_ENGINES}
+        try:
+            async with client(settings, route) as http:
+                found = await web_search.window(http, query, keys, start, end, news=body.news,
+                                                serpapi_engines=settings.serpapi_engines)  # fmt: skip
+        except ConnectError as exc:
+            raise HTTPException(
+                status_code=exc.status if exc.status in (402, 409, 422, 429) else 502, detail=exc.detail
+            ) from exc
+        results = time_window.dated((found.get("web") or {}).get("results") or [], start, end, today)
+        result.update(engines=found.get("engines") or {}, skipped=found.get("skipped") or {},
+                      errors=found.get("errors") or {}, results=results, counts=time_window.counts(results))  # fmt: skip
+    if where:
+        result["archive"] = {"site": where, "pages": await _archived(settings, route, where, start, end)}
+    if body.save:
+        title, text = time_window.as_note(result)
+        saved = await request.app.state.cases.add_item(
+            case_id, by=ws.principal.name, kind="note", title=title, body=text,
+            data={"window_search": {k: result[k] for k in ("query", "since", "until", "news", "counts")}
+                  | {"site": where or None, "results": len(result["results"])}},
+        )  # fmt: skip
+        result["item_id"] = saved["id"]
+    await audit(request, ws.principal, "case.window_search", case_id,
+                details={"since": result["since"], "until": result["until"], "news": body.news, "site": where,
+                         "results": len(result["results"]), "route": route.name if route else "direct"})  # fmt: skip
+    return result
