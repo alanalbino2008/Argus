@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.158.0] — Reading a document
+
+### Added
+- **Read a document** (case → More case actions, the **Read** button on evidence, and **Find the passage**
+  on pages found by the person search): the passages of a web page or PDF that mention the names or
+  identifiers given. Each passage has its place (a PDF's page and outline section, a web page's headings,
+  and the paragraph) and a link that opens the document there: `#page=N` for a PDF, the section and a text
+  fragment for a web page. It also lists the links the passage cites and the document's own dates. The
+  document is preserved as evidence first. **Keep in the case** saves a passage as a note, after checking
+  the quote against the preserved copy. Reads and quotes are recorded in the evidence's chain of custody.
+  API: `POST /api/cases/{id}/documents/read`, `POST /api/cases/{id}/documents/{capture_id}/passages`.
+
+### Fixed
+- Escape in the case research dialogs (Page history, Reverse image search, Director on a date) raised an
+  error instead of closing them.
+
 ## [1.157.0] — Director on a date
 
 ### Added

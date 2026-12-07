@@ -10,7 +10,7 @@ import { initSubjects, renderSubjects } from "./subjects.js";
 import { initImports, renderImports } from "./imports.js";
 import { initChart, renderChart } from "./casechart.js";
 import { openProfile } from "./profile.js";
-import { openDirectorCheck, openImageSearch, openPageHistory } from "./research.js";
+import { openDirectorCheck, openDocumentReader, openImageSearch, openPageHistory } from "./research.js";
 import { empty, ico } from "../components.js";
 import { attachMenu } from "../menu.js";
 import { $, closeModal, confirmDialog, formatDate, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
@@ -93,6 +93,7 @@ function evidenceCard(c) {
       ${c.warnings.length ? html`<div class="muted small" style="margin-top:4px">${ico("info")} ${c.warnings.join(" · ")}</div>` : ""}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
         <button class="btn sm" data-act="verify" data-id="${c.id}">${ico("check")}Verify</button>
+        ${c.files.some((f) => /\.(html|pdf|bin)$/.test(f.name) || f.media_type === "application/pdf") ? html`<button class="btn sm" data-act="read-evidence" data-id="${c.id}" title="Passages that mention someone, with page and section">${ico("report")}Read</button>` : ""}
         ${c.files.filter(inspectable).map((f) => html`<button class="btn sm" data-act="inspect" data-id="${c.id}" data-file="${f.name}" title="Hidden details and signs of editing">${ico("search")}Inspect ${c.files.filter(inspectable).length > 1 ? f.name : ""}</button>`)}
         ${c.files.map((f) => html`<button class="btn sm ghost" data-act="file" data-id="${c.id}" data-file="${f.name}" title="${f.sha256}">${ico("download")}${f.name}</button>`)}
         ${c.timestamped ? html`<button class="btn sm ghost" data-act="tsr" data-id="${c.id}">${ico("download")}timestamp.tsr</button>` : ""}
@@ -164,6 +165,13 @@ function runAct(act) {
   b.parentNode?.removeChild(b);
 }
 
+/** The case's people (searched for and noted), to look for in a document. */
+async function peopleNames() {
+  const subjects = await api.get(`/api/cases/${enc(current.id)}/subjects`).catch(() => []);
+  const noted = (current.items || []).filter((i) => i.kind === "entity" && i.data?.type === "person").map((i) => i.data.value);
+  return [...new Set([...(Array.isArray(subjects) ? subjects : subjects.subjects || []).map((x) => x.name), ...noted].filter(Boolean))].slice(0, 10);
+}
+
 function caseMenu() {
   const c = current;
   const admin = state.workspace?.role === "admin";
@@ -171,6 +179,7 @@ function caseMenu() {
     { label: "Scan for this case", hint: "A domain or IP, linked to this case", icon: "search", run: () => runAct("case-scan") },
     { label: "Page history", hint: "Every archived version of a web page", icon: "history", run: () => runAct("page-history") },
     { label: "Reverse image search", hint: "Where else a picture appears", icon: "search", run: () => runAct("image-search") },
+    { label: "Read a document", hint: "Passages that mention someone, with page and section", icon: "report", run: () => runAct("read-document") },
     { label: "Director on a date", hint: "Was someone a company director when a contract was awarded?", icon: "organization", run: () => runAct("director-check") },
     { label: "Safety", hint: "How this case reaches the internet", icon: "shield", run: () => runAct("safety") },
     { label: "Evidence bundle", hint: "Everything, verifiable, in one zip", icon: "download", run: () => runAct("export") },
@@ -625,6 +634,8 @@ export function initCases(el, actions) {
       if (act === "page-history") return openPageHistory(current.id, () => refresh());
       if (act === "image-search") return openImageSearch(current.id);
       if (act === "director-check") return openDirectorCheck(current.id, () => refresh());
+      if (act === "read-document") return openDocumentReader(current.id, () => refresh(), { terms: await peopleNames() });
+      if (act === "read-evidence") return openDocumentReader(current.id, () => refresh(), { captureId: id, terms: await peopleNames() });
       if (act === "watch-check") {
         btn.disabled = true;
         const r = await api.post(`/api/cases/${enc(current.id)}/watches/${enc(id)}/check`).finally(() => { btn.disabled = false; });

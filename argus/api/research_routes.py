@@ -22,9 +22,11 @@ from pydantic import BaseModel, Field
 from argus.accounts.connect_client import available, lookup
 from argus.accounts.connectors import ConnectError
 from argus.api.case_routes import _case
+from argus.api.case_routes import _limit as capture_limit
 from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.api.opsec_routes import route_for
-from argus.intel import director_check, page_history
+from argus.evidence.capture import CaptureError, capture_url
+from argus.intel import director_check, documents, page_history
 from argus.intel.account_watch import client
 from argus.security.auth import Role
 
@@ -205,3 +207,98 @@ async def check_director(case_id: str, body: DirectorCheck, request: Request, ws
                 details={"company": number, "date": on, "basis": basis, "notice": wanted or "",
                          "verdict": result["verdict"], "route": route.name if route else "direct"})  # fmt: skip
     return result
+
+
+# ---------------------------------------------------------------------------- reading a document
+class DocumentRead(BaseModel):
+    url: str = Field(default="", max_length=2048, description="A web page or PDF to preserve and read")
+    capture_id: str = Field(
+        default="", max_length=40, description="Or evidence already in the case (a capture or an upload)"
+    )
+    terms: list[str] = Field(default_factory=list, max_length=10, description="Names and identifiers to find")
+
+
+class PassageSave(BaseModel):
+    index: int = Field(ge=0, description="The passage's index, as returned when the document was read")
+    quote: str = Field(min_length=3, max_length=2000, description="The quote, exactly as returned")
+    note: str = Field(default="", max_length=1000)
+
+
+async def _document(request: Request, ws: WorkspaceContext, case_id: str, capture_id: str) -> tuple[dict, Any]:
+    found = await request.app.state.cases.capture(capture_id, workspace_id=ws.id, who=ws.principal.name)
+    if found is None or found[0]["case_id"] != case_id:
+        raise HTTPException(status_code=404, detail="Evidence not found in this case")
+    capture = found[0]
+    files = await request.app.state.cases.files(capture_id)
+    url = capture.get("url") or (capture.get("manifest") or {}).get("final_url") or ""
+    try:
+        doc = await asyncio.to_thread(documents.read, files, url or f"evidence:{capture_id}")
+    except documents.DocumentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return capture, doc
+
+
+@router.post("/cases/{case_id}/documents/read")
+async def read_document(case_id: str, body: DocumentRead, request: Request, ws: WorkspaceContext = ANALYST):
+    """Read a web page or PDF: the passages that mention the terms, each with its page, section and paragraph
+    and a link straight to it. A web address is preserved as evidence first, so every quote can be checked
+    against the exact copy it came from."""
+    case = await _case(request, ws, case_id)
+    terms = [t.strip() for t in body.terms if len(t.strip()) >= 3][:10]
+    if not terms:
+        raise HTTPException(status_code=422, detail="Give at least one name or identifier to look for")
+    capture_id = body.capture_id.strip()
+    if not capture_id:
+        if not body.url.strip():
+            raise HTTPException(status_code=422, detail="Give the document's web address, or evidence in the case")
+        if case["status"] != "open":
+            raise HTTPException(status_code=409, detail="Reopen the case to add to it")
+        route = route_for(request.app.state.settings, case, None)
+        await capture_limit(ws)
+        try:
+            capture = await capture_url(body.url, request.app.state.settings, route)
+        except CaptureError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        saved = await request.app.state.cases.add_capture(case_id, ws.id, capture, by=ws.principal.name,
+                                                          note="Preserved to read it (Read a document)")  # fmt: skip
+        capture_id = saved["id"]
+    evidence, doc = await _document(request, ws, case_id, capture_id)
+    found = documents.passages(doc, terms)
+    await request.app.state.cases.log(capture_id, by=ws.principal.name, action="read",
+                                      detail=f"searched for {len(terms)} term(s): {len(found)} passage(s)")  # fmt: skip
+    await audit(request, ws.principal, "case.document_read", case_id,
+                details={"capture": capture_id, "kind": doc.kind, "passages": len(found)})  # fmt: skip
+    return {"capture": {"id": capture_id, "digest": evidence["digest"], "url": evidence.get("url"),
+                        "captured_at": evidence.get("captured_at")},
+            "document": documents.summary(doc), "terms": terms, "passages": found}  # fmt: skip
+
+
+@router.post("/cases/{case_id}/documents/{capture_id}/passages", status_code=201)
+async def keep_passage(case_id: str, capture_id: str, body: PassageSave, request: Request,
+                       ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Keep a passage in the case as a cited quote, once it is checked against the preserved copy."""
+    case = await _case(request, ws, case_id)
+    if case["status"] != "open":
+        raise HTTPException(status_code=409, detail="Reopen the case to add to it")
+    evidence, doc = await _document(request, ws, case_id, capture_id)
+    passage = documents.verify(doc, body.index, body.quote)
+    if passage is None:
+        raise HTTPException(status_code=409, detail="That quote is not in the preserved copy of the document")
+    label = doc.title or evidence.get("url") or "the document"
+    text = (f"“{passage['quote']}”\n\n{label}, {passage['where']}.\nOpen at the passage: {passage['link']}\n"
+            f"Preserved copy: evidence {capture_id} (SHA-256 digest {evidence['digest']}).")  # fmt: skip
+    if doc.dates:
+        text += "\nThe document's own dates: " + ", ".join(f"{k} {v}" for k, v in doc.dates.items()) + "."
+    if body.note:
+        text += f"\n\n{body.note}"
+    item = await request.app.state.cases.add_item(
+        case_id, by=ws.principal.name, kind="note", title=f"Passage: {label}, {passage['where']}"[:300],
+        body=text[:5000],
+        data={"passage": {**passage, "index": body.index, "capture_id": capture_id, "digest": evidence["digest"],
+                          "url": evidence.get("url"), "title": doc.title, "kind": doc.kind, "dates": doc.dates}},
+    )  # fmt: skip
+    await request.app.state.cases.log(capture_id, by=ws.principal.name, action="quoted", detail=passage["where"])
+    await audit(
+        request, ws.principal, "case.passage_kept", case_id, details={"capture": capture_id, "item": item["id"]}
+    )
+    return item

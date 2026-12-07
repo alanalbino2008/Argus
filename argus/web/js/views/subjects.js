@@ -6,6 +6,7 @@ import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, confirmDialog, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
+import { openDocumentReader } from "./research.js";
 
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
 const safeUrl = (u) => /^https?:\/\//.test(u || "");
@@ -181,6 +182,7 @@ function candidateRow(c) {
         <button class="btn sm" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">${ico("x")}Not theirs</button>` : ""}
       ${canEdit() && c.status === "confirmed" && c.decision_id ? html`<button class="btn sm ghost" data-sj="withdraw" data-id="${c.id}">Withdraw attribution</button>` : ""}
       ${canEdit() && c.status === "rejected" ? html`<button class="btn sm ghost" data-sj="reopen" data-id="${c.id}">Undo</button>` : ""}
+      ${canEdit() && c.status !== "rejected" && safeUrl(c.url) && (c.kind === "page" || c.facts?.mention_kind) ? html`<button class="btn sm ghost" data-sj="passage" data-id="${c.id}" title="Preserve the page or PDF and show the passages that mention them, with page and section">${ico("report")}Find the passage</button>` : ""}
       ${canEdit() && c.status === "confirmed" && ["profile", "record", "page"].includes(c.kind) ? html`<button class="btn sm ghost" data-sj="read" data-id="${c.id}" title="Claude reads this account and lists what it says about them, each with the exact words, for you to tick">${ico("sparkle")}${c.read ? "Read again" : "Read with Claude"}</button>` : ""}</div>
   </div>`;
 }
@@ -405,6 +407,12 @@ export function initSubjects(root, changed) {
       if (sj === "cancel-edit") { editing = false; return draw(); }
       if (sj === "filter") { filter = id; return draw(); }
       if (sj === "pick") return await reload(id);
+      if (sj === "passage") {
+        const cand = current.candidates.find((x) => x.id === id);
+        const k = current.known || {};
+        const terms = [current.name, ...(k.emails || []), ...(k.phones || []), ...(k.usernames || [])].filter(Boolean).slice(0, 10);
+        return openDocumentReader(caseRef.id, () => onChanged?.(), { url: cand?.url || "", terms });
+      }
       const path = `${base()}/${enc(current.id)}`;
       if (sj === "run") {
         if (!$("#sj-run-confirm")?.checked) return toast("Confirm there is a legitimate purpose first", "error");

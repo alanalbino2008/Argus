@@ -130,7 +130,9 @@ export function closeModal(id) {
 
 export function closeTopModal() {
   const open = $$(".modal-root.open");
-  if (open.length) closeModal(open[open.length - 1].id);
+  const top = open[open.length - 1];
+  if (top?.id) closeModal(top.id);
+  else if (top) top.remove(); // a dialog made on the fly (the research tools): closing it takes it away
   return open.length > 0;
 }
 

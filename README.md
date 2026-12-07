@@ -561,6 +561,10 @@ the addresses published on a website) and it follows the money.
   was awarded? From the Companies House register and, optionally, a Find a Tender award notice, with when
   each appointment took effect and when it was filed, the sources, and the checks that could overturn the
   answer ([`docs/explained/153-director-on-a-date.md`](docs/explained/153-director-on-a-date.md)).
+- **Read a document** in every case: the passages of a web page or PDF that mention someone, each with
+  its page, section and paragraph and a link straight to it. The document is preserved as evidence first, and
+  a passage is kept in the case only after its quote is checked against that copy
+  ([`docs/explained/154-reading-documents.md`](docs/explained/154-reading-documents.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

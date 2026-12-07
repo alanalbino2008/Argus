@@ -155,3 +155,56 @@ export function openDirectorCheck(caseId, onSaved) {
     }
   });
 }
+
+// ------------------------------------------------------------------ reading a document
+/** Read a web page or PDF (or evidence already in the case) for names: each passage with its page,
+ *  section and paragraph, a link straight to it, and a button to keep it in the case as a cited quote. */
+export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", terms = [] } = {}) {
+  const root = modal("Read a document", "The passages of a web page or PDF that mention someone, each with its page, section and paragraph. The document is preserved as evidence first, so every quote can be checked against the exact copy.",
+    html`<form id="doc-form" style="display:grid;gap:8px">
+      ${captureId ? html`<p class="small">Reading evidence already in the case.</p>` : html`<label>Web page or PDF<input class="input" id="doc-url" placeholder="https://…/report.pdf" value="${url}" required></label>`}
+      <label>Names and identifiers to find <span class="muted small">(one per line, up to 10)</span><textarea class="input" id="doc-terms" rows="3" required>${terms.join("\n")}</textarea></label>
+      <div><button class="btn primary" type="submit">${ico("search")}Read it</button></div></form>
+      <div id="doc-out" style="margin-top:12px" aria-live="polite"></div>`);
+  const out = $("#doc-out", root);
+  let result = null;
+  ($("#doc-url", root) || $("#doc-terms", root)).focus();
+  $("#doc-form", root).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = { terms: $("#doc-terms", root).value.split("\n").map((t) => t.trim()).filter(Boolean).slice(0, 10) };
+    if (captureId) body.capture_id = captureId; else body.url = $("#doc-url", root).value.trim();
+    setHTML(out, html`<p class="muted small">${captureId ? "Reading…" : "Preserving and reading the document…"}</p>`);
+    try {
+      result = await api.post(`/api/cases/${enc(caseId)}/documents/read`, body);
+      captureId = result.capture.id;
+      onSaved?.();
+      const d = result.document;
+      const dates = Object.entries(d.dates || {}).map(([k, v]) => `${k} ${v}`).join(", ");
+      setHTML(out, html`<p class="small"><b>${d.title || result.capture.url || "The document"}</b>: ${d.kind === "pdf" ? `PDF, ${d.pages} page${d.pages === 1 ? "" : "s"}` : "web page"}, ${d.paragraphs} paragraphs${d.author ? `, by ${d.author}` : ""}.
+          ${dates ? html`<br><span class="muted">The document's own dates (when it was written, not when what it describes happened): ${dates}.</span>` : ""}</p>
+        ${d.notes.map((n) => html`<p class="small error-text">${n}</p>`)}
+        <p class="small"><b>${result.passages.length} passage${result.passages.length === 1 ? "" : "s"}</b> mention${result.passages.length === 1 ? "s" : ""} ${result.terms.join(", ")}.</p>
+        <ol class="small" style="display:grid;gap:10px;padding-left:20px">${result.passages.map((p, i) => html`<li>
+          <blockquote style="margin:0 0 4px;padding-left:10px;border-left:3px solid var(--border)">${p.quote}</blockquote>
+          <span class="muted">${p.where}</span> · ${ext(p.link, "Open at the passage")}
+          ${p.links.length ? html`<div class="muted">Cites: ${p.links.slice(0, 5).map((l, j) => html`${j ? ", " : ""}${ext(l.url, l.text || new URL(l.url).hostname)}`)}</div>` : ""}
+          <div style="margin-top:4px"><button class="btn sm" data-keep="${i}">${ico("plus")}Keep in the case</button></div></li>`)}</ol>`);
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  });
+  on(root, "click", "[data-keep]", async (_e, btn) => {
+    const p = result?.passages[Number(btn.dataset.keep)];
+    if (!p) return;
+    btn.disabled = true;
+    try {
+      await api.post(`/api/cases/${enc(caseId)}/documents/${enc(captureId)}/passages`, { index: p.index, quote: p.quote });
+      btn.textContent = "Kept";
+      toast("The passage is in the case, with where it is and the preserved copy", "success");
+      onSaved?.();
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, "error", 6000);
+    }
+  });
+}
