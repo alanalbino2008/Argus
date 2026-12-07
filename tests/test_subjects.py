@@ -334,3 +334,88 @@ def test_the_weekly_watch_searches_again_and_alerts_without_naming_anyone(sj):
     c.portal.call(subject_routes.watch_tick, c.app)
     after = c.get(f"/api/cases/{case_id}/subjects/{sid}").json()
     assert not after["watch"] and after["last_watch"]["outcome"] == "stopped"
+
+
+def test_contact_agreements_require_whole_identifiers_in_one_field():
+    from argus.intel import subjects
+
+    known = {"emails": ["ann@example.org"], "phones": ["+12025550123"]}
+    candidate = {
+        "kind": "record",
+        "value": "Example",
+        "facts": {"public_email": "joann@example.org", "bio": "Ref 1202555", "company": "0123"},
+    }
+    assert subjects.score(candidate, known)["agree"] == []
+    candidate["facts"] = {"email": "ANN@example.org", "public_phone": "+1 (202) 555-0123"}
+    assert len(subjects.score(candidate, known)["agree"]) == 2
+
+
+def test_confirmation_retry_and_withdrawal(sj):
+    c, _, case_id = sj
+    sid = create(c, case_id).json()["id"]
+    assert run(c, case_id, sid, rounds=1).status_code == 202
+    candidate = next(x for x in wait(c, case_id, sid)["candidates"] if x["value"] == "https://github.com/jdoe")
+    path = f"/api/cases/{case_id}/subjects/{sid}/candidates/{candidate['id']}"
+    for _ in range(2):
+        assert c.post(f"{path}/confirm", json={"capture": False}).status_code == 200
+    items = c.get(f"/api/cases/{case_id}").json()["items"]
+    records = [i for i in items if i["data"].get("value") == candidate["value"]]
+    assert len(records) == 1
+    for _ in range(2):
+        corrected = c.post(f"{path}/reject", json={"note": "Different person"})
+        assert corrected.status_code == 200
+        assert candidate["value"] not in corrected.json()["known"]["profiles"]
+    item = next(i for i in c.get(f"/api/cases/{case_id}").json()["items"] if i["id"] == records[0]["id"])
+    assert item["kind"] == "note"
+    assert "Withdrawn" in item["title"]
+    assert c.post(f"{path}/confirm", json={}).status_code == 409
+
+
+def test_failed_case_record_rolls_back_subject_decision(sj):
+    c, _, case_id = sj
+    sid = create(c, case_id).json()["id"]
+    repo = c.app.state.subjects
+
+    def change(row, data):
+        data["known"]["city"] = "Uncommitted"
+
+    async def fail(session, row, result):
+        raise RuntimeError("case item unavailable")
+
+    async def attempt():
+        await repo.change(sid, change, related=fail)
+
+    with pytest.raises(RuntimeError, match="case item unavailable"):
+        c.portal.call(attempt)
+    assert c.get(f"/api/cases/{case_id}/subjects/{sid}").json()["known"]["city"] != "Uncommitted"
+
+
+@pytest.mark.parametrize(
+    "value", ["joann@example.org", "other'ann@example.org", "ann@example.org.uk", "ann+tag@example.org"]
+)
+def test_another_mailbox_does_not_support_attribution(value):
+    candidate = {"kind": "record", "value": "Example", "facts": {"public_email": value}}
+    result = S.score(candidate, {"emails": ["ann@example.org"]})
+    assert result["contact_evidence"] == []
+    assert result["agree"] == []
+
+
+def test_withdrawal_preserves_independently_supported_birth_year():
+    first = {"id": "first", "kind": "record", "value": "first", "facts": {"born": "1984"}}
+    other = {
+        **first,
+        "id": "second",
+        "label": "Second record",
+        "status": "confirmed",
+        "decision_id": "item_2",
+        "decided_by": "reviewer",
+        "decided_at": "2026-12-01",
+    }
+    data = {
+        "known": {"birth_year": 1984},
+        "learned": [{"field": "birth_year", "value": "1984", "candidate": "first"}],
+        "candidates": {"first": first, "second": other},
+    }
+    S.withdraw_learned(data, first)
+    assert data["known"]["birth_year"] == 1984
+    assert [e["candidate"] for e in data["learned"]] == ["second"]

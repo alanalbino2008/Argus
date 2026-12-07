@@ -35,7 +35,7 @@ from argus.security.auth import Principal, Role
 from argus.security.network import validate_scan_target
 from argus.security.quotas import QuotaExceeded
 from argus.security.ratelimit import SlidingWindowLimiter
-from argus.storage.db import SubjectRow
+from argus.storage.db import CaseItemRow, CaseRow, SubjectRow
 
 logger = logging.getLogger("argus.subjects")
 router = APIRouter(prefix="/api", tags=["subjects"])
@@ -170,6 +170,10 @@ def _settle(data: dict[str, Any]) -> None:
     for cand in data["candidates"].values():
         if cand.get("status") == "open" and cand["key"] in keys:
             cand["status"] = "confirmed"
+            cand["confirmed_from_known"] = True
+        elif cand.get("confirmed_from_known") and cand["key"] not in keys:
+            cand.pop("confirmed_from_known")
+            cand["status"] = "open"
     S.rescore(data["candidates"], data["known"])
     S.prune_learned(data)
 
@@ -591,10 +595,22 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
         cand = data["candidates"].get(candidate_id)
         if cand is None:
             return None
+        if cand.get("status") == "confirmed":
+            return {"repeat": True}
+        if cand.get("status") != "open":
+            raise HTTPException(status_code=409, detail="Reopen the rejected finding before confirming it.")
+        cand.pop("decision_place_id", None)
+        cand["decision_id"] = f"item_{secrets.token_hex(8)}"
         cand.update(status="confirmed", decided_by=ws.principal.name, decided_at=_now(), note=body.note)
         before = data.get("known") or {}
         data["known"] = S.add_to_known(before, cand)
+        field = {"profile": "profiles", "username": "usernames", "email": "emails", "phone": "phones"}.get(cand["kind"])
+        if field and cand["value"] in data["known"][field] and cand["value"] not in before.get(field, []):
+            cand["introduced_field"] = field
         S.record_learned(data, S.confirm_learned(before, data["known"], cand), by=ws.principal.name, at=_now())
+        town = str((cand.get("facts") or {}).get("location") or "").split(",")[0].strip()[:120]
+        if len(town) >= 2 and town.casefold() != str(before.get("city") or "").casefold():
+            cand["decision_place_id"] = f"item_{secrets.token_hex(8)}"
         _settle(data)
         dismissed = set(data.get("dismissed_suggestions") or [])
         pending = {x["id"] for x in data.get("suggestions") or []}
@@ -611,25 +627,64 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
         data["suggestions"] = [*(data.get("suggestions") or []), *new][-50:]
         return dict(cand)
 
-    subject, cand = await request.app.state.subjects.change(subject_id, apply)
+    async def record(session, row, decision):
+        if not decision or decision.get("repeat"):
+            return
+        moment = datetime.now(timezone.utc)
+        reasons = "; ".join(decision.get("agree") or []) or "confirmed by the investigator"
+        session.add(
+            CaseItemRow(
+                id=decision["decision_id"],
+                case_id=row.case_id,
+                kind="entity",
+                title=decision["label"][:300],
+                body=f"Confirmed as belonging to {row.name} ({reasons}) {body.note}".strip()[:5000],
+                data={
+                    "type": S.CASE_ITEM_TYPES.get(decision["kind"], "other"),
+                    "value": decision["value"],
+                    "attributes": {
+                        "subject": row.id,
+                        "candidate": candidate_id,
+                        "score": decision.get("score"),
+                        "platform": decision.get("platform") or "",
+                    },
+                },
+                created_by=ws.principal.name,
+                created_at=moment,
+                updated_at=moment,
+            )
+        )
+        if decision.get("decision_place_id"):
+            town = str(decision["facts"]["location"]).split(",")[0].strip()[:120]
+            session.add(
+                CaseItemRow(
+                    id=decision["decision_place_id"],
+                    case_id=row.case_id,
+                    kind="entity",
+                    title=town,
+                    body=f"{row.name}: location stated on {decision['label']}"[:2000],
+                    data={
+                        "type": "location",
+                        "value": town,
+                        "attributes": {"subject": row.id, "candidate": candidate_id},
+                    },
+                    created_by=ws.principal.name,
+                    created_at=moment,
+                    updated_at=moment,
+                )
+            )
+        parent = await session.get(CaseRow, row.case_id)
+        parent.updated_at = moment
+
+    subject, cand = await request.app.state.subjects.change(subject_id, apply, related=record)
     if cand is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
-    reasons = "; ".join(cand.get("agree") or []) or "confirmed by the investigator"
-    await request.app.state.cases.add_item(
-        case_id, by=ws.principal.name, kind="entity", title=cand["label"][:300],
-        body=f"Confirmed as belonging to {subject['name']} ({reasons}){': ' + body.note if body.note else ''}"[:5000],
-        data={"type": S.CASE_ITEM_TYPES.get(cand["kind"], "other"), "value": cand["value"],
-              "attributes": {"subject": subject_id, "score": cand.get("score"), "platform": cand.get("platform") or ""}},
-        occurred_at=None,
-    )  # fmt: skip
+    if cand.get("repeat"):
+        return subject
     await audit(request, ws.principal, "subject.confirm", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "kind": cand["kind"], "score": cand.get("score"),
                          "auto_added": cand.get("auto_added", 0),
                          "authorization": case.get("authorization") or ""})  # fmt: skip
-    location = (cand.get("facts") or {}).get("location")
-    if location:
-        await _place_item(request.app, case_id, subject, str(location), f"where {cand['label']} says they are",
-                          ws.principal.name)  # fmt: skip
     if body.capture and str(cand.get("url") or "").startswith(("https://", "http://")):
         await _mark_capture(request.app, subject_id, candidate_id, {"status": "capturing", "at": _now()})
         task = asyncio.create_task(_capture_confirmed(request.app, case, subject, cand, ws.principal, ws.id),
@@ -860,6 +915,9 @@ async def read_candidate(case_id: str, subject_id: str, candidate_id: str, body:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
 
     def apply(row: SubjectRow, d: dict[str, Any]) -> dict[str, int]:
+        latest = d["candidates"].get(candidate_id)
+        if not latest or latest.get("status") != "confirmed" or S.learn_material(latest) != material:
+            raise HTTPException(status_code=409, detail="The finding changed while being reviewed.")
         found, dropped = S.ai_suggestions(d["candidates"][candidate_id], d.get("known") or {}, answer["output"],
                                           material)  # fmt: skip
         dismissed = set(d.get("dismissed_suggestions") or [])
@@ -887,13 +945,40 @@ async def reject_candidate(case_id: str, subject_id: str, candidate_id: str, bod
         cand = data["candidates"].get(candidate_id)
         if cand is None:
             return None
+        if cand.get("status") == "rejected":
+            return {"repeat": True}
+        if cand.get("status") == "confirmed":
+            if not cand.get("decision_id"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This earlier confirmation has no linked decision record. Review its case evidence before correcting it.",
+                )
+            S.withdraw_learned(data, cand)
         cand.update(status="rejected", decided_by=ws.principal.name, decided_at=_now(), note=body.note)
         data["rejected"] = list(dict.fromkeys([*(data.get("rejected") or []), cand["key"]]))[-2000:]
+        _settle(data)
         return dict(cand)
 
-    subject, cand = await request.app.state.subjects.change(subject_id, apply)
+    async def withdraw(session, row, decision):
+        if not decision or not decision.get("decision_id"):
+            return
+        for item_id in (decision["decision_id"], decision.get("decision_place_id")):
+            if not item_id:
+                continue
+            item = await session.get(CaseItemRow, item_id)
+            if item and item.case_id == row.case_id:
+                item.kind = "note"
+                item.title = f"Withdrawn attribution: {item.title}"[:300]
+                item.body = f"Withdrawn by {ws.principal.name} on {decision['decided_at']}. {body.note}\nPrevious decision: {item.body}"
+                item.updated_at = datetime.now(timezone.utc)
+        parent = await session.get(CaseRow, row.case_id)
+        parent.updated_at = datetime.now(timezone.utc)
+
+    subject, cand = await request.app.state.subjects.change(subject_id, apply, related=withdraw)
     if cand is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
+    if cand.get("repeat"):
+        return subject
     await audit(request, ws.principal, "subject.reject", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "kind": cand["kind"]})  # fmt: skip
     return subject
@@ -913,6 +998,8 @@ async def reopen_candidate(case_id: str, subject_id: str, candidate_id: str, req
         if cand.get("status") != "rejected":
             return False
         cand["status"] = "open"
+        cand.pop("decision_id", None)
+        cand.pop("decision_place_id", None)
         data["rejected"] = [k for k in data.get("rejected") or [] if k != cand["key"]]
         S.rescore(data["candidates"], data.get("known") or {})
         return True
@@ -1031,9 +1118,11 @@ async def subject_dossier(case_id: str, subject_id: str, body: DossierRequest, r
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
     dossier = {"result": S.check_dossier(answer["output"], sources), "model": answer.get("model"),
                "via": answer.get("via"), "credits": answer.get("credits"), "by": ws.principal.name,
-               "generated_at": _now()}  # fmt: skip
+               "generated_at": _now(), "revision": S.dossier_revision(material, sources)}  # fmt: skip
 
     def keep(row: SubjectRow, d: dict[str, Any]) -> None:
+        if S.dossier_revision(*S.dossier_material(row.name, d)) != dossier["revision"]:
+            raise HTTPException(status_code=409, detail="Evidence changed while drafting. Generate a new dossier.")
         d["dossier"] = dossier
 
     await request.app.state.subjects.change(subject_id, keep)
@@ -1043,9 +1132,14 @@ async def subject_dossier(case_id: str, subject_id: str, body: DossierRequest, r
 
 @router.get("/cases/{case_id}/subjects/{subject_id}/dossier")
 async def get_subject_dossier(case_id: str, subject_id: str, request: Request, ws: WorkspaceContext = VIEWER):
-    await _subject(request, ws, case_id, subject_id)
+    _, subject = await _subject(request, ws, case_id, subject_id)
     await audit(request, ws.principal, "subject.view_dossier", subject_id, details={"case": case_id})
-    return (await request.app.state.subjects.data(subject_id) or {}).get("dossier")
+    data = await request.app.state.subjects.data(subject_id) or {}
+    dossier = data.get("dossier")
+    if not dossier:
+        return None
+    revision = S.dossier_revision(*S.dossier_material(subject["name"], data))
+    return {**dossier, "stale": dossier.get("revision") != revision, "result": S.classify_dossier(dossier["result"])}
 
 
 @router.get("/cases/{case_id}/subjects/{subject_id}/graph")
