@@ -71,6 +71,7 @@ class Document:
     dates: dict[str, str] = field(default_factory=dict)
     author: str = ""
     notes: list[str] = field(default_factory=list)
+    ids: dict[str, int] = field(default_factory=dict)  # element id -> the paragraph it is in (footnotes)
 
     def outline(self) -> list[dict[str, Any]]:
         """The sections, in order, with the page (PDF) each starts on."""
@@ -102,6 +103,8 @@ class _Html(html.parser.HTMLParser):
         self._count = 0  # paragraphs in the current section
         self._in_title = False
         self._time: str | None = None
+        self.ids: dict[str, int] = {}
+        self._pending_ids: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k: v or "" for k, v in attrs}
@@ -125,6 +128,8 @@ class _Html(html.parser.HTMLParser):
         if tag in HEADINGS or tag in BLOCKS:
             self._flush()
             self._stack.append(tag)
+        if a.get("id") and tag not in ("html", "body"):  # the paragraph it is in, once that paragraph ends
+            self._pending_ids = [*self._pending_ids[-49:], a["id"][:200]]
         if tag == "br":
             self._buf.append(" ")
         if tag == "a" and a.get("href"):
@@ -173,6 +178,9 @@ class _Html(html.parser.HTMLParser):
         self.segments.append(Segment(text=text, headings=[h for _, h in self._headings], paragraph=self._count,
                                      anchor=self._anchor, links=self._links))  # fmt: skip
         self._links = []
+        for element_id in self._pending_ids:
+            self.ids.setdefault(element_id, len(self.segments) - 1)
+        self._pending_ids = []
 
     def close(self) -> None:
         super().close()
@@ -194,7 +202,8 @@ def read_html(markup: str, url: str) -> Document:
     if "published" not in dates and parser._time and _iso(parser._time):
         dates["published"] = _iso(parser._time)
     author = parser.meta.get("author") or parser.meta.get("article:author") or parser.meta.get("citation_author") or ""
-    return Document("html", url, parser.title, parser.segments[:MAX_SEGMENTS], dates=dates, author=author[:200])
+    return Document("html", url, parser.title, parser.segments[:MAX_SEGMENTS], dates=dates, author=author[:200],
+                    ids={k: v for k, v in parser.ids.items() if v < MAX_SEGMENTS})  # fmt: skip
 
 
 # ------------------------------------------------------------------ PDFs

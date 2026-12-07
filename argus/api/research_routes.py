@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import re
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 import aiohttp
@@ -26,12 +29,15 @@ from argus.api.case_routes import _limit as capture_limit
 from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.api.opsec_routes import route_for
 from argus.evidence.capture import CaptureError, capture_url
-from argus.intel import director_check, documents, page_history
+from argus.intel import citations, director_check, documents, page_history
 from argus.intel.account_watch import client
 from argus.security.auth import Role
+from argus.security.ratelimit import SlidingWindowLimiter
 
 router = APIRouter(prefix="/api", tags=["research"])
 ANALYST = Depends(in_workspace(Role.ANALYST))
+VIEWER = Depends(in_workspace(Role.VIEWER))
+logger = logging.getLogger("argus.citations")
 
 
 class ImageSearch(BaseModel):
@@ -301,4 +307,186 @@ async def keep_passage(case_id: str, capture_id: str, body: PassageSave, request
     await audit(
         request, ws.principal, "case.passage_kept", case_id, details={"capture": capture_id, "item": item["id"]}
     )
+    return item
+
+
+# ---------------------------------------------------------------------------- citation tracing
+TRACE_DEPTH = 3  # steps back from the passage
+TRACE_PER_STEP = 4  # sources checked at each step
+TRACE_FETCHES = 10  # sources read in all
+TRACES: set[asyncio.Task[None]] = set()  # traces in progress, kept referenced until done
+_trace_limiter = SlidingWindowLimiter(limit=4, window=60, name="citation_trace")
+
+
+class TraceRequest(BaseModel):
+    capture_id: str = Field(min_length=3, max_length=40, description="The evidence the passage is in")
+    index: int = Field(ge=0, description="The passage's index, as returned when the document was read")
+    quote: str = Field(min_length=3, max_length=2000, description="The passage, exactly as returned")
+    terms: list[str] = Field(default_factory=list, max_length=10, description="The names the claim is about")
+    wait: bool = Field(default=False, description="Answer when the trace is finished (otherwise it runs on)")
+
+
+class _SourceError(Exception):
+    """A cited source could not be read; the message is safe to show."""
+
+
+async def _from_archive(settings: Any, route: Any, url: str, why: str) -> tuple[Any, str]:
+    """The latest copy the Internet Archive holds of a page that cannot be read now."""
+    base = (settings.wayback_url or "").rstrip("/")
+    if not base:
+        raise _SourceError(f"{why}; page history is switched off, so no archived copy was looked for")
+    try:
+        target = page_history.clean_url(url)
+        endpoint, params = page_history.query(base, target)
+        async with client(settings, route) as http, http.get(endpoint, params=params) as resp:
+            text = await resp.text() if resp.status == 200 else ""
+        rows = json.loads(text) if text.strip() else []
+    except (page_history.HistoryError, aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+        raise _SourceError(f"{why}; the Internet Archive could not be asked") from exc
+    copies = [v for v in page_history.versions(rows if isinstance(rows, list) else [], base, target)["versions"]
+              if v["status"] in (None, "200")]  # fmt: skip
+    if not copies:
+        raise _SourceError(f"{why}; the Internet Archive holds no copy")
+    latest = copies[-1]
+    try:
+        return await capture_url(latest["raw_url"], settings, route), latest["date"]
+    except CaptureError as exc:
+        raise _SourceError(f"{why}; the archived copy could not be read either") from exc
+
+
+async def _readable(url: str, settings: Any, route: Any) -> Any:
+    capture = await capture_url(url, settings, route)
+    status = int(capture.manifest.get("status") or 0)
+    if status >= 400:
+        raise CaptureError(f"it answered {status}")
+    return capture
+
+
+async def _source(app: Any, case: dict[str, Any], route: Any, url: str, by: str, workspace_id: str,
+                  archive: str | None = None):  # fmt: skip
+    """Preserve a cited source as evidence and read it. When it is gone: the archived copy the citing page
+    linked to, else the latest copy the Internet Archive holds."""
+    settings = app.state.settings
+    archived = None
+    try:
+        capture = await _readable(url, settings, route)
+    except CaptureError as exc:
+        stamp = re.search(r"/web/(\d{8})", archive or "")
+        try:
+            if not stamp:
+                raise
+            capture = await _readable(archive or "", settings, route)
+            archived = "-".join((stamp.group(1)[:4], stamp.group(1)[4:6], stamp.group(1)[6:8]))
+        except CaptureError:
+            capture, archived = await _from_archive(settings, route, url, str(exc))
+    try:
+        doc = await asyncio.to_thread(documents.read, capture.files, url)
+    except documents.DocumentError as exc:
+        raise _SourceError(str(exc)) from exc
+    note = "Cited source, preserved by citation tracing" + (
+        f" (Internet Archive copy of {archived})" if archived else ""
+    )
+    saved = await app.state.cases.add_capture(case["id"], workspace_id, capture, by=by, note=note)
+    return saved, doc, archived
+
+
+async def _trace(app: Any, case: dict[str, Any], item_id: str, by: str, workspace_id: str, trace: dict[str, Any],
+                 start: documents.Document, cited: list[dict[str, str]]) -> None:  # fmt: skip
+    route = route_for(app.state.settings, case, None)
+    steps: list[dict[str, Any]] = []
+    seen = {citations._base(start.url)}
+    fetched = 0
+    frontier = cited
+    try:
+        for depth in range(1, TRACE_DEPTH + 1):
+            checked: list[dict[str, Any]] = []
+            read: dict[str, documents.Document] = {}
+            for cite in frontier:
+                if len(checked) >= TRACE_PER_STEP or fetched >= TRACE_FETCHES:
+                    break
+                key = citations._base(cite["url"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                fetched += 1
+                entry: dict[str, Any] = {"url": cite["url"], "via": cite["via"], "text": cite["text"][:300],
+                                         "original": citations.is_original(cite["url"])}  # fmt: skip
+                try:
+                    saved, doc, archived = await _source(
+                        app, case, route, cite["url"], by, workspace_id, cite.get("archive")
+                    )
+                except (_SourceError, CaptureError) as exc:
+                    entry["detail"] = str(exc)
+                    checked.append(entry)
+                    continue
+                read[cite["url"]] = doc
+                entry.update(capture_id=saved["id"], digest=saved["digest"], title=doc.title, archived=archived,
+                             support=citations.support(doc, trace["facts"]))  # fmt: skip
+                checked.append(entry)
+            if not checked:
+                break
+            steps.append({"depth": depth, "checked": checked})
+            follow = citations.best(checked)
+            if follow is None or follow.get("original") or not follow["support"].get("passage"):
+                break
+            frontier = citations.citations(read[follow["url"]], follow["support"]["passage"]["index"])
+            if not frontier:
+                break
+        code, text = citations.verdict(steps, len(cited))
+        trace.update(status="done", steps=steps, verdict=code, verdict_text=text, sources_read=fetched)
+    except Exception:  # an unexpected failure: the case note says so instead of staying "running"
+        logger.exception("Citation trace %s failed", item_id)
+        trace.update(status="failed", steps=steps, verdict="failed",
+                     verdict_text="The trace stopped with an error; the sources read so far are listed.")  # fmt: skip
+    trace["finished_at"] = datetime.now(timezone.utc).isoformat()
+    title, body = citations.as_note(trace)
+    await app.state.cases.update_item(item_id, case["id"], title=title, body=body, data={"trace": trace})
+
+
+@router.post("/cases/{case_id}/citations/trace", status_code=202)
+async def trace_citations(case_id: str, body: TraceRequest, request: Request, ws: WorkspaceContext = ANALYST):
+    """Follow a passage's citations back towards the original record: each cited source is preserved, read and
+    checked for the passage's names, dates and numbers, up to three steps back. The answer is a case note."""
+    case = await _case(request, ws, case_id)
+    if case["status"] != "open":
+        raise HTTPException(status_code=409, detail="Reopen the case to add to it")
+    route_for(request.app.state.settings, case, None)  # 409 now if the case's route would refuse it later
+    if not await _trace_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many traces at once; try again in a minute")
+    evidence, doc = await _document(request, ws, case_id, body.capture_id)
+    passage = documents.verify(doc, body.index, body.quote)
+    if passage is None:
+        raise HTTPException(status_code=409, detail="That quote is not in the preserved copy of the document")
+    terms = [t.strip() for t in body.terms if len(t.strip()) >= 3][:10]
+    claim_facts = citations.facts(body.quote, terms)
+    cited = citations.citations(doc, body.index)
+    trace = {
+        "status": "running", "started_at": datetime.now(timezone.utc).isoformat(), "facts": claim_facts,
+        "cited": cited, "steps": [], "verdict": None, "verdict_text": "Tracing…",
+        "claim": {"quote": body.quote, "where": passage["where"], "link": passage["link"], "title": doc.title,
+                  "url": evidence.get("url"), "capture_id": body.capture_id, "digest": evidence["digest"]},
+    }  # fmt: skip
+    item = await request.app.state.cases.add_item(
+        case_id, by=ws.principal.name, kind="note", title="Citation trace (running)",
+        body=f"Following the citations of “{body.quote[:300]}”…", data={"trace": trace},
+    )  # fmt: skip
+    await audit(request, ws.principal, "case.citation_trace", case_id,
+                details={"capture": body.capture_id, "item": item["id"], "cited": len(cited), "facts": len(claim_facts)})  # fmt: skip
+    work = _trace(request.app, case, item["id"], ws.principal.name, ws.id, trace, doc, cited)
+    if body.wait:
+        await work
+    else:
+        task = asyncio.create_task(work, name=f"trace-{item['id']}")
+        TRACES.add(task)
+        task.add_done_callback(TRACES.discard)
+    return await request.app.state.cases.get_item(item["id"], case_id)
+
+
+@router.get("/cases/{case_id}/citations/{item_id}")
+async def get_trace(case_id: str, item_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """A citation trace (running or finished)."""
+    await _case(request, ws, case_id)
+    item = await request.app.state.cases.get_item(item_id, case_id)
+    if item is None or "trace" not in (item.get("data") or {}):
+        raise HTTPException(status_code=404, detail="Trace not found")
     return item

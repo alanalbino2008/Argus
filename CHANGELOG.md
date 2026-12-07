@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.159.0] — Citation tracing
+
+### Added
+- **Trace citations** (on each passage in Read a document): follows what a passage cites (footnotes
+  resolved to their reference entries in web pages and PDFs, links, web addresses and DOIs) step by step, up
+  to three steps back. Each source is preserved as evidence and checked for the passage's names, dates (in
+  any common format) and numbers. The trace says whether each source states it, states part (with what is
+  missing) or does not. It stops at an original record: a register, court, gazette, legislation or
+  government page. Dead links are read from the archived copy the page linked to, or from the Internet
+  Archive. The answer and every source checked are kept as a case note. Runs in the background. API:
+  `POST /api/cases/{id}/citations/trace`, `GET /api/cases/{id}/citations/{item_id}`.
+
+### Changed
+- Read a document records which paragraph each element id is in, so footnotes resolve to their references.
+
 ## [1.158.0] — Reading a document
 
 ### Added

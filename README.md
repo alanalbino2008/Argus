@@ -565,6 +565,10 @@ the addresses published on a website) and it follows the money.
   its page, section and paragraph and a link straight to it. The document is preserved as evidence first, and
   a passage is kept in the case only after its quote is checked against that copy
   ([`docs/explained/154-reading-documents.md`](docs/explained/154-reading-documents.md)).
+- **Citation tracing**: from a passage, follow what it cites (footnotes, links, DOIs) step by step, preserving
+  each source, and see which state the same names, dates and numbers, until an original record (a register,
+  court, gazette or government page) is reached. Dead links are read from the Internet Archive
+  ([`docs/explained/155-citation-tracing.md`](docs/explained/155-citation-tracing.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

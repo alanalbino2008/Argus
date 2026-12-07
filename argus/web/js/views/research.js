@@ -188,9 +188,32 @@ export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", 
           <blockquote style="margin:0 0 4px;padding-left:10px;border-left:3px solid var(--border)">${p.quote}</blockquote>
           <span class="muted">${p.where}</span> · ${ext(p.link, "Open at the passage")}
           ${p.links.length ? html`<div class="muted">Cites: ${p.links.slice(0, 5).map((l, j) => html`${j ? ", " : ""}${ext(l.url, l.text || new URL(l.url).hostname)}`)}</div>` : ""}
-          <div style="margin-top:4px"><button class="btn sm" data-keep="${i}">${ico("plus")}Keep in the case</button></div></li>`)}</ol>`);
+          <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-keep="${i}">${ico("plus")}Keep in the case</button>
+            <button class="btn sm ghost" data-trace="${i}" title="Follow what this passage cites, step by step, to the original record">${ico("paths")}Trace citations</button></div>
+          <div data-trace-out="${i}" aria-live="polite"></div></li>`)}</ol>`);
     } catch (err) {
       setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  });
+  on(root, "click", "[data-trace]", async (_e, btn) => {
+    const i = btn.dataset.trace;
+    const p = result?.passages[Number(i)];
+    if (!p) return;
+    const box = $(`[data-trace-out="${i}"]`, root);
+    btn.disabled = true;
+    setHTML(box, html`<p class="muted small">Following the citations: each source is preserved and read. This can take a minute…</p>`);
+    try {
+      let item = await api.post(`/api/cases/${enc(caseId)}/citations/trace`, { capture_id: captureId, index: p.index, quote: p.quote, terms: result.terms });
+      for (let n = 0; item.data.trace.status === "running" && n < 120 && root.isConnected; n++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        item = await api.get(`/api/cases/${enc(caseId)}/citations/${enc(item.id)}`);
+      }
+      setHTML(box, traceView(item.data.trace));
+      onSaved?.();
+    } catch (err) {
+      setHTML(box, html`<p class="error-text small">${err.message}</p>`);
+    } finally {
+      btn.disabled = false;
     }
   });
   on(root, "click", "[data-keep]", async (_e, btn) => {
@@ -207,4 +230,29 @@ export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", 
       toast(err.message, "error", 6000);
     }
   });
+}
+
+const SUPPORT = { states: ["ok", "states it"], partly: ["warn", "states part of it"], silent: ["", "does not state it"], nothing_to_check: ["", "nothing to check"] };
+const TRACE_LABEL = {
+  original_states: ["ok", "Original record states it"], original_partly: ["warn", "Original record states part"],
+  original_silent: ["warn", "Original record does not state it"], secondary_only: ["warn", "No original record reached"],
+  not_supported: ["warn", "Sources do not state it"], no_citations: ["", "Nothing cited"], unreachable: ["warn", "Sources unreadable"],
+  failed: ["warn", "Stopped"],
+};
+
+/** A citation trace: the answer, the facts checked, and every source at every step. */
+export function traceView(t) {
+  if (t.status === "running") return html`<p class="muted small">Still tracing: the result will be in the case as a note.</p>`;
+  return html`<div class="small" style="margin-top:6px;padding:8px;border:1px solid var(--border);border-radius:8px">
+    <p style="margin:0 0 4px"><span class="pill ${(TRACE_LABEL[t.verdict] || [""])[0]}">${(TRACE_LABEL[t.verdict] || ["", t.verdict])[1]}</span> ${t.verdict_text}</p>
+    <p class="muted" style="margin:0 0 6px">Facts checked: ${t.facts.length ? t.facts.map((f) => f.text).join(", ") : "none (no names, dates or numbers in the passage)"}.</p>
+    ${t.steps.map((st) => html`<div style="margin-top:6px"><b>Step ${st.depth}</b><ul style="margin:4px 0;padding-left:18px">${st.checked.map((c) => {
+      const [tone, label] = c.support ? SUPPORT[c.support.level] || ["", c.support.level] : ["warn", "could not be read"];
+      return html`<li>${ext(c.url, c.title || new URL(c.url).hostname)} <span class="muted">(${c.via}${c.original ? `, ${c.original}` : ""}${c.archived ? `, Internet Archive copy of ${c.archived.slice(0, 10)}` : ""})</span>
+        <span class="pill ${tone}">${label}</span>
+        ${c.support?.missing?.length ? html`<span class="muted"> does not state: ${c.support.missing.map((f) => f.text).join(", ")}</span>` : ""}
+        ${c.support?.passage ? html`<div>${ext(c.support.passage.link, c.support.passage.where)}</div>` : ""}
+        ${c.detail ? html`<div class="muted">${c.detail}</div>` : ""}</li>`;
+    })}</ul></div>`)}
+    <p class="muted" style="margin:6px 0 0">Every source read is preserved in the case's evidence; the trace is a note in the case.</p></div>`;
 }
