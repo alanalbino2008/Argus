@@ -595,13 +595,6 @@ const REVIEW = { pending: ["warn", "Awaiting review"], agreed: ["ok", "Reviewed"
 const RELIABILITY = { A: "Completely reliable", B: "Usually reliable", C: "Fairly reliable", D: "Not usually reliable", E: "Unreliable", F: "Can't be judged" };
 const CREDIBILITY = { 1: "Confirmed by other sources", 2: "Probably true", 3: "Possibly true", 4: "Doubtful", 5: "Improbable", 6: "Can't be judged" };
 
-/** A finding's Admiralty grade: source reliability (A-F) and credibility that it is theirs (1-6). */
-export function gradePill(g) {
-  if (!g?.code) return "";
-  const tone = ["1", "2"].includes(g.credibility) ? "ok" : ["4", "5"].includes(g.credibility) ? "warn" : "";
-  return html`<span class="pill ${tone}" title="Source: ${g.reliability_label}. That it is theirs: ${g.credibility_label.toLowerCase()}. ${g.set_by === "Argus" ? "Suggested by Argus" : `Set by ${g.set_by}`}">Grade ${g.code}</span>`;
-}
-
 export function openGrading(path, cand, canEditGrade, onDone) {
   const gpath = `${path}/candidates/${enc(cand.id)}/grading`;
   const root = modal("Grade", "Two separate questions, as intelligence reports grade them: how reliable the source is (A to F), and how credible it is that the finding is theirs (1 to 6). A reliable register can still list a namesake.",
