@@ -582,6 +582,11 @@ the addresses published on a website) and it follows the money.
   transliteration system, Russian, Ukrainian and Arabic forms of common names, spelling families, accents and
   name order), offered as suggestions with how sure each one is, and names matched across scripts when
   findings are scored ([`docs/explained/158-name-variants.md`](docs/explained/158-name-variants.md)).
+- **Check coverage**: for who held a role in a period, what each source covers (place, records, years), whether it
+  answered, failed or was not asked, the accounts its results repeat (six articles copying one announcement
+  count once), the gap the sources leave, and where to look next, the body's own archived records first;
+  passages read against the question say who they name in the role
+  ([`docs/explained/159-coverage.md`](docs/explained/159-coverage.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

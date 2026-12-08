@@ -160,9 +160,12 @@ export function openDirectorCheck(caseId, onSaved) {
 // ------------------------------------------------------------------ reading a document
 /** Read a web page or PDF (or evidence already in the case) for names: each passage with its page,
  *  section and paragraph, a link straight to it, and a button to keep it in the case as a cited quote. */
-export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", terms = [] } = {}) {
+const ANSWER = { names_person: "ok", names_initials: "warn", names_other: "critical", role_only: "warn", person_only: "", neither: "" };
+
+export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", terms = [], question = null } = {}) {
   const root = modal("Read a document", "The passages of a web page or PDF that mention someone, each with its page, section and paragraph. The document is preserved as evidence first, so every quote can be checked against the exact copy.",
     html`<form id="doc-form" style="display:grid;gap:8px">
+      ${question ? html`<p class="small">Each passage is checked against the question: who was ${question.role} of ${question.organisation} in ${question.when}${question.person ? ` (named so far: ${question.person})` : ""}?</p>` : ""}
       ${captureId ? html`<p class="small">Reading evidence already in the case.</p>` : html`<label>Web page or PDF<input class="input" id="doc-url" placeholder="https://…/report.pdf" value="${url}" required></label>`}
       <label>Names and identifiers to find <span class="muted small">(one per line, up to 10)</span><textarea class="input" id="doc-terms" rows="3" required>${terms.join("\n")}</textarea></label>
       <div><button class="btn primary" type="submit">${ico("search")}Read it</button></div></form>
@@ -173,6 +176,7 @@ export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", 
   $("#doc-form", root).addEventListener("submit", async (e) => {
     e.preventDefault();
     const body = { terms: $("#doc-terms", root).value.split("\n").map((t) => t.trim()).filter(Boolean).slice(0, 10) };
+    if (question) body.question = question;
     if (captureId) body.capture_id = captureId; else body.url = $("#doc-url", root).value.trim();
     setHTML(out, html`<p class="muted small">${captureId ? "Reading…" : "Preserving and reading the document…"}</p>`);
     try {
@@ -187,6 +191,7 @@ export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", 
         <p class="small"><b>${result.passages.length} passage${result.passages.length === 1 ? "" : "s"}</b> mention${result.passages.length === 1 ? "s" : ""} ${result.terms.join(", ")}.</p>
         <ol class="small" style="display:grid;gap:10px;padding-left:20px">${result.passages.map((p, i) => html`<li>
           <blockquote style="margin:0 0 4px;padding-left:10px;border-left:3px solid var(--border)">${p.quote}</blockquote>
+          ${p.answer ? html`<div style="margin:2px 0 4px"><span class="pill ${ANSWER[p.answer.verdict] ?? ""}">${p.answer.summary}</span></div>` : ""}
           <span class="muted">${p.where}</span> · ${ext(p.link, "Open at the passage")}
           ${p.links.length ? html`<div class="muted">Cites: ${p.links.slice(0, 5).map((l, j) => html`${j ? ", " : ""}${ext(l.url, l.text || new URL(l.url).hostname)}`)}</div>` : ""}
           <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-keep="${i}">${ico("plus")}Keep in the case</button>
@@ -261,8 +266,8 @@ export function traceView(t) {
 // ------------------------------------------------------------------ a time-window search
 const WINDOW = { inside: ["ok", "Dated inside the window"], undated: ["", "No date given"], outside: ["warn", "Dated outside the window"] };
 
-export function openWindowSearch(caseId, onSaved, { terms = [] } = {}) {
-  const query = terms[0] ? `"${terms[0]}"` : "";
+export function openWindowSearch(caseId, onSaved, { terms = [], fill = null } = {}) {
+  const query = fill?.query ?? (terms[0] ? `"${terms[0]}"` : "");
   const root = modal("Search a time window", "What the web or the news said between two dates, from every search engine that can limit its results to dates. Each result is dated again from what the engine says of it: read the page itself before relying on its date. Give a site too to list its pages the Internet Archive copied in the window.",
     html`<form id="window-form" style="display:grid;gap:8px">
       <label>Search for <span class="muted small">(a name in quotes, words, site:example.com…; or leave empty and give a site)</span><input class="input" id="tw-query" value="${query}" maxlength="300"></label>
@@ -276,6 +281,11 @@ export function openWindowSearch(caseId, onSaved, { terms = [] } = {}) {
       <div><button class="btn primary" type="submit">${ico("search")}Search</button></div></form>
       <div id="window-out" style="margin-top:12px" aria-live="polite"></div>`);
   const out = $("#window-out", root);
+  if (fill) {
+    $("#tw-since", root).value = fill.since ? dmy(fill.since) : "";
+    $("#tw-until", root).value = fill.until ? dmy(fill.until) : "";
+    $("#tw-news", root).checked = !!fill.news;
+  }
   $(query ? "#tw-since" : "#tw-query", root).focus();
   $("#window-form", root).addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -362,5 +372,72 @@ export function openChallenge(path, cand, onDone) {
     } catch (err) {
       setHTML(out, html`<p class="error-text">${err.message}</p>`);
     }
+  });
+}
+
+// ------------------------------------------------------------------ coverage
+const STATUS = { answered: ["ok", "Answered"], no_results: ["", "No results"], failed: ["critical", "Did not answer"], not_asked: ["", "Not asked"] };
+const PLACE = { inside: ["ok", "in the period"], before: ["", "before"], after: ["warn", "after"], undated: ["", "undated"] };
+
+export function openCoverage(caseId, onSaved, { person = "" } = {}) {
+  const root = modal("Check coverage", "Who held a role in a period, and what the sources can actually tell you. For each source: what it covers, whether it answered, and the years its results span. Results that repeat one account are grouped, and the gap the sources leave is named, with where to look next. A gap is not a negative finding.",
+    html`<form id="cov-form" style="display:grid;gap:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label style="flex:1;min-width:140px">Role<input class="input" id="cov-role" placeholder="chair" maxlength="60" required></label>
+        <label style="flex:3;min-width:200px">Organisation<input class="input" id="cov-org" placeholder="Northfield Health Board" maxlength="150" required></label>
+        <label style="flex:1;min-width:140px">When <span class="muted small">(a year, or DD/MM/YYYY)</span><input class="input" id="cov-when" inputmode="numeric" placeholder="2019" maxlength="10" autocomplete="off" required></label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label style="flex:1;min-width:200px">Person named so far <span class="muted small">(optional)</span><input class="input" id="cov-person" value="${person}" maxlength="120"></label>
+        <label style="flex:1;min-width:200px">The organisation's website <span class="muted small">(optional: its archived copies)</span><input class="input" id="cov-site" placeholder="example.org" maxlength="300"></label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="cov-save" checked> Keep the check as a note in this case</label>
+      <div><button class="btn primary" type="submit">${ico("search")}Check coverage</button></div></form>
+      <div id="cov-out" style="margin-top:12px" aria-live="polite"></div>`);
+  const out = $("#cov-out", root);
+  let result = null;
+  $("#cov-role", root).focus();
+  $("#cov-form", root).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const when = $("#cov-when", root).value.trim();
+    const body = { role: $("#cov-role", root).value.trim(), organisation: $("#cov-org", root).value.trim(), when: /^\d{4}$/.test(when) ? when : parseDmy(when),
+      person: $("#cov-person", root).value.trim(), site: $("#cov-site", root).value.trim(), save: $("#cov-save", root).checked };
+    if (!body.when) return toast("Give When as a year (2019) or a day (DD/MM/YYYY)", "error");
+    setHTML(out, html`<p class="muted small">Asking every source…</p>`);
+    try {
+      result = await api.post(`/api/cases/${enc(caseId)}/coverage`, body);
+      if (result.item_id) onSaved?.();
+      const r = result;
+      const q = r.question;
+      setHTML(out, html`${r.gap ? html`<div class="callout warn" role="note"><div><b>The gap.</b> ${r.gap.summary}${r.gap.years ? ` About ${r.gap.years} year${r.gap.years === 1 ? "" : "s"} that the sources do not reach.` : ""} More searches of the current web will probably repeat the same accounts: look in the records of ${q.period} itself.</div></div>` : ""}
+        <ul class="small">${r.findings.filter((f) => !r.gap || f !== r.gap.summary).map((f) => html`<li>${f}</li>`)}</ul>
+        ${r.item_id ? html`<p><span class="pill ok">Kept as a case note</span></p>` : ""}
+        <h3 class="small">Where to look next</h3>
+        <ol class="small" style="display:grid;gap:8px;padding-left:20px">${r.next.map((n, i) => html`<li><b>${n.title}</b><div class="muted">${n.why}</div>
+          <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${n.kind === "read" ? html`<button class="btn sm" data-cov-read="${i}">${ico("report")}Read it against the question</button>${ext(n.archive_url, "Open the archived copy")}`
+            : n.kind === "archive" ? ext(n.url, "Browse the copies") : html`<button class="btn sm" data-cov-search="${i}">${ico("search")}Search ${n.news ? "the news" : "the web"}, ${dmy(n.since)} to ${dmy(n.until)}</button><span class="muted">${n.query}</span>`}</div></li>`)}</ol>
+        <h3 class="small">What was searched</h3>
+        <div style="overflow-x:auto"><table class="table small"><thead><tr><th scope="col">Source</th><th scope="col">Searching</th><th scope="col">Covers</th><th scope="col">Answer</th></tr></thead><tbody>${r.sources.map((s) => { const [tone, label] = STATUS[s.status]; return html`<tr>
+          <td><b>${s.label}</b></td><td>${s.searching}</td><td>${s.records}${s.where ? `, ${s.where}` : ""}<div class="muted">${s.years ? `Results dated ${s.years[0] === s.years[1] ? s.years[0] : `${s.years[0]}–${s.years[1]}`}. ` : ""}${s.holds ? s.holds[0].toUpperCase() + s.holds.slice(1) + "." : ""}</div></td>
+          <td><span class="pill ${tone}">${label}${s.status === "answered" ? `: ${s.results}` : ""}</span>${s.detail ? html`<div class="muted">${s.detail}</div>` : ""}</td></tr>`; })}</tbody></table></div>
+        <h3 class="small">Accounts <span class="muted">(results repeating one account are grouped, dated by the earliest copy)</span></h3>
+        ${r.accounts.length ? html`<ul class="small" style="display:grid;gap:8px">${r.accounts.map((a) => html`<li><b>${a.id}</b> · ${a.size} result${a.size === 1 ? "" : "s"} · ${a.date ? `earliest ${dmy(a.date)}` : "undated"}${a.names_person ? ` · names ${q.person}` : ""}
+          <div>${safe(a.first) ? ext(a.first, a.title || a.first) : a.first}</div>${a.size > 1 ? html`<div class="muted" style="word-break:break-all">Also: ${a.urls.filter((u) => u !== a.first).join(", ")}</div>` : ""}</li>`)}</ul>` : html`<p class="muted small">No results.</p>`}
+        <h3 class="small">Results</h3>
+        <div style="overflow-x:auto"><table class="table small"><tbody>${r.results.map((x) => { const [tone, label] = PLACE[x.period]; return html`<tr>
+          <td style="white-space:nowrap"><span class="pill ${tone}" title="${label}">${x.date ? dmy(x.date) : "no date"}</span></td>
+          <td style="word-break:break-word">${safe(x.url) ? ext(x.url, x.title || x.url) : x.url}<div class="muted">${x.description}</div><div class="muted">${x.account} · ${x.searches.join(", ")} · ${x.engines.join(", ")}</div></td></tr>`; })}</tbody></table></div>`);
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  });
+  const question = () => ({ role: result.question.role, organisation: result.question.organisation, when: result.question.period.length === 4 ? result.question.period : result.question.since, person: result.question.person, site: result.question.site });
+  on(root, "click", "[data-cov-read]", (_e, btn) => {
+    const n = result?.next[Number(btn.dataset.covRead)];
+    if (n) openDocumentReader(caseId, onSaved, { url: n.url, terms: [result.question.person].filter(Boolean), question: question() });
+  });
+  on(root, "click", "[data-cov-search]", (_e, btn) => {
+    const n = result?.next[Number(btn.dataset.covSearch)];
+    if (n) openWindowSearch(caseId, onSaved, { fill: { query: n.query, since: n.since, until: n.until, news: !!n.news } });
   });
 }

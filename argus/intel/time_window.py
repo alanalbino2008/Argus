@@ -33,6 +33,7 @@ from argus.intel import citations, page_history
 EARLIEST = date(1991, 8, 6)  # the first web page: nothing on the web is dated before it
 MAX_ARCHIVED = 100
 _AGO = re.compile(r"(\d+)\s*(minute|min|hour|hr|day|week|month|year)s?\s+ago", re.IGNORECASE)
+_STAMP = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ]|$)")
 _DAYS = {"minute": 0, "min": 0, "hour": 0, "hr": 0, "day": 1, "week": 7, "month": 30, "year": 365}
 
 
@@ -64,6 +65,11 @@ def result_date(row: dict[str, Any], today: date) -> tuple[date | None, str]:
             continue
         if m := _AGO.search(text):
             return today - timedelta(days=int(m[1]) * _DAYS[m[2].lower()]), text
+        if m := _STAMP.match(text):  # "2021-03-03T09:00:00": a date with a time (Brave's page_age)
+            try:
+                return date(int(m[1]), int(m[2]), int(m[3])), text
+            except ValueError:
+                pass
         found = citations.dates_in(text)
         if len(found) == 1:
             return next(iter(found)), text

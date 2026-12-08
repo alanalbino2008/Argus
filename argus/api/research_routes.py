@@ -5,6 +5,8 @@
 * ``GET  /api/image-search``: which reverse image searches are available here.
 * ``POST /api/cases/{case_id}/image-search``: TinEye's matches for an image's address: the pages
   and sites where it appears, and when TinEye first saw it there (own key, or Argus credits).
+* ``POST /api/cases/{case_id}/coverage``: who held a role in a period: what each source covers and answered,
+  the accounts the results repeat, the gap, and where to look next (``argus/intel/coverage.py``).
 * ``POST /api/cases/{case_id}/search/window``: what the web or the news said between two dates, and a
   site's pages archived in that window (``argus/intel/time_window.py``).
 
@@ -33,7 +35,7 @@ from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.api.opsec_routes import route_for
 from argus.core.dates import dmy
 from argus.evidence.capture import CaptureError, capture_url
-from argus.intel import citations, director_check, documents, page_history, time_window
+from argus.intel import citations, coverage, director_check, documents, page_history, time_window
 from argus.intel.account_watch import client
 from argus.security.auth import Role
 from argus.security.ratelimit import SlidingWindowLimiter
@@ -222,12 +224,23 @@ async def check_director(case_id: str, body: DirectorCheck, request: Request, ws
 
 
 # ---------------------------------------------------------------------------- reading a document
+class CoverageQuestion(BaseModel):
+    role: str = Field(min_length=2, max_length=60, description="The role, such as chair or director")
+    organisation: str = Field(min_length=2, max_length=150, description="The organisation")
+    when: str = Field(min_length=4, max_length=10, description="A year (2019) or a day (DD/MM/YYYY)")
+    person: str = Field(default="", max_length=120, description="The person named so far, if any")
+    site: str = Field(default="", max_length=300, description="The organisation's website, if any")
+
+
 class DocumentRead(BaseModel):
     url: str = Field(default="", max_length=2048, description="A web page or PDF to preserve and read")
     capture_id: str = Field(
         default="", max_length=40, description="Or evidence already in the case (a capture or an upload)"
     )
     terms: list[str] = Field(default_factory=list, max_length=10, description="Names and identifiers to find")
+    question: CoverageQuestion | None = Field(
+        default=None, description="A coverage check's question: each passage is checked against it"
+    )
 
 
 class PassageSave(BaseModel):
@@ -256,7 +269,15 @@ async def read_document(case_id: str, body: DocumentRead, request: Request, ws: 
     and a link straight to it. A web address is preserved as evidence first, so every quote can be checked
     against the exact copy it came from."""
     case = await _case(request, ws, case_id)
+    asked = None
+    if body.question:
+        try:
+            asked = coverage.question(**body.question.model_dump())
+        except coverage.QuestionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     terms = [t.strip() for t in body.terms if len(t.strip()) >= 3][:10]
+    if asked:
+        terms = list(dict.fromkeys([*terms, *(t for t in (asked.person, asked.role) if len(t) >= 3)]))[:10]
     if not terms:
         raise HTTPException(status_code=422, detail="Give at least one name or identifier to look for")
     capture_id = body.capture_id.strip()
@@ -276,6 +297,9 @@ async def read_document(case_id: str, body: DocumentRead, request: Request, ws: 
         capture_id = saved["id"]
     evidence, doc = await _document(request, ws, case_id, capture_id)
     found = documents.passages(doc, terms)
+    if asked:
+        for p in found:
+            p["answer"] = coverage.identifies(doc.segments[p["index"]].text, asked)
     await request.app.state.cases.log(capture_id, by=ws.principal.name, action="read",
                                       detail=f"searched for {len(terms)} term(s): {len(found)} passage(s)")  # fmt: skip
     await audit(request, ws.principal, "case.document_read", case_id,
@@ -585,4 +609,105 @@ async def window_search(case_id: str, body: WindowSearch, request: Request, ws: 
     await audit(request, ws.principal, "case.window_search", case_id,
                 details={"since": result["since"], "until": result["until"], "news": body.news, "site": where,
                          "results": len(result["results"]), "route": route.name if route else "direct"})  # fmt: skip
+    return result
+
+
+# ---------------------------------------------------------------- coverage
+_coverage_limiter = SlidingWindowLimiter(limit=6, window=60, name="coverage")
+
+
+class CoverageCheck(CoverageQuestion):
+    save: bool = Field(default=True, description="Keep the check as a note in the case")
+
+
+async def _cdx(settings: Any, route: Any, endpoint: str, params: list[tuple[str, str]]) -> list[list[str]]:
+    async with client(settings, route) as http, http.get(endpoint, params=params) as resp:
+        if resp.status != 200:
+            raise ConnectError(502, f"the Internet Archive answered {resp.status}")
+        text = await resp.text()
+    rows = json.loads(text) if text.strip() else []
+    return rows if isinstance(rows, list) else []
+
+
+@router.post("/cases/{case_id}/coverage")
+async def coverage_check(case_id: str, body: CoverageCheck, request: Request, ws: WorkspaceContext = ANALYST):
+    """Who held a role at an organisation in a period: what each source covers and whether it answered, the
+    accounts the results repeat, the gap the sources leave, and where to look next."""
+    case = await _case(request, ws, case_id)
+    settings = request.app.state.settings
+    today = datetime.now(timezone.utc).date()
+    try:
+        q = coverage.question(body.role, body.organisation, body.when, body.person, body.site, today)
+    except coverage.QuestionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if body.save and case["status"] != "open":
+        raise HTTPException(status_code=409, detail="Reopen the case to add to it")
+    keys = {p: own_key(p) for p in SEARCH_ENGINES}
+    searching = available("web_search")
+    if not searching and not (q.site and settings.wayback_url):
+        raise HTTPException(status_code=409, detail="A coverage check needs a Brave, Serper or SerpApi key (owner console → Data sources), or the organisation's site")  # fmt: skip
+    if not await _coverage_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many checks at once; try again in a minute")
+    route = route_for(settings, case, None)
+    asks = coverage.queries(q)
+    engines = settings.serpapi_engines
+
+    async def search(kind: str) -> tuple[dict[str, Any] | None, str, dict[str, str]]:
+        if not searching:
+            return None, "", {}
+        try:
+            async with client(settings, route) as http:
+                if kind == "current":
+                    return await web_search.search(http, asks["current"], keys, engines), "", {}
+                if kind == "news":
+                    return await web_search.news(http, asks["news"], keys), "", {}
+                found = await web_search.window(http, asks["period"], keys, q.start, q.end, serpapi_engines=engines)
+                return found, "", found.get("skipped") or {}
+        except ConnectError as exc:
+            return None, exc.detail, {}
+
+    async def archived() -> dict[str, Any] | str | None:
+        if not q.site or not settings.wayback_url:
+            return None
+        base = settings.wayback_url.rstrip("/")
+        calls = coverage.archive_queries(base, q)
+        try:
+            first, period = await asyncio.gather(*(_cdx(settings, route, *calls[k]) for k in ("first", "period")))
+        except (ConnectError, aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+            return "the Internet Archive could not be reached"
+        return coverage.archive(first, period, base, q)
+
+    (current, news, period), held = await asyncio.gather(
+        asyncio.gather(search("current"), search("news"), search("period")), archived()
+    )
+    sources: list[dict[str, Any]] = []
+    found: dict[str, list[dict[str, Any]]] = {}
+    for kind, (answer, error, skipped) in (("current", current), ("news", news), ("period", period)):
+        missing = coverage.not_asked(keys, engines, news=kind == "news") if searching else {
+            "web search": "no Brave, Serper or SerpApi key"}  # fmt: skip
+        sources += coverage.answered(kind, answer, error, skipped, missing)
+        found[kind] = ((answer or {}).get("web") or {}).get("results") or []
+    if isinstance(held, str):
+        sources.append(coverage.source("internet archive", "archive", "failed", held))
+        held = None
+    elif held is not None:
+        sources.append(coverage.source("internet archive", "archive", "answered" if held["pages"] else "no_results",
+                                       f"{held['pages']} page(s) copied in {q.period}", held["pages"]))  # fmt: skip
+    else:
+        sources.append(coverage.source("internet archive", "archive", "not_asked",
+                                       "no site given" if not q.site else "page history is switched off on this server"))  # fmt: skip
+    result = coverage.assess(q, found, sources, held, today)
+    if body.save:
+        title, text = coverage.as_note(result)
+        saved = await request.app.state.cases.add_item(
+            case_id, by=ws.principal.name, kind="note", title=title, body=text,
+            data={"coverage": {**result["question"], "gap": result["gap"], "findings": result["findings"],
+                               "accounts": len(result["accounts"]), "results": len(result["results"]),
+                               "sources": [{k: s[k] for k in ("name", "search", "status", "results", "years")}
+                                           for s in result["sources"]]}},
+        )  # fmt: skip
+        result["item_id"] = saved["id"]
+    await audit(request, ws.principal, "case.coverage", case_id,
+                details={"role": q.role, "period": q.period, "site": q.site, "results": len(result["results"]),
+                         "gap": bool(result["gap"]), "route": route.name if route else "direct"})  # fmt: skip
     return result

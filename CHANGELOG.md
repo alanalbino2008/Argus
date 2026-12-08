@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.163.0] — Checking coverage
+
+### Added
+- **Check coverage** (case → More case actions): who held a role at an organisation in a period (a year or a
+  day), optionally with the person named so far and the organisation's website. It asks the current web, the
+  news, the web dated in the period, and the Internet Archive for the body's site. It shows:
+  - each source's coverage (place, kind of records, what it can hold), its answer (answered, no results, did
+    not answer, not asked) with why, and the years its dated results span;
+  - the results grouped into the accounts they repeat (shared wording, or the same dated event), each dated by
+    its earliest copy;
+  - the gap: when nothing found is dated in the period, what the evidence starts with;
+  - where to look next, the body's own archived records from the period first, then its annual report,
+    minutes and the news of the period. Nothing more is fetched until the analyst chooses.
+
+  It is kept as a case note. API: `POST /api/cases/{id}/coverage`.
+- **Read a document against a question**: with a coverage question attached, each passage says whether it
+  names the person in the role, someone with the same initial and surname, someone else, or nobody, and
+  whether it gives a year in the period. `documents/read` takes an optional `question`.
+
+### Fixed
+- Results dated with a time (Brave's "2021-03-03T09:00:00") were taken as undated in the time-window search.
+
 ## [1.162.0] — A person's name in other scripts and spellings
 
 ### Added
