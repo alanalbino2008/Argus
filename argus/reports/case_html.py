@@ -306,6 +306,19 @@ KNOWN_LABELS = (("names", "Names"), ("usernames", "Usernames"), ("emails", "Emai
                 ("profiles", "Accounts"), ("websites", "Websites"))  # fmt: skip
 
 
+def _review_cell(c: dict[str, Any]) -> str:
+    from argus.intel import review as R
+
+    r = R.summary(c)
+    if r is None:
+        return "<td class='small muted'>Not needed</td>"
+    verdicts = "".join(f"<div>{e(v['by'])}, {_when(v['at'])}: {e(R.VERDICTS[v['verdict']])}. {e(v['reasons'])}</div>"
+                       for v in r["reviews"])  # fmt: skip
+    changed = "<div class='against'>The evidence changed after the review.</div>" if r["changed"] else ""
+    why = "" if r["reviews"] else f"<div class='muted'>{e(' '.join(r['reasons']))}</div>"
+    return f"<td class='small'><b>{e(r['state_label'])}</b>{verdicts}{why}{changed}</td>"
+
+
 def _confirmed_row(c: dict[str, Any]) -> str:
     where = f" · {e(c['url'])}" if c.get("url") else ""
     against = f"<div class='small against'>Against: {e('; '.join(c['conflict']))}</div>" if c.get("conflict") else ""
@@ -313,7 +326,8 @@ def _confirmed_row(c: dict[str, Any]) -> str:
     return (
         f"<tr><td><b>{e(c.get('label'))}</b><div class='small muted'>{e(c.get('platform') or c.get('kind'))}{where}</div></td>"
         f"<td>{e(c.get('score'))}/100</td><td class='small'>{e('; '.join(c.get('agree') or []) or '-')}{against}</td>"
-        f"<td class='small'>{e(c.get('decided_by') or '')}<div class='muted'>{_when(c.get('decided_at'))}</div>{note}</td></tr>"
+        f"<td class='small'>{e(c.get('decided_by') or '')}<div class='muted'>{_when(c.get('decided_at'))}</div>{note}</td>"
+        f"{_review_cell(c)}</tr>"
     )
 
 
@@ -326,24 +340,41 @@ def _person(p: dict[str, Any]) -> str:
     if known.get("photo_hash"):
         rows.append(("Photo", "A known photo was compared with profile pictures (only its fingerprint is kept)"))
     meta = "".join(f"<dt>{e(label)}</dt><dd>{e(value)}</dd>" for label, value in rows)
+    from argus.intel import review as R
+
     cands = p.get("candidates") or []
-    confirmed = [c for c in cands if c.get("status") == "confirmed"]
+    marked = [c for c in cands if c.get("status") == "confirmed"]
+    confirmed = [c for c in marked if R.relied_on(c)]
+    awaiting = [c for c in marked if (c.get("review") or {}).get("state") == "pending"]
+    disputed = [c for c in marked if c not in confirmed and c not in awaiting]
     open_count = sum(1 for c in cands if c.get("status") == "open")
     rejected = sum(1 for c in cands if c.get("status") == "rejected")
     found = "".join(_confirmed_row(c) for c in confirmed)
+    head = "<tr><th>Found</th><th>Score</th><th>Why</th><th>Marked theirs by</th><th>Second review</th></tr>"
+    held = ""
+    sections: tuple[tuple[str, list[dict[str, Any]], str], ...] = (
+        ("Awaiting a second analyst", awaiting, "Marked theirs by one analyst; consequential, so not relied on "
+                                                "until a second analyst has reviewed it."),
+        ("Disputed or overturned on review", disputed, "A reviewer didn't agree these are theirs: the case doesn't "
+                                                       "rely on them."),
+    )  # fmt: skip
+    for title, group, intro in sections:
+        if group:
+            held += (f"<h3>{title} ({len(group)})</h3><p class='small muted'>{intro}</p><table><thead>{head}</thead>"
+                     f"<tbody>{''.join(_confirmed_row(c) for c in group)}</tbody></table>")  # fmt: skip
     run = p.get("run") or {}
     last = (f"Last search {_when(run.get('started_at'))} by {e(run.get('by'))}, {e(run.get('status'))}, "
             f"{len(run.get('steps') or [])} searches "
             f"{'made directly' if (run.get('route') or 'direct') == 'direct' else 'through the ' + e(run['route']) + ' route'}"
             f"{' (passive sources only)' if run.get('passive_only') else ''}." if run else "Not searched yet.")  # fmt: skip
     watch = " Watched weekly for new accounts." if p.get("watch") else ""
-    table = (f"<h3>Confirmed as theirs ({len(confirmed)})</h3><table><thead><tr><th>Found</th><th>Score</th>"
-             f"<th>Why</th><th>Confirmed by</th></tr></thead><tbody>{found}</tbody></table>" if found
+    table = (f"<h3>Confirmed as theirs ({len(confirmed)})</h3><table><thead>{head}</thead><tbody>{found}</tbody></table>"
+             if found else "<p class='muted small'>Nothing marked theirs is relied on yet.</p>" if held
              else "<p class='muted small'>Nothing found has been confirmed as theirs yet.</p>")  # fmt: skip
     return f"""<div class="card"><h3>{e(p.get("name"))}</h3>
 <dl class="meta">{meta or "<dt>Known</dt><dd>Nothing recorded</dd>"}</dl>
 <p class="small">{last}{watch} {open_count} not yet reviewed; {rejected} ruled out (not listed, as they belong to other people).</p>
-{table}</div>"""
+{table}{held}</div>"""
 
 
 def _people(people: list[dict[str, Any]] | None) -> str:
@@ -351,7 +382,8 @@ def _people(people: list[dict[str, Any]] | None) -> str:
         return ""
     return ("<h2>People researched</h2><p>What was known about each person, and what the investigators confirmed "
             "as theirs from the searches made from it, with the reasons. Scores are aids to judgement, not "
-            "identifications.</p>" + "".join(_person(p) for p in people))  # fmt: skip
+            "identifications. Consequential findings are relied on only once a second analyst has reviewed "
+            "them.</p>" + "".join(_person(p) for p in people))  # fmt: skip
 
 
 def _signature_note(signing: dict[str, str] | None) -> str:

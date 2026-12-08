@@ -597,6 +597,12 @@ the addresses published on a website) and it follows the money.
   A signed filing naming the role-holder settles it either way; another biography repeating the same
   announcement adds little. Nothing is fetched until the analyst chooses, and what a check showed is recorded as
   evidence in one click ([`docs/explained/161-next-checks.md`](docs/explained/161-next-checks.md)).
+- **Second review**: a consequential finding (a way to reach the person, one new searches are made from, or one
+  the evidence doesn't yet show to be theirs) waits for a second analyst before the case relies on it. The
+  reviewer can't be whoever marked it, and gives their own verdict and reasons before seeing the first
+  analyst's. A disagreement goes to a third analyst. Each verdict is kept as a case note, and the case report
+  lists what is relied on apart from what is awaiting review or disputed
+  ([`docs/explained/162-second-review.md`](docs/explained/162-second-review.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

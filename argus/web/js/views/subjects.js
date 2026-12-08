@@ -6,7 +6,7 @@ import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, confirmDialog, dmy, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
-import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openHypotheses, openNextChecks } from "./research.js";
+import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openHypotheses, openNextChecks, openReview, reviewPill } from "./research.js";
 
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
 const safeUrl = (u) => /^https?:\/\//.test(u || "");
@@ -160,7 +160,7 @@ function candidateRow(c) {
   return html`<div class="cand ${c.status}">
     <div class="score ${c.verdict || ""}" style="--v:${Math.max(0, Math.min(100, c.score ?? 0))}" role="img" aria-label="Score ${c.score ?? 0} out of 100: ${shownAs}"><span>${c.score ?? "–"}</span></div>
     <div style="min-width:0">
-      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}</div>
+      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}${c.status === "confirmed" ? reviewPill(c.review) : ""}</div>
       <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
       ${c.agree?.length || c.conflict?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}</div>` : ""}
       ${(c.contact_evidence || []).map((e) => html`<div class="cand-sub">${e.field.replace("_", " ")}: <q>${e.quote}</q></div>`)}
@@ -173,7 +173,7 @@ function candidateRow(c) {
         </div>`)}
         ${c.observations_truncated ? html`<p>Showing the first observation and the latest changes.</p>` : ""}
       </details>` : ""}
-      ${c.note ? html`<div class="cand-sub">Note: ${c.note}</div>` : ""}
+      ${c.note ? (["pending", "disputed"].includes(c.review?.state) ? html`<div class="cand-sub muted">The note is shown once the review is settled, so the reviewer judges the evidence first.</div>` : html`<div class="cand-sub">Note: ${c.note}</div>`) : ""}
       ${c.capture ? html`<div class="small ${c.capture.status === "failed" ? "error-text" : "muted"}">${ico("shield")}${{ capturing: "Preserving the page as evidence…", done: "Page preserved as evidence (fingerprinted, in the case)", failed: `Page not preserved: ${c.capture.detail || "error"}` }[c.capture.status] || ""}</div>` : ""}
       ${c.read ? html`<div class="cand-sub">Read by Claude ${timeAgo(c.read.at)}: ${c.read.found} new detail${c.read.found === 1 ? "" : "s"}${c.read.dropped ? `, ${c.read.dropped} left out (not quoted exactly)` : ""}</div>` : ""}
     </div>
@@ -181,6 +181,8 @@ function candidateRow(c) {
       ${canEdit() && c.status === "open" ? html`<button class="btn sm primary" data-sj="confirm" data-id="${c.id}" title="It is theirs: add it to the known details and the case">${ico("check")}Theirs</button>
         <button class="btn sm" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">${ico("x")}Not theirs</button>` : ""}
       ${canEdit() && c.status === "confirmed" ? html`<button class="btn sm ghost" data-sj="withdraw" data-id="${c.id}">Withdraw attribution</button>` : ""}
+      ${c.status === "confirmed" && c.review?.state ? html`<button class="btn sm ${["pending", "disputed"].includes(c.review.state) && canEdit() ? "" : "ghost"}" data-sj="review" data-id="${c.id}" title="A second analyst's review before the case relies on it">${ico("check")}${["pending", "disputed"].includes(c.review.state) && canEdit() ? "Review" : "See the review"}</button>` : ""}
+      ${canEdit() && c.status === "confirmed" && !["pending", "disputed"].includes(c.review?.state) ? html`<button class="btn sm ghost" data-sj="ask-review" data-id="${c.id}" title="Ask another analyst to review it before the case relies on it">Ask for a review</button>` : ""}
       ${canEdit() && c.status !== "rejected" ? html`<button class="btn sm ghost" data-sj="challenge" data-id="${c.id}" title="Look for the evidence that would show this is wrong">${ico("alert")}Challenge</button>` : ""}
       ${canEdit() ? html`<button class="btn sm ghost" data-sj="hypotheses" data-id="${c.id}" title="Is it theirs, a namesake's, or can't it be told yet?">${ico("compare")}Same person?</button>` : ""}
       ${canEdit() && c.status === "rejected" ? html`<button class="btn sm ghost" data-sj="reopen" data-id="${c.id}">Undo</button>` : ""}
@@ -209,7 +211,10 @@ function suggestionsView(s) {
 
 const AUTO_TITLE = "When you confirm something, the email addresses, phone numbers, usernames and accounts it shows (up to 5) are added to the known details and searched straight away, without ticking them first. They are marked \u201cAdded automatically\u201d under What Argus learned: forget any that belong to someone else.";
 const AUTO_OPTION = (s, row = false) => html`<label class="${row ? "check-row" : ""}" title="${AUTO_TITLE}"><input type="checkbox" data-sj-opt="auto_search_found" ${s.options?.auto_search_found ? "checked" : ""}>${row ? html`<span>Search what confirmed items show, automatically</span>` : " Search what confirmed items show, automatically"}</label>`;
+const REVIEW_TITLE = "Every finding you mark theirs waits for a second analyst's review before the case relies on it. Otherwise only consequential ones do: contact details, findings new searches are made from, and findings the evidence doesn't yet show to be theirs.";
+const REVIEW_OPTION = (s, row = false) => html`<label class="${row ? "check-row" : ""}" title="${REVIEW_TITLE}"><input type="checkbox" data-sj-opt="review_all" ${s.options?.review_all ? "checked" : ""}>${row ? html`<span>Second review for every finding marked theirs</span>` : " Second review for every finding"}</label>`;
 const OPTION_TOASTS = {
+  review_all: ["Every finding marked theirs will wait for a second analyst's review", "Only consequential findings will wait for a second review"],
   capture_likely: ["Likely candidates' pages will be preserved after each search", "Only confirmed accounts are preserved"],
   auto_search_found: ["Contact details and accounts shown on what you confirm will be searched straight away", "Details shown on what you confirm will wait for you to tick them"],
 };
@@ -373,8 +378,8 @@ function subjectCard(s) {
       <label>Follow what is found <select class="select" id="sj-rounds"><option value="1">known details only</option><option value="2" selected>one step further</option><option value="3">two steps further</option></select></label>
       <label><input type="checkbox" id="sj-fresh"> Search everything again</label>
       <label title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}> Preserve likely candidates' pages</label>
-      ${AUTO_OPTION(s)}</div>`
-      : canEdit() ? html`<label class="check-row" title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}><span>Preserve likely candidates' pages after each search</span></label>${AUTO_OPTION(s, true)}` : ""}
+      ${AUTO_OPTION(s)}${REVIEW_OPTION(s)}</div>`
+      : canEdit() ? html`<label class="check-row" title="After each search, the pages of new likely candidates (up to 10) are preserved as evidence, before anyone confirms them"><input type="checkbox" data-sj-opt="capture_likely" ${s.options?.capture_likely ? "checked" : ""}><span>Preserve likely candidates' pages after each search</span></label>${AUTO_OPTION(s, true)}${REVIEW_OPTION(s, true)}` : ""}
     ${suggestionsView(s)}
     <div class="folds">${runView(s.run)}${learnedView(s)}${deeperView(s)}</div>
     <div class="card-head" style="margin-top:20px;flex-wrap:wrap"><h3>Candidates</h3>
@@ -524,6 +529,12 @@ export function initSubjects(root, changed) {
         return draw();
       }
       if (sj === "next-checks") return openNextChecks(path, current.candidates, () => reload(current.id));
+      if (sj === "review") return openReview(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
+      if (sj === "ask-review") {
+        await api.post(`${path}/candidates/${enc(id)}/review/ask`, {});
+        toast("Review asked for: another analyst is told", "success");
+        return reload(current.id);
+      }
       if (sj === "hypotheses") return openHypotheses(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
       if (sj === "challenge") return openChallenge(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
       if (sj === "reopen") { current = await api.post(`${path}/candidates/${enc(id)}/reopen`); return draw(); }

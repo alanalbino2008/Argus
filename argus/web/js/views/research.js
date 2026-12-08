@@ -586,3 +586,90 @@ export async function openNextChecks(path, candidates, onDone) {
     if (cand) openHypotheses(path, cand, onDone);
   });
 }
+
+// ------------------------------------------------------------------ a second analyst's review
+const REVIEW = { pending: ["warn", "Awaiting review"], agreed: ["ok", "Reviewed"], disputed: ["critical", "Disputed"], upheld: ["ok", "Upheld on review"], overturned: ["critical", "Overturned"] };
+
+export function reviewPill(r) {
+  if (!r?.state) return "";
+  const [tone, label] = REVIEW[r.state] || ["", r.state];
+  return html`<span class="pill ${tone}" title="${(r.reasons || []).map((x) => x.why || x).join(" ")}">${label}</span>`;
+}
+
+const verdictsView = (r, verdicts) => html`<ul class="small" style="display:grid;gap:6px;padding-left:18px">${r.reviews.map((v) => html`<li><b>${v.by}</b> (${v.round} analyst, ${dmy(v.at)}): <b>${verdicts[v.verdict]}</b>. ${v.reasons}</li>`)}</ul>`;
+
+export function openReview(path, cand, onDone) {
+  const rpath = `${path}/candidates/${enc(cand.id)}/review`;
+  const root = modal("Second review", "A finding one analyst marked theirs, reviewed by another before the case relies on it. Give your own verdict from the evidence first: the first analyst's reasons are shown after.",
+    html`<div id="rv-out" aria-live="polite"><p class="muted small">Loading…</p></div>`);
+  const out = $("#rv-out", root);
+  const list = (label, items) => (items?.length ? html`<div class="small"><b>${label}</b><ul style="margin:2px 0 6px;padding-left:18px">${items.map((x) => html`<li>${x}</li>`)}</ul></div>` : "");
+  const draw = (p) => {
+    const [tone, label] = LEAD[p.hypotheses.leading];
+    const facts = Object.entries(p.facts || {});
+    setHTML(out, html`<p class="small"><b style="word-break:break-all">${p.label}</b> <span class="muted">${p.platform || p.kind}</span> ${safe(p.url) ? ext(p.url, "open") : ""}</p>
+      <p class="small"><b>Is it ${p.person}'s?</b> Review: <b>${p.state_label}</b>.${p.changed ? html` <span class="error-text">The evidence changed after the review.</span>` : ""}</p>
+      ${p.reasons.length ? html`<div class="callout warn" role="note"><div><b>Why it is reviewed.</b> ${p.reasons.map((r) => r.why).join(" ")}</div></div>` : ""}
+      <h3 class="small">The evidence</h3>
+      ${facts.length ? html`<dl class="small" style="display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:0">${facts.map(([k, v]) => html`<dt class="muted">${k.replace("_", " ")}</dt><dd style="margin:0;word-break:break-word">${String(v).slice(0, 300)}</dd>`)}</dl>` : ""}
+      ${list("What matches what is known", p.agree)}${list("What contradicts it", p.conflict)}
+      ${list("The challenge: what it rests on", p.challenge?.rests_on)}${list("The challenge: against it", p.challenge?.against)}
+      <p class="small">Weighed: <span class="pill ${tone}">${label}</span> ${p.hypotheses.why}</p>
+      ${list("Still missing to tell them from a namesake", p.hypotheses.missing)}
+      ${p.can_review ? html`<form id="rv-form" style="display:grid;gap:8px;margin-top:10px">
+          <fieldset style="border:0;padding:0;margin:0;display:grid;gap:4px"><legend class="small"><b>Your verdict</b></legend>
+            ${Object.entries(p.verdicts).map(([k, l], i) => html`<label class="check-row"><input type="radio" name="rv-verdict" value="${k}" ${i === 0 ? "required" : ""}> ${l}</label>`)}</fieldset>
+          <label>Why <span class="muted small">(what in the evidence decided it)</span><textarea class="input" id="rv-reasons" rows="3" maxlength="1000" required placeholder="Only the name, town and employer match: a namesake at Acme would fit as well."></textarea></label>
+          <div><button class="btn primary" type="submit">${ico("check")}Give my verdict</button></div></form>`
+        : html`<p class="muted small">${p.why_not}</p>
+          ${p.first ? html`<h3 class="small">Marked theirs</h3><p class="small">By <b>${p.first.by}</b>, ${dmy(p.first.at)}${p.first.note ? html`: ${p.first.note}` : "."}</p>` : ""}
+          ${p.reviews?.length ? html`<h3 class="small">Verdicts</h3>${verdictsView(p, p.verdicts)}` : ""}
+          ${p.state === "disputed" || p.state === "overturned" ? html`<p class="small">The case doesn't rely on it${p.state === "disputed" ? " until a third analyst settles it" : ""}. The analyst who marked it can withdraw the attribution.</p>` : ""}`}`);
+  };
+  const load = async () => {
+    try {
+      draw(await api.get(rpath));
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  };
+  on(root, "submit", "#rv-form", async (e) => {
+    e.preventDefault();
+    const verdict = root.querySelector("input[name=rv-verdict]:checked")?.value;
+    try {
+      const p = await api.post(rpath, { verdict, reasons: $("#rv-reasons", root).value.trim() });
+      draw(p);
+      toast(`Verdict recorded: ${p.state_label}`, "success", 6000);
+      onDone?.();
+    } catch (err) {
+      toast(err.message, "error", 8000);
+    }
+  });
+  load();
+}
+
+export async function openReviews(caseId, onDone) {
+  const root = modal("Second reviews", "Findings marked theirs that a second analyst reviews before the case relies on them: those awaited first. You can't review a finding you marked yourself.",
+    html`<div id="rq-out" aria-live="polite"><p class="muted small">Loading…</p></div>`);
+  const out = $("#rq-out", root);
+  let rows = [];
+  const load = async () => {
+    try {
+      const r = await api.get(`/api/cases/${enc(caseId)}/reviews`);
+      rows = r.reviews;
+      setHTML(out, rows.length ? html`<p class="small">${r.awaiting} awaiting a review; ${r.yours} you can review.</p>
+        <ul class="small" style="display:grid;gap:10px;list-style:none;padding:0">${rows.map((x, i) => { const [tone, label] = REVIEW[x.state] || ["", x.state]; return html`<li class="card" style="padding:10px">
+          <div><b style="word-break:break-all">${x.label}</b> <span class="muted">as ${x.person}'s, marked by ${x.marked_by}</span> <span class="pill ${tone}">${label}</span>${x.changed ? html` <span class="error-text">Evidence changed since</span>` : ""}</div>
+          ${x.reviews.length ? "" : html`<div class="muted">${x.reasons.join(" ")}</div>`}
+          <button class="btn sm ${x.can_review ? "primary" : "ghost"}" data-rq-open="${i}" style="margin-top:6px">${ico("check")}${x.can_review ? "Review it" : "See the review"}</button></li>`; })}</ul>`
+        : html`<p class="muted small">No finding in this case is under review. Consequential findings are sent for review when they are marked theirs, and anyone can ask for a review of a finding marked theirs.</p>`);
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  };
+  on(root, "click", "[data-rq-open]", (_e, btn) => {
+    const x = rows[Number(btn.dataset.rqOpen)];
+    if (x) openReview(`/api/cases/${enc(caseId)}/subjects/${enc(x.subject)}`, { id: x.candidate }, onDone);
+  });
+  load();
+}

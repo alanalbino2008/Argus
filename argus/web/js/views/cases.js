@@ -10,7 +10,7 @@ import { initSubjects, renderSubjects } from "./subjects.js";
 import { initImports, renderImports } from "./imports.js";
 import { initChart, renderChart } from "./casechart.js";
 import { openProfile } from "./profile.js";
-import { openCoverage, openDirectorCheck, openDocumentReader, openImageSearch, openPageHistory, openWindowSearch } from "./research.js";
+import { openCoverage, openDirectorCheck, openDocumentReader, openImageSearch, openPageHistory, openReviews, openWindowSearch } from "./research.js";
 import { empty, ico } from "../components.js";
 import { attachMenu } from "../menu.js";
 import { $, closeModal, confirmDialog, formatDate, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
@@ -182,6 +182,7 @@ function caseMenu() {
     { label: "Read a document", hint: "Passages that mention someone, with page and section", icon: "report", run: () => runAct("read-document") },
     { label: "Search a time window", hint: "What the web said between two dates", icon: "search", run: () => runAct("window-search") },
     { label: "Check coverage", hint: "Who held a role then: what the sources cover, and the gap", icon: "search", run: () => runAct("coverage") },
+    { label: "Second reviews", hint: "Findings a second analyst reviews before the case relies on them", icon: "check", run: () => runAct("reviews") },
     { label: "Director on a date", hint: "Was someone a company director when a contract was awarded?", icon: "organization", run: () => runAct("director-check") },
     { label: "Safety", hint: "How this case reaches the internet", icon: "shield", run: () => runAct("safety") },
     { label: "Evidence bundle", hint: "Everything, verifiable, in one zip", icon: "download", run: () => runAct("export") },
@@ -636,6 +637,7 @@ export function initCases(el, actions) {
       if (act === "page-history") return openPageHistory(current.id, () => refresh());
       if (act === "image-search") return openImageSearch(current.id);
       if (act === "director-check") return openDirectorCheck(current.id, () => refresh());
+      if (act === "reviews") return openReviews(current.id, () => refresh());
       if (act === "coverage") return openCoverage(current.id, () => refresh(), { person: (await peopleNames())[0] || "" });
       if (act === "window-search") return openWindowSearch(current.id, () => refresh(), { terms: await peopleNames() });
       if (act === "read-document") return openDocumentReader(current.id, () => refresh(), { terms: await peopleNames() });

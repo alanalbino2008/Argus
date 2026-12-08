@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.166.0] — A second analyst's review
+
+### Added
+- **Second review** for consequential findings. When a finding is marked theirs, Argus says whether it is
+  consequential, and why:
+  - it is a way to reach the person (an email or phone number);
+  - new searches are made from it;
+  - something in it contradicts what is known;
+  - the challenge found many namesakes;
+  - the evidence doesn't show it is theirs.
+
+  A consequential finding waits for a second analyst, and the workspace gets an alert.
+  - **Not your own**: whoever marked it can't review it. This is checked by account.
+  - **Blind first**: the reviewer gives their verdict (theirs, not theirs, can't tell) and reasons before they
+    see the first analyst's.
+  - **Disagreement**: a third analyst settles it.
+  - **Kept**: each verdict is saved as a case note and recorded on the finding's case item.
+  - **Changed since**: a review says when the evidence changed after it.
+- **Ask for a review** of any finding marked theirs, and an option to review every finding for a person.
+- **Second reviews** (case → More): the case's findings under review, those awaited first.
+- API:
+  - `GET /api/cases/{id}/reviews`;
+  - `GET` and `POST .../candidates/{cid}/review`;
+  - `POST .../candidates/{cid}/review/ask`.
+
+### Changed
+- **Case report**: findings relied on are listed with their review. Those awaiting review, disputed or
+  overturned are listed apart, as not relied on.
+- **People tab**: a finding's review state is shown. The first analyst's note is hidden while a review is
+  under way.
+
 ## [1.165.0] — The next check, ranked by what it could resolve
 
 ### Added

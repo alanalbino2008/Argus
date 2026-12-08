@@ -31,6 +31,7 @@ from argus.api.opsec_routes import route_for
 from argus.api.playbook_routes import RUNS, ScanFn, _available
 from argus.core.models import EntityType, ScanConfig
 from argus.evidence.capture import CaptureError, capture_url
+from argus.intel import review as R
 from argus.intel import subjects as S
 from argus.intel.avatars import fingerprint
 from argus.security.auth import Principal, Role
@@ -603,12 +604,19 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
             raise HTTPException(status_code=409, detail="Reopen the rejected finding before confirming it.")
         cand.pop("decision_place_id", None)
         cand["decision_id"] = f"item_{secrets.token_hex(8)}"
-        cand.update(status="confirmed", decided_by=ws.principal.name, decided_at=_now(), note=body.note)
+        cand.update(status="confirmed", decided_by=ws.principal.name, decided_at=_now(), note=body.note,
+                    decided_ref=R.ref(ws.principal.key_id))  # fmt: skip
         before = data.get("known") or {}
         data["known"] = S.add_to_known(before, cand)
         field = {"profile": "profiles", "username": "usernames", "email": "emails", "phone": "phones"}.get(cand["kind"])
         if field and cand["value"] in data["known"][field] and cand["value"] not in before.get(field, []):
             cand["introduced_field"] = field
+        review = R.start(cand, data, row.name, by="Argus", at=_now(),
+                         review_all=bool((data.get("options") or {}).get("review_all")))  # fmt: skip
+        if review:
+            cand["review"] = review
+        else:
+            cand.pop("review", None)
         S.record_learned(data, S.confirm_learned(before, data["known"], cand), by=ws.principal.name, at=_now())
         town = str((cand.get("facts") or {}).get("location") or "").split(",")[0].strip()[:120]
         if len(town) >= 2 and town.casefold() != str(before.get("city") or "").casefold():
@@ -685,8 +693,10 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
         return subject
     await audit(request, ws.principal, "subject.confirm", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "kind": cand["kind"], "score": cand.get("score"),
-                         "auto_added": cand.get("auto_added", 0),
+                         "auto_added": cand.get("auto_added", 0), "review": (cand.get("review") or {}).get("state"),
                          "authorization": case.get("authorization") or ""})  # fmt: skip
+    if cand.get("review"):
+        await _review_alert(request, ws, case, subject, cand, "Second review needed")
     if body.capture and str(cand.get("url") or "").startswith(("https://", "http://")):
         await _mark_capture(request.app, subject_id, candidate_id, {"status": "capturing", "at": _now()})
         task = asyncio.create_task(_capture_confirmed(request.app, case, subject, cand, ws.principal, ws.id),
@@ -1063,6 +1073,10 @@ class SubjectOptions(BaseModel):
         default=None,
         description="On confirming something, add the email addresses, phone numbers, usernames and accounts it "
         "shows (up to 5) to the known details and search them, without ticking them first",
+    )
+    review_all: bool | None = Field(
+        default=None,
+        description="Ask a second analyst to review every finding marked theirs, not only the consequential ones",
     )
 
 
@@ -1670,3 +1684,147 @@ async def name_variants(case_id: str, subject_id: str, request: Request, ws: Wor
     subject, added = await request.app.state.subjects.change(subject_id, apply)
     await audit(request, ws.principal, "subject.name_variants", subject_id, details={"case": case_id, "added": added})
     return {**subject, "variants_added": added}
+
+
+# ---------------------------------------------------------------------------- a second analyst's review
+class ReviewAsk(BaseModel):
+    note: str = Field(default="", max_length=500, description="Why a review is wanted")
+
+
+class ReviewVerdict(BaseModel):
+    verdict: str = Field(description="theirs, not_theirs or cannot_tell")
+    reasons: str = Field(min_length=1, max_length=R.MAX_REASONS, description="What in the evidence decided it")
+
+
+async def _review_alert(request: Request, ws: WorkspaceContext, case: dict[str, Any], subject: dict[str, Any],
+                        cand: dict[str, Any], headline: str) -> None:  # fmt: skip
+    """Tell the workspace a review is awaited, so another analyst picks it up."""
+    review = cand.get("review") or {}
+    try:
+        await request.app.state.monitors.create_alert(
+            monitor_id=None, investigation_id="", previous_investigation_id="", target=str(cand.get("label"))[:300],
+            severity="medium" if review.get("state") == "disputed" else "low",
+            headline=f"{headline}: {cand.get('label')} as {subject['name']}'s, in {case['title']}"[:300],
+            summary={"review_request": {"case": case["id"], "subject": subject["id"], "candidate": cand["id"],
+                                        "state": review.get("state"),
+                                        "reasons": [r["why"] for r in review.get("reasons") or []]}},
+            workspace_id=ws.id, public_url=request.app.state.settings.public_url,
+        )  # fmt: skip
+    except Exception:  # the review stands even if the notification fails
+        logger.exception("Notifying the review of %s failed", cand.get("id"))
+
+
+@router.get("/cases/{case_id}/reviews")
+async def case_reviews(case_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """Every finding in the case marked theirs that is under review or has been reviewed: what is awaited
+    first, with whether the caller may review it."""
+    await _case(request, ws, case_id)
+    who = R.ref(ws.principal.key_id)
+    rows = []
+    repo = request.app.state.subjects
+    for s in await repo.for_case(case_id):
+        data = await repo.data(s["id"]) or {}
+        for cand in (data.get("candidates") or {}).values():
+            if cand.get("status") != "confirmed" or not cand.get("review"):
+                continue
+            ok, why = R.can_review(cand, who, ws.principal.name)
+            rows.append({"subject": s["id"], "person": s["name"], "candidate": cand["id"], "label": cand.get("label"),
+                         "url": cand.get("url"), "marked_by": cand.get("decided_by"), "can_review": ok,
+                         "why_not": why, **(R.summary(cand) or {})})  # fmt: skip
+    order = {"disputed": 0, "pending": 1}
+    rows.sort(key=lambda r: (order.get(r["state"], 2), not r["can_review"], r["person"], str(r["label"])))
+    return {"reviews": rows, "awaiting": sum(1 for r in rows if r["state"] in R.OPEN),
+            "yours": sum(1 for r in rows if r["can_review"])}  # fmt: skip
+
+
+@router.get("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/review")
+async def get_review(case_id: str, subject_id: str, candidate_id: str, request: Request,
+                     ws: WorkspaceContext = VIEWER):  # fmt: skip
+    """What a reviewer sees: the finding and its evidence. Blind while the caller can still review it (the first
+    analyst's note and the other verdicts are left out); everything once they can't."""
+    _, subject = await _subject(request, ws, case_id, subject_id)
+    data = await request.app.state.subjects.data(subject_id) or {}
+    cand = (data.get("candidates") or {}).get(candidate_id)
+    if cand is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    return R.packet(cand, data, subject["name"], who=R.ref(ws.principal.key_id), name=ws.principal.name,
+                    allowed=ws.role.rank >= Role.ANALYST.rank)  # fmt: skip
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/review/ask")
+async def ask_review(case_id: str, subject_id: str, candidate_id: str, body: ReviewAsk, request: Request,
+                     ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Ask a second analyst to review a finding marked theirs."""
+    case, subject = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+
+    def apply(row: SubjectRow, data: dict[str, Any]) -> dict[str, Any] | None:
+        cand = data["candidates"].get(candidate_id)
+        if cand is None:
+            return None
+        try:
+            cand["review"] = R.ask(cand, " ".join(body.note.split()), by=ws.principal.name, at=_now())
+        except R.ReviewError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        return dict(cand)
+
+    _, cand = await request.app.state.subjects.change(subject_id, apply)
+    if cand is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    await audit(request, ws.principal, "subject.review_ask", subject_id,
+                details={"case": case_id, "candidate": candidate_id})  # fmt: skip
+    await _review_alert(request, ws, case, subject, cand, "Second review asked for")
+    return R.summary(cand)
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/review")
+async def review_finding(case_id: str, subject_id: str, candidate_id: str, body: ReviewVerdict, request: Request,
+                         ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Give a reviewer's verdict: theirs, not theirs, or can't tell, with the reasons. The analyst who marked it
+    theirs can't review it, nor can anyone review it twice. The verdict is kept as a case note."""
+    case, subject = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    who = R.ref(ws.principal.key_id)
+
+    def apply(row: SubjectRow, data: dict[str, Any]) -> dict[str, Any] | None:
+        cand = data["candidates"].get(candidate_id)
+        if cand is None:
+            return None
+        try:
+            R.record(cand, body.verdict, body.reasons, who=who, name=ws.principal.name, at=_now())
+        except R.ReviewError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        cand["review"]["item_id"] = f"item_{secrets.token_hex(8)}"
+        return dict(cand)
+
+    async def keep(session: Any, row: SubjectRow, cand: dict[str, Any] | None) -> None:
+        if not cand:
+            return
+        moment = datetime.now(timezone.utc)
+        review = cand["review"]
+        title, text = R.as_note(cand, row.name, review)
+        session.add(CaseItemRow(id=review["item_id"], case_id=row.case_id, kind="note", title=title, body=text[:5000],
+                                data={"review": {"subject": row.id, "candidate": candidate_id,
+                                                 "state": review["state"], "verdict": body.verdict}},
+                                created_by=ws.principal.name, created_at=moment, updated_at=moment))  # fmt: skip
+        item = await session.get(CaseItemRow, cand["decision_id"]) if cand.get("decision_id") else None
+        if item is not None and item.case_id == row.case_id and item.kind == "entity":
+            data = dict(item.data or {})
+            data["attributes"] = {**(data.get("attributes") or {}), "review": review["state"]}
+            item.data = data
+            item.updated_at = moment
+        parent = await session.get(CaseRow, row.case_id)
+        parent.updated_at = moment
+
+    _, cand = await request.app.state.subjects.change(subject_id, apply, related=keep)
+    if cand is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    review = cand["review"]
+    await audit(request, ws.principal, "subject.review", subject_id,
+                details={"case": case_id, "candidate": candidate_id, "verdict": body.verdict,
+                         "state": review["state"], "round": review["reviews"][-1]["round"]})  # fmt: skip
+    if review["state"] == "disputed":
+        await _review_alert(request, ws, case, subject, cand, "Finding disputed: a third analyst is needed")
+    data = await request.app.state.subjects.data(subject_id) or {}
+    return {**R.packet(data["candidates"][candidate_id], data, subject["name"], who=who, name=ws.principal.name),
+            "item_id": review["item_id"]}  # fmt: skip
