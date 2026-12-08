@@ -6,7 +6,7 @@ import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, confirmDialog, dmy, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
-import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openHypotheses } from "./research.js";
+import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openHypotheses, openNextChecks } from "./research.js";
 
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
 const safeUrl = (u) => /^https?:\/\//.test(u || "");
@@ -362,6 +362,7 @@ function subjectCard(s) {
         ${running ? html`<button class="btn sm ghost" data-sj="stop">Stop</button>` : html`<button class="btn sm primary" data-sj="run">${ico("search")}Search from what is known</button>`}
         <button class="btn sm ghost" data-sj="edit">Edit known details</button>
         ${(s.known.names || []).length ? html`<button class="btn sm ghost" data-sj="variants" title="Their name in other scripts and spellings: Cyrillic, Greek, Arabic, passport spellings, other orders">${ico("search")}Name in other languages</button>` : ""}
+        ${(s.candidates || []).some((c) => c.status !== "rejected") ? html`<button class="btn sm ghost" data-sj="next-checks" title="The findings still in question, and the checks that could settle them, ranked">${ico("compare")}Next checks</button>` : ""}
         <label class="btn sm ghost" style="cursor:pointer">${ico("plus")}Photo<input type="file" accept="image/*" data-sj-photo hidden></label>
         <button class="btn sm ghost" data-sj="watch" title="Search again every week and raise an alert when new candidates turn up">${ico("eye")}${s.watch ? "Stop watching" : "Watch weekly"}</button>
         <button class="btn sm ghost icon" data-sj="delete" aria-label="Remove this person">${ico("trash")}</button></span>` : ""}</div>
@@ -522,6 +523,7 @@ export function initSubjects(root, changed) {
         toast(current.variants_added ? `${current.variants_added} variant${current.variants_added === 1 ? "" : "s"} of their name to review, at the top` : "No new variants: every one is already known or dismissed", current.variants_added ? "success" : "info", 6000);
         return draw();
       }
+      if (sj === "next-checks") return openNextChecks(path, current.candidates, () => reload(current.id));
       if (sj === "hypotheses") return openHypotheses(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
       if (sj === "challenge") return openChallenge(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
       if (sj === "reopen") { current = await api.post(`${path}/candidates/${enc(id)}/reopen`); return draw(); }

@@ -159,3 +159,4 @@ designed that way, and how it was tested. Newest last.
 | 158 | [A person's name in other scripts and spellings](158-name-variants.md) |
 | 159 | [Checking coverage: what was searched, and the gap it leaves](159-coverage.md) |
 | 160 | [Same person or a namesake? Competing identity hypotheses](160-competing-hypotheses.md) |
+| 161 | [The next check, ranked by what it could resolve](161-next-checks.md) |

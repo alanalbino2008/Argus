@@ -1525,6 +1525,27 @@ async def _hypotheses(request: Request, ws: WorkspaceContext, case_id: str, subj
     return case, subject, data
 
 
+def _weighed(data: dict[str, Any], candidate_id: str, person: str) -> dict[str, Any]:
+    """The hypotheses for a finding, with the next checks ranked by what they could resolve."""
+    from argus.intel import hypotheses, next_checks
+
+    cand = data["candidates"][candidate_id]
+    result = hypotheses.weigh(cand, data, person)
+    return {**result, "checks": next_checks.rank(cand, data, result)}
+
+
+@router.get("/cases/{case_id}/subjects/{subject_id}/next-checks")
+async def subject_next_checks(case_id: str, subject_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """The findings about a person still in question (marked theirs but not shown to be, or still to review),
+    each with the checks that could settle it, ranked by what they could resolve and then by cost; and the
+    best checks overall. Nothing is fetched: the analyst chooses what to run."""
+    from argus.intel import next_checks
+
+    _, subject = await _subject(request, ws, case_id, subject_id)
+    data = await request.app.state.subjects.data(subject_id) or {}
+    return next_checks.questions(data, subject["name"])
+
+
 async def _keep_leading(request: Request, ws: WorkspaceContext, case_id: str, subject_id: str, candidate_id: str,
                         result: dict[str, Any]) -> None:  # fmt: skip
     """Keep which possibility leads on the finding, shown next to it."""
@@ -1548,8 +1569,7 @@ async def weigh_hypotheses(case_id: str, subject_id: str, candidate_id: str, bod
     )  # fmt: skip
     if body.save:
         _open(case)
-    cand = data["candidates"][candidate_id]
-    result = H.weigh(cand, data, subject["name"])
+    result = _weighed(data, candidate_id, subject["name"])
     now = datetime.now(timezone.utc)
     if body.save:
         title, text = H.as_note(result, now.date())
@@ -1593,7 +1613,7 @@ async def add_hypothesis_evidence(case_id: str, subject_id: str, candidate_id: s
     await audit(request, ws.principal, "subject.hypothesis_evidence", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "supports": item["supports"],
                          "strength": item["strength"], "action": "add"})  # fmt: skip
-    result = H.weigh(data["candidates"][candidate_id], data, subject["name"])
+    result = _weighed(data, candidate_id, subject["name"])
     await _keep_leading(request, ws, case_id, subject_id, candidate_id, result)
     return {**result, "added": item["id"]}
 
@@ -1602,7 +1622,6 @@ async def add_hypothesis_evidence(case_id: str, subject_id: str, candidate_id: s
 async def remove_hypothesis_evidence(case_id: str, subject_id: str, candidate_id: str, evidence_id: str,
                                      request: Request, ws: WorkspaceContext = ANALYST):  # fmt: skip
     """Take back a piece of the analyst's own evidence."""
-    from argus.intel import hypotheses as H
 
     gone: list[bool] = []
 
@@ -1616,7 +1635,7 @@ async def remove_hypothesis_evidence(case_id: str, subject_id: str, candidate_id
         raise HTTPException(status_code=404, detail="Evidence not found")
     await audit(request, ws.principal, "subject.hypothesis_evidence", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "evidence": evidence_id, "action": "remove"})  # fmt: skip
-    result = H.weigh(data["candidates"][candidate_id], data, subject["name"])
+    result = _weighed(data, candidate_id, subject["name"])
     await _keep_leading(request, ws, case_id, subject_id, candidate_id, result)
     return result
 

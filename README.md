@@ -592,6 +592,11 @@ the addresses published on a website) and it follows the money.
   or what differs from them, tells them apart. It names the distinction still missing, such as who held which
   role at the employer on a date, and takes the analyst's own evidence
   ([`docs/explained/160-competing-hypotheses.md`](docs/explained/160-competing-hypotheses.md)).
+- **Next checks**: for every finding still in question, the checks that could settle it, each with its outcomes
+  and what each would lead to (worked out, not guessed), ranked by what they could resolve and then by cost.
+  A signed filing naming the role-holder settles it either way; another biography repeating the same
+  announcement adds little. Nothing is fetched until the analyst chooses, and what a check showed is recorded as
+  evidence in one click ([`docs/explained/161-next-checks.md`](docs/explained/161-next-checks.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

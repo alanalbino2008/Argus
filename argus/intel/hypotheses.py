@@ -142,6 +142,16 @@ def _title(cand: dict[str, Any]) -> str:
     return str(positions[0])[:100] if positions else ""
 
 
+def leading_of(items: list[dict[str, Any]]) -> str:
+    """Which possibility leads: one side's distinguishing evidence must outweigh the other's by ``LEAD``."""
+    same, namesake = _total(items, "same"), _total(items, "namesake")
+    if same >= LEAD and same - namesake >= LEAD:
+        return "same"
+    if namesake >= LEAD and namesake - same >= LEAD:
+        return "namesake"
+    return "unresolved"
+
+
 def distinctions(cand: dict[str, Any], known: dict[str, Any], items: list[dict[str, Any]],
                  person: str) -> list[dict[str, Any]]:  # fmt: skip
     """What would tell the person from a namesake, and isn't in the evidence yet: the most telling first."""
@@ -150,18 +160,18 @@ def distinctions(cand: dict[str, Any], known: dict[str, Any], items: list[dict[s
     out: list[dict[str, Any]] = []
     born = known.get("birth_year")
     if born and "born" not in have and not (facts.get("born") or facts.get("birth_year")):
-        out.append({"what": "Year of birth", "why": f"{person} was born in {born}; the finding gives no year.",
+        out.append({"key": "birth_year", "what": "Year of birth", "why": f"{person} was born in {born}; the finding gives no year.",
                     "how": "A register entry, a CV, or a dated post giving an age. A different year points to a "
                            "namesake."})  # fmt: skip
     if (known.get("emails") or known.get("phones")) and "known email" not in have and "known phone" not in have:
-        out.append({"what": "A contact detail",
+        out.append({"key": "contact", "what": "A contact detail",
                     "why": "None of the known email addresses or phone numbers appears on it.",
                     "how": "A contact page, a bio or a breach record of the account. A known one ties it to them; "
                            "a different one points to someone else."})  # fmt: skip
     employer = str(known.get("employer") or "").strip()
     if employer and "employer" in have:
         title = _title(cand)
-        out.append({"what": f"Who held which role at {employer}, and when",
+        out.append({"key": "role", "what": f"Who held which role at {employer}, and when",
                     "why": f"Two people with the same name can work at {employer}. "
                            + (f"The finding gives the role “{title}”." if title else "The finding gives no role."),
                     "how": "A dated record naming the role-holder: a register, minutes, a staff page in the archive. "
@@ -169,17 +179,17 @@ def distinctions(cand: dict[str, Any], known: dict[str, Any], items: list[dict[s
                     "action": {"kind": "coverage", "role": title.split(",")[0].split(" at ")[0][:60] if title else "",
                                "organisation": employer}})  # fmt: skip
     if cand["kind"] == "profile" and "photo" not in have and "picture" not in have:
-        out.append({"what": "The profile picture", "why": "It hasn't been matched with a known photo of them.",
+        out.append({"key": "photo", "what": "The profile picture", "why": "It hasn't been matched with a known photo of them.",
                     "how": "Compare the picture with a known photo, or search for where else it appears."})  # fmt: skip
     if cand["kind"] == "profile" and "links to" not in have:
-        out.append({"what": "Links to their other accounts",
+        out.append({"key": "links", "what": "Links to their other accounts",
                     "why": "It doesn't link to, and isn't linked from, an account marked theirs.",
                     "how": "Its bio, website and pinned posts; their confirmed accounts' links."})  # fmt: skip
     names = [str(n) for n in known.get("names") or []]
     shown = str(facts.get("display_name") or "")
     full = next((n for n in names if len(n.split()) >= 3), "")
     if full and shown and len(shown.split()) < 3:
-        out.append({"what": "The middle name", "why": f"Known as {full}; the finding shows only {shown}.",
+        out.append({"key": "middle_name", "what": "The middle name", "why": f"Known as {full}; the finding shows only {shown}.",
                     "how": "A record giving the full name or initials."})  # fmt: skip
     return out
 
@@ -191,14 +201,12 @@ def weigh(cand: dict[str, Any], data: dict[str, Any], person: str) -> dict[str, 
     other = str((cand.get("hypotheses") or {}).get("other") or "")
     same, namesake = _total(items, "same"), _total(items, "namesake")
     shared = [e for e in items if e["kind"] == "both"]
-    if same >= LEAD and same - namesake >= LEAD:
-        leading = "same"
+    leading = leading_of(items)
+    if leading == "same":
         why = "What only they would have links it to them, and nothing strong points to someone else."
-    elif namesake >= LEAD and namesake - same >= LEAD:
-        leading = "namesake"
+    elif leading == "namesake":
         why = "Details that differ from theirs point to someone else with the same name."
     else:
-        leading = "unresolved"
         if same >= LEAD and namesake >= LEAD:
             why = ("Strong evidence points both ways: one side is wrong, or two people's details are mixed in it. "
                    "Settle the conflict before deciding.")  # fmt: skip
@@ -252,7 +260,13 @@ def as_note(result: dict[str, Any], today: date) -> tuple[str, str]:
         lines += [f"  + {x}" for x in h["for"]] or ["  + nothing that singles it out"]
         lines += [f"  = {x} (fits, but would fit the other too)" for x in h["fits"]]
         lines += [f"  - {x}" for x in h["against"]]
-    if result["missing"]:
+    if result.get("checks"):
+        lines += ["", "Next checks, by what they could resolve:"]
+        lines += [
+            f"- {c['title']} ({c['value']['label']}; {c['cost']['label']}): {c['value']['explain']}"
+            for c in result["checks"]
+        ]
+    elif result["missing"]:
         lines += ["", "What would tell them apart:"]
         lines += [f"- {m['what']}: {m['why']} {m['how']}" for m in result["missing"]]
     return title, "\n".join(lines)[:8000]

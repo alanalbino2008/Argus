@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.165.0] — The next check, ranked by what it could resolve
+
+### Added
+- **Next checks** (People tab, on each person): the findings still in question (marked theirs but not shown to be,
+  then those to review), each with the checks that could settle it. Each check gives the record to look for, its
+  possible outcomes and what each would lead to. The outcome is added to the evidence and the leading
+  possibility worked out again, so "settles it", "confirms it" and "overturns it" are calculated. Checks are
+  ranked by value (settles it either way, can move it one way, adds little), then by cost (free, one page, one
+  web search, a paid lookup, a document). Another article repeating the same details is listed as adding little.
+  Each check opens the tool that runs it. API: `GET /api/cases/{id}/subjects/{sid}/next-checks`.
+- **It showed this**: records a check's outcome as evidence for the hypotheses in one click.
+
+### Changed
+- **Same person?** lists the ranked checks instead of the plain list of what is missing, and its case note
+  includes them.
+
 ## [1.164.0] — Same person or a namesake?
 
 ### Added

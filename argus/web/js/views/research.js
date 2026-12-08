@@ -448,6 +448,18 @@ export function openCoverage(caseId, onSaved, { person = "", role = "", organisa
 const LEAD = { same: ["ok", "Same person"], namesake: ["critical", "A namesake"], unresolved: ["warn", "Unresolved"] };
 const STANDING = { leading: ["ok", "Leading"], open: ["", "Open"], weakened: ["critical", "Weakened"] };
 
+const VALUE = { decisive: "ok", one_way: "warn", little: "" };
+const ACTION = { coverage: "Check coverage", read: "Read the page", image_search: "Reverse image search", challenge: "Count namesakes (Challenge)" };
+
+// One ranked check: what it could show, what each answer would lead to, and what it costs.
+function checkView(c, i, record) {
+  return html`<li><b>${c.title}</b> <span class="pill ${VALUE[c.value.level]}">${c.value.label}</span> <div class="muted">Cost: ${c.cost.label.charAt(0).toLowerCase() + c.cost.label.slice(1)}.</div>
+    <div class="muted">${c.record}</div>
+    <div>${c.value.explain}</div>
+    ${record ? html`<ul style="margin:4px 0;padding-left:18px">${c.outcomes.map((o, j) => html`<li>If ${o.if}: <b>${o.effect}</b>${o.supports ? html` <button class="btn sm ghost" data-hy-showed="${i}:${j}" aria-label="Record that it showed: ${o.if}">${ico("check")}It showed this</button>` : ""}</li>`)}</ul>` : ""}
+    ${record && c.action ? html`<div style="margin-top:4px"><button class="btn sm" data-hy-act="${i}">${ico("search")}${ACTION[c.action.kind] || "Run it"}</button></div>` : ""}</li>`;
+}
+
 export function hypothesesPill(last) {
   if (!last) return "";
   const [tone, label] = LEAD[last.leading] || ["", last.leading];
@@ -475,8 +487,9 @@ export function openHypotheses(path, cand, onDone) {
         <h3 class="small" style="margin:0 0 6px">${h.label} <span class="pill ${t}">${l}</span></h3>
         ${list("+", "For it", h.for)}${list("=", "Fits it, and the other too", h.fits)}${list("−", "Against it", h.against)}
         ${!h.for.length && !h.fits.length && !h.against.length ? html`<p class="muted small">Nothing yet.</p>` : ""}</section>`; })}</div>
-      ${r.missing.length ? html`<h3 class="small">What would tell them apart</h3><ol class="small" style="display:grid;gap:8px;padding-left:20px">${r.missing.map((m, i) => html`<li><b>${m.what}.</b> ${m.why} <span class="muted">${m.how}</span>
-        ${m.action?.kind === "coverage" ? html`<div style="margin-top:4px"><button class="btn sm" data-hy-coverage="${i}">${ico("search")}Check coverage: who held the role at ${m.action.organisation}</button></div>` : ""}</li>`)}</ol>` : ""}
+      ${r.checks?.length ? html`<h3 class="small">Next checks, by what they could resolve</h3>
+        <p class="muted small">Nothing is fetched until you choose. When you have done a check, record what it showed: it is added to the evidence.</p>
+        <ol class="small" style="display:grid;gap:10px;padding-left:20px">${r.checks.map((c, i) => checkView(c, i, true))}</ol>` : ""}
       <h3 class="small">Your evidence</h3>
       ${mine.length ? html`<ul class="small" style="display:grid;gap:6px">${mine.map((e) => html`<li><span class="pill">${e.supports[0] === "same" ? "Same person" : e.supports[0] === "namesake" ? "Namesake" : "Unresolved"}, ${e.strength}</span> ${e.what}
         ${e.source && safe(e.source) ? html` · ${ext(e.source, "source")}` : e.source ? html` · <span class="muted">${e.source}</span>` : ""} <span class="muted">(${e.from})</span>
@@ -525,9 +538,51 @@ export function openHypotheses(path, cand, onDone) {
       toast(err.message, "error", 6000);
     }
   });
-  on(root, "click", "[data-hy-coverage]", (_e, btn) => {
-    const m = r?.missing[Number(btn.dataset.hyCoverage)];
-    if (m) openCoverage(caseId, onDone, { person: r.person, role: m.action.role, organisation: m.action.organisation });
+  on(root, "click", "[data-hy-act]", (_e, btn) => {
+    const a = r?.checks[Number(btn.dataset.hyAct)]?.action;
+    if (!a) return;
+    if (a.kind === "coverage") return openCoverage(caseId, onDone, { person: r.person, role: a.role, organisation: a.organisation });
+    if (a.kind === "read") return openDocumentReader(caseId, onDone, { url: a.url, terms: [r.person] });
+    if (a.kind === "image_search") return openImageSearch(caseId, a.url);
+    if (a.kind === "challenge") return openChallenge(path, cand, onDone);
+  });
+  on(root, "click", "[data-hy-showed]", async (_e, btn) => {
+    const [i, j] = btn.dataset.hyShowed.split(":").map(Number);
+    const c = r?.checks[i];
+    const o = c?.outcomes[j];
+    if (!o?.supports) return;
+    try {
+      r = await api.post(`${hpath}/evidence`, { text: `${c.title}: ${o.if}`, supports: o.supports, strength: o.strength });
+      draw();
+      toast("Recorded as evidence", "success");
+      onDone?.();
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
   });
   run({});
+}
+
+// ------------------------------------------------------------------ the next checks for a person
+export async function openNextChecks(path, candidates, onDone) {
+  const root = modal("Next checks", "The findings still in question (marked theirs but not shown to be, or still to review), each with the checks that could settle it: those that settle it either way first, then the cheapest. Another copy of the same story adds little. Nothing is fetched until you choose.",
+    html`<div id="nc-out" aria-live="polite"><p class="muted small">Weighing every finding…</p></div>`);
+  const out = $("#nc-out", root);
+  try {
+    const r = await api.get(`${path}/next-checks`);
+    setHTML(out, r.questions.length ? html`<p class="small">${r.open} finding${r.open === 1 ? "" : "s"} still in question${r.open > r.questions.length ? `, the first ${r.questions.length} shown` : ""}.</p>
+      ${r.best.length ? html`<h3 class="small">The best checks overall</h3><ol class="small" style="display:grid;gap:8px;padding-left:20px">${r.best.slice(0, 5).map((c) => html`<li><b>${c.title}</b> <span class="muted">for ${c.label}</span> <span class="pill ${VALUE[c.value.level]}">${c.value.label}</span> <div class="muted">Cost: ${c.cost.label.charAt(0).toLowerCase() + c.cost.label.slice(1)}.</div><div>${c.value.explain}</div></li>`)}</ol>` : ""}
+      <h3 class="small">By finding</h3>
+      <ul class="small" style="display:grid;gap:12px;list-style:none;padding:0">${r.questions.map((q) => { const [tone, label] = LEAD[q.leading]; return html`<li class="card" style="padding:10px">
+        <div><b style="word-break:break-all">${q.question}</b> <span class="pill ${tone}">${label}</span> <span class="muted">(${q.status === "confirmed" ? "marked theirs" : "to review"})</span></div>
+        <div class="muted">${q.why}</div>
+        <ol style="display:grid;gap:6px;padding-left:20px;margin:6px 0">${q.checks.slice(0, 3).map((c, i) => checkView(c, i, false))}</ol>
+        <button class="btn sm" data-nc-open="${q.candidate}">${ico("compare")}Weigh it and record checks</button></li>`; })}</ul>` : html`<p class="muted small">No finding is in question: every one is marked not theirs, or shown to be theirs.</p>`);
+  } catch (err) {
+    setHTML(out, html`<p class="error-text">${err.message}</p>`);
+  }
+  on(root, "click", "[data-nc-open]", (_e, btn) => {
+    const cand = candidates.find((c) => c.id === btn.dataset.ncOpen);
+    if (cand) openHypotheses(path, cand, onDone);
+  });
 }
