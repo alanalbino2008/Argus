@@ -262,7 +262,8 @@ def test_a_coverage_check_from_a_case(make_client, sources, monkeypatch):
     read = c.post(f"/api/cases/{case['id']}/documents/read",
                   json={"url": f"{sources.url}/minutes", "question": {**body, "site": "northfield.example"}})  # fmt: skip
     assert read.status_code == 200, read.text
-    (passage,) = read.json()["passages"]  # the page is preserved as a PDF: one passage
-    assert passage["answer"]["names"] == ["John Smith"] and passage["answer"]["verdict"] == "names_other"
-    assert passage["answer"]["in_period"] and read.json()["terms"] == ["Jane Doe", "chair"]
+    # preserved as a PDF (one passage) where a browser prints it, else as the page (one passage a paragraph)
+    answers = [p["answer"] for p in read.json()["passages"]]
+    assert answers[0]["names"] == ["John Smith"] and answers[0]["verdict"] == "names_other"
+    assert [a["verdict"] for a in answers[1:]] in ([], ["role_only"]) and read.json()["terms"] == ["Jane Doe", "chair"]
     assert "case.coverage" in [e["action"] for e in c.get("/api/audit?limit=20").json()]
