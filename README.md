@@ -608,6 +608,11 @@ the addresses published on a website) and it follows the money.
   should know (pages never preserved, coverage gaps, findings not shown to be theirs), each with a button to fix
   it. A case that isn't ready closes only with a recorded reason, and the report states the result
   ([`docs/explained/163-readiness.md`](docs/explained/163-readiness.md)).
+- **Re-check findings**: every finding marked theirs is read again (on demand and with the weekly watch) and
+  compared with what was confirmed: an account's name, picture, website, email and links, or a page's text
+  against its preserved copy. A material change reopens the finding's second review and preserves the page as
+  it is now. A finding gone twice in a row is reported gone
+  ([`docs/explained/164-recheck.md`](docs/explained/164-recheck.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

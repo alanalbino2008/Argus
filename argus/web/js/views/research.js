@@ -675,7 +675,7 @@ export async function openReviews(caseId, onDone) {
 }
 
 // ------------------------------------------------------------------ is the case ready to rely on?
-const FIX_BUTTON = { review: "Open the review", capture: "Capture the page", coverage: "Check coverage" };
+const FIX_BUTTON = { review: "Open the review", capture: "Capture the page", coverage: "Check coverage", history: "Page history" };
 
 export async function openReadiness(caseId, { closing = false, onClosed, onCapture, onDone } = {}) {
   const root = modal(closing ? "Close the case?" : "Ready to rely on?", "One check before a report goes out or the case is closed: second reviews of consequential findings, preserved pages, the evidence's fingerprints, findings not shown to be theirs, and coverage gaps.",
@@ -720,6 +720,7 @@ export async function openReadiness(caseId, { closing = false, onClosed, onCaptu
     if (x.action === "review") return openReview(`/api/cases/${enc(caseId)}/subjects/${enc(x.subject)}`, { id: x.candidate }, () => { load(); onDone?.(); });
     if (x.action === "coverage") return openCoverage(caseId, onDone, { person: x.person || "" });
     if (x.action === "capture") { root.remove(); return onCapture?.(x.url); }
+    if (x.action === "history") return openPageHistory(caseId, onDone, x.url || "");
   });
   load();
 }

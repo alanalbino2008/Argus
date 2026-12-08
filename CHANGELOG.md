@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.168.0] — Re-checking findings
+
+### Added
+- **Re-check findings** (People tab, and every week with a person's watch): each finding marked theirs is read
+  again through the case's route and compared with what was confirmed.
+  - **Accounts Argus can read:** field by field. A new name, picture, website, public email or linked
+    accounts is material; a new bio, town or employer is recorded only.
+  - **Other pages:** the text against the preserved copy. Mostly different text, or the person's name gone,
+    is material.
+  - **Gone:** reported after two misses in a row.
+- **A material change:**
+  - reopens the finding's second review, with the change as the reason;
+  - preserves the page as it is now;
+  - alerts the workspace.
+
+  A change is reported once and kept in the finding's history.
+- Each finding shows its last re-check (*Still the same*, *Changed since confirmed*, *Gone*).
+- API: `POST /api/cases/{id}/subjects/{sid}/recheck`.
+
+### Changed
+- **Ready to rely on?** flags findings that are gone. The preserved copy is what remains; without one, it
+  suggests Page history.
+
 ## [1.167.0] — Ready to rely on?
 
 ### Added

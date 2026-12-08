@@ -124,3 +124,16 @@ def test_recheck_through_the_api(make_client, monkeypatch):
     ready = c.get(f"/api/cases/{case_id}/readiness").json()
     assert "review_pending" in [i["key"] for i in ready["issues"]]
     assert R.STATES["pending"] in str(c.get(f"/api/cases/{case_id}/reviews").json())
+
+
+def test_a_finding_gone_is_flagged_in_the_readiness():
+    from argus.intel import readiness as Y
+
+    kept = {**gh(capture={"status": "done", "evidence_id": "cap_1"}), "recheck": {"state": "gone", "at": "2026-12-08"}}
+    lost = {**page(), "status": "confirmed", "recheck": {"state": "gone", "at": "2026-12-08"}}
+    person = {"id": "s1", "name": "Jane Doe", "data": {"known": {"names": ["Jane Doe"], "city": "Leeds"},
+                                                         "candidates": {"c1": kept, "c2": lost}}}  # fmt: skip
+    r = Y.assess([person], [], [{"id": "cap_1", "url": kept["url"], "integrity": {"intact": True}}], "t")
+    gone = [i for i in r["issues"] if i["key"] == "gone"]
+    assert [i["action"] for i in gone] == [None, "history"] and "never preserved" in gone[1]["text"]
+    assert "not_preserved" not in [i["key"] for i in r["issues"]]  # nothing left to capture

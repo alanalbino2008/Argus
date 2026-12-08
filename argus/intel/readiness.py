@@ -87,6 +87,17 @@ def _findings(person: dict[str, Any], captures: list[dict[str, Any]]) -> list[di
                                      "(nothing yet tells them from a namesake)")
                                   + ", and no second analyst has reviewed it.",
                                   "Weigh it (Same person?) and ask for a review.", action="review", **where))  # fmt: skip
+        recheck = cand.get("recheck") or {}
+        if recheck.get("state") == "gone":
+            kept = _preserved(cand, captures)
+            out.append(_issue("gone", WARNING,
+                              f"{cand.get('label')} was gone when re-checked on {str(recheck.get('at'))[:10]}: "
+                              + ("the preserved copy is what remains." if kept else
+                                 "it was never preserved, so nothing in the case shows what it said."),
+                              "Rely on the preserved copy." if kept else
+                              "Look for an archived copy (Page history) and capture it.",
+                              action=None if kept else "history", **where))  # fmt: skip
+            continue  # nothing left to capture
         if str(cand.get("url") or "").startswith(("https://", "http://")) and not _preserved(cand, captures):
             failed = (cand.get("capture") or {}).get("status") == "failed"
             out.append(_issue("not_preserved", WARNING,
