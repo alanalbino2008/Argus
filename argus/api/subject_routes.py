@@ -564,6 +564,12 @@ async def watch_tick(app: Any) -> list[str]:
                 subject = await app.state.subjects.get(row.id)
                 await start(app, case, subject, principal, row.workspace_id, rounds=1, fresh=True, reason="watch")
                 started.append(row.id)
+                try:
+                    rechecked = await recheck_subject(app, case, row.id, principal, row.workspace_id)
+                    detail = rechecked["summary"] if rechecked["checked"] else ""
+                except Exception as exc:  # the search started; only the re-check failed
+                    logger.exception("Re-checking the findings of %s failed", row.id)
+                    detail = f"Findings not re-checked ({getattr(exc, 'detail', None) or type(exc).__name__})"
             except HTTPException as exc:
                 outcome, detail = "refused", str(exc.detail)
             except QuotaExceeded as exc:
@@ -1828,3 +1834,100 @@ async def review_finding(case_id: str, subject_id: str, candidate_id: str, body:
     data = await request.app.state.subjects.data(subject_id) or {}
     return {**R.packet(data["candidates"][candidate_id], data, subject["name"], who=who, name=ws.principal.name),
             "item_id": review["item_id"]}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- re-checking confirmed findings
+_recheck_limiter = SlidingWindowLimiter(limit=4, window=60, name="subject_recheck")
+
+
+async def _preserved_text(app: Any, cand: dict[str, Any], captures: list[dict[str, Any]], by: str) -> str | None:
+    """The text of the finding's preserved page, if the case holds one (the latest capture of it)."""
+    ids = [c["id"] for c in captures if str(c.get("url") or "").rstrip("/") == str(cand.get("url")).rstrip("/")]
+    done = (cand.get("capture") or {}).get("evidence_id")
+    if done and done in {c["id"] for c in captures}:
+        ids.append(done)
+    for capture_id in reversed(ids):
+        found = await app.state.cases.file(capture_id, "text.txt", by=by, action="compared")
+        if found:
+            return found[1].decode("utf-8", errors="replace")
+    return None
+
+
+async def recheck_subject(app: Any, case: dict[str, Any], subject_id: str, principal: Principal,
+                          workspace_id: str) -> dict[str, Any]:  # fmt: skip
+    """Read every finding marked theirs again, through the case's route, and compare it with what was confirmed.
+    A material change reopens its second review, and the page as it is now is preserved too."""
+    from argus.intel import account_watch, recheck
+    from argus.modules.identity.username_hunter import get_platforms
+
+    data = await app.state.subjects.data(subject_id) or {}
+    subject = await app.state.subjects.get(subject_id)
+    cands = [c for c in (data.get("candidates") or {}).values() if recheck.checkable(c)][: recheck.MAX_FINDINGS]
+    if not cands or subject is None:
+        return {"checked": 0, "results": {}, "reopened": [], "summary": "Nothing marked theirs to re-check"}
+    route = route_for(app.state.settings, case, None)
+    names = list((data.get("known") or {}).get("names") or []) or [subject["name"]]
+    captures = await app.state.cases.captures(case["id"])
+    results: dict[str, dict[str, Any]] = {}
+    async with account_watch.client(app.state.settings, route) as http:
+        platforms = get_platforms()
+        for cand in cands:
+            preserved = await _preserved_text(app, cand, captures, principal.name)
+            results[cand["id"]] = await recheck.check(http, cand, preserved=preserved, names=names,
+                                                      platforms=platforms, at=_now())  # fmt: skip
+
+    def keep(row: SubjectRow, d: dict[str, Any]) -> list[str]:
+        reopened = []
+        for cid, result in results.items():
+            cand = (d.get("candidates") or {}).get(cid)
+            if cand is not None and recheck.checkable(cand) and recheck.apply(cand, result):
+                reopened.append(cid)
+        return reopened
+
+    _, reopened = await app.state.subjects.change(subject_id, keep)
+    counts: dict[str, int] = {}
+    for r in results.values():
+        counts[r["state"]] = counts.get(r["state"], 0) + 1
+    summary = "Re-checked " + ", ".join(f"{n} {recheck.STATES[k].lower()}" for k, n in sorted(counts.items()))
+    changed = [c for c in cands if results[c["id"]]["material"] or results[c["id"]]["state"] == "gone"]
+    for cand in changed:
+        if results[cand["id"]]["material"]:  # keep the page as it is now, beside the copy confirmed
+            task = asyncio.create_task(_capture_confirmed(app, case, subject, cand, principal, workspace_id),
+                                       name=f"recapture-{cand['id']}")  # fmt: skip
+            CAPTURES.add(task)
+            task.add_done_callback(CAPTURES.discard)
+    if changed:
+        lines = [f"{c.get('label')}: {recheck.STATES[results[c['id']]['state']].lower()}"
+                 + (f" ({'; '.join(x['text'] for x in results[c['id']]['changes'])})" if results[c['id']]["changes"] else "")
+                 for c in changed]  # fmt: skip
+        try:
+            await app.state.monitors.create_alert(
+                monitor_id=None, investigation_id="", previous_investigation_id="", target=subject["name"],
+                severity="medium" if reopened else "low",
+                headline=f"Findings about {subject['name']} changed since they were confirmed, in {case['title']}"[:300],
+                summary={"recheck": {"case": case["id"], "subject": subject_id, "findings": lines[:20],
+                                     "reopened": reopened}},
+                workspace_id=workspace_id, public_url=app.state.settings.public_url,
+            )  # fmt: skip
+        except Exception:  # the result stands even if the notification fails
+            logger.exception("Notifying the re-check of %s failed", subject_id)
+    try:
+        await app.state.audit.record(principal, "subject.recheck", subject_id, "success", None,
+                                     {"case": case["id"], "checked": len(results), **counts,
+                                      "reopened": len(reopened)})  # fmt: skip
+    except Exception:
+        logger.exception("Auditing the re-check of %s failed", subject_id)
+    return {"checked": len(results), "counts": counts, "reopened": reopened, "summary": summary,
+            "results": {cid: {k: v for k, v in r.items() if k != "now"} for cid, r in results.items()}}  # fmt: skip
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/recheck")
+async def recheck_findings(case_id: str, subject_id: str, request: Request, ws: WorkspaceContext = ANALYST):
+    """Read every finding marked theirs again and say what changed since it was confirmed: gone, renamed, a
+    new picture, other links, different text. A material change reopens the finding's second review. The
+    person's weekly watch does this too."""
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    if not await _recheck_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many re-checks at once; try again in a minute")
+    return await recheck_subject(request.app, case, subject_id, ws.principal, ws.id)

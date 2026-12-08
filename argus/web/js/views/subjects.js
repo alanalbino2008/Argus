@@ -153,6 +153,22 @@ function candidateNotes(c) {
   return notes.length || about ? html`${about ? html`<div class="cand-sub">${String(about).slice(0, 300)}</div>` : ""}${notes.length ? html`<div class="cand-why">${notes}</div>` : ""}` : "";
 }
 
+const RECHECK = { unchanged: "ok", changed: "warn", missing: "warn", gone: "critical", unknown: "" };
+
+function recheckPill(r) {
+  if (!r?.state || r.state === "unchanged" && !(r.history || []).length) return r?.state === "unchanged" ? html`<span class="pill ok" title="Re-checked ${dmy(r.at)}">Still the same</span>` : "";
+  const last = (r.history || []).at(-1);
+  const what = (r.changes || []).map((x) => x.text).join("; ") || (last?.changes || []).join("; ") || r.detail || "";
+  return html`<span class="pill ${RECHECK[r.state] || ""}" title="Re-checked ${dmy(r.at)}${what ? `: ${what}` : ""}">${r.label}</span>`;
+}
+
+function recheckNote(c) {
+  const r = c.recheck;
+  if (!r || r.state === "unchanged" && !(r.changes || []).length) return "";
+  const what = (r.changes || []).map((x) => x.text).join("; ");
+  return html`<div class="cand-sub ${r.state === "gone" ? "error-text" : ""}">${ico("history")}Re-checked ${dmy(r.at)}: ${r.label.toLowerCase()}${what ? `: ${what}` : ""}${r.state === "gone" ? (c.capture?.status === "done" ? ". The preserved copy is what remains." : ". It was never preserved: nothing in the case shows what it said.") : r.detail ? `. ${r.detail}` : "."}</div>`;
+}
+
 function candidateRow(c) {
   const [, label] = VERDICT[c.verdict] || ["", c.verdict];
   const decided = c.status !== "open";
@@ -160,11 +176,12 @@ function candidateRow(c) {
   return html`<div class="cand ${c.status}">
     <div class="score ${c.verdict || ""}" style="--v:${Math.max(0, Math.min(100, c.score ?? 0))}" role="img" aria-label="Score ${c.score ?? 0} out of 100: ${shownAs}"><span>${c.score ?? "–"}</span></div>
     <div style="min-width:0">
-      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}${c.status === "confirmed" ? reviewPill(c.review) : ""}</div>
+      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}${c.status === "confirmed" ? reviewPill(c.review) : ""}${c.status === "confirmed" ? recheckPill(c.recheck) : ""}</div>
       <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
       ${c.agree?.length || c.conflict?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}</div>` : ""}
       ${(c.contact_evidence || []).map((e) => html`<div class="cand-sub">${e.field.replace("_", " ")}: <q>${e.quote}</q></div>`)}
       ${candidateNotes(c)}
+      ${c.status === "confirmed" ? recheckNote(c) : ""}
       ${c.observations?.length ? html`<details><summary>Source observations (${c.observations.length})</summary>
         ${c.observations.map((o) => html`<div class="note"><b>${o.collector || "Unknown collector"}</b>
           · ${o.observed_at ? formatDate(o.observed_at) : "Date unrecorded"}
@@ -367,6 +384,7 @@ function subjectCard(s) {
         ${running ? html`<button class="btn sm ghost" data-sj="stop">Stop</button>` : html`<button class="btn sm primary" data-sj="run">${ico("search")}Search from what is known</button>`}
         <button class="btn sm ghost" data-sj="edit">Edit known details</button>
         ${(s.known.names || []).length ? html`<button class="btn sm ghost" data-sj="variants" title="Their name in other scripts and spellings: Cyrillic, Greek, Arabic, passport spellings, other orders">${ico("search")}Name in other languages</button>` : ""}
+        ${(s.candidates || []).some((c) => c.status === "confirmed" && /^https?:/.test(c.url || "") && !c.confirmed_from_known) ? html`<button class="btn sm ghost" data-sj="recheck" title="Read every finding marked theirs again: gone, renamed, a new picture, other links or different text since it was confirmed">${ico("history")}Re-check findings</button>` : ""}
         ${(s.candidates || []).some((c) => c.status !== "rejected") ? html`<button class="btn sm ghost" data-sj="next-checks" title="The findings still in question, and the checks that could settle them, ranked">${ico("compare")}Next checks</button>` : ""}
         <label class="btn sm ghost" style="cursor:pointer">${ico("plus")}Photo<input type="file" accept="image/*" data-sj-photo hidden></label>
         <button class="btn sm ghost" data-sj="watch" title="Search again every week and raise an alert when new candidates turn up">${ico("eye")}${s.watch ? "Stop watching" : "Watch weekly"}</button>
@@ -529,6 +547,13 @@ export function initSubjects(root, changed) {
         return draw();
       }
       if (sj === "next-checks") return openNextChecks(path, current.candidates, () => reload(current.id));
+      if (sj === "recheck") {
+        btn.disabled = true;
+        toast("Re-checking what is marked theirs…", "info");
+        const r = await api.post(`${path}/recheck`).finally(() => { btn.disabled = false; });
+        toast(`${r.summary}${r.reopened.length ? `. ${r.reopened.length} sent back for a second review` : ""}`, r.reopened.length ? "info" : "success", 8000);
+        return reload(current.id);
+      }
       if (sj === "review") return openReview(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
       if (sj === "ask-review") {
         await api.post(`${path}/candidates/${enc(id)}/review/ask`, {});
