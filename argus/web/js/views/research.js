@@ -379,7 +379,7 @@ export function openChallenge(path, cand, onDone) {
 const STATUS = { answered: ["ok", "Answered"], no_results: ["", "No results"], failed: ["critical", "Did not answer"], not_asked: ["", "Not asked"] };
 const PLACE = { inside: ["ok", "in the period"], before: ["", "before"], after: ["warn", "after"], undated: ["", "undated"] };
 
-export function openCoverage(caseId, onSaved, { person = "" } = {}) {
+export function openCoverage(caseId, onSaved, { person = "", role = "", organisation = "" } = {}) {
   const root = modal("Check coverage", "Who held a role in a period, and what the sources can actually tell you. For each source: what it covers, whether it answered, and the years its results span. Results that repeat one account are grouped, and the gap the sources leave is named, with where to look next. A gap is not a negative finding.",
     html`<form id="cov-form" style="display:grid;gap:8px">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -396,7 +396,9 @@ export function openCoverage(caseId, onSaved, { person = "" } = {}) {
       <div id="cov-out" style="margin-top:12px" aria-live="polite"></div>`);
   const out = $("#cov-out", root);
   let result = null;
-  $("#cov-role", root).focus();
+  $("#cov-role", root).value = role;
+  $("#cov-org", root).value = organisation;
+  $(role && organisation ? "#cov-when" : "#cov-role", root).focus();
   $("#cov-form", root).addEventListener("submit", async (e) => {
     e.preventDefault();
     const when = $("#cov-when", root).value.trim();
@@ -440,4 +442,92 @@ export function openCoverage(caseId, onSaved, { person = "" } = {}) {
     const n = result?.next[Number(btn.dataset.covSearch)];
     if (n) openWindowSearch(caseId, onSaved, { fill: { query: n.query, since: n.since, until: n.until, news: !!n.news } });
   });
+}
+
+// ------------------------------------------------------------------ competing identity hypotheses
+const LEAD = { same: ["ok", "Same person"], namesake: ["critical", "A namesake"], unresolved: ["warn", "Unresolved"] };
+const STANDING = { leading: ["ok", "Leading"], open: ["", "Open"], weakened: ["critical", "Weakened"] };
+
+export function hypothesesPill(last) {
+  if (!last) return "";
+  const [tone, label] = LEAD[last.leading] || ["", last.leading];
+  return html`<span class="pill ${tone}" title="${last.why} (weighed ${dmy(last.at)} by ${last.by})">Hypotheses: ${label}</span>`;
+}
+
+export function openHypotheses(path, cand, onDone) {
+  const caseId = decodeURIComponent(path.split("/")[3]);
+  const hpath = `${path}/candidates/${enc(cand.id)}/hypotheses`;
+  const root = modal("Same person or a namesake?", "Three possibilities, side by side: the finding is theirs, it belongs to someone else with the same name, or it can't be told yet. Details a namesake could share (the name, the town, the employer) fit both and single out neither. Only what the person alone would have, or what differs from them, tells them apart.",
+    html`<p class="small"><b>${cand.label}</b> <span class="muted">(${cand.status === "confirmed" ? "marked theirs" : cand.status === "rejected" ? "marked not theirs" : "to review"})</span></p>
+      <form id="hy-form" style="display:grid;gap:8px">
+        <label>Who the namesake might be <span class="muted small">(optional, if you know of one)</span><input class="input" id="hy-other" maxlength="200" placeholder="Jane Doe, the nurse in Bristol" value="${cand.hypotheses?.other || ""}"></label>
+        <label class="check-row"><input type="checkbox" id="hy-save"> Keep the weighing as a note in this case</label>
+        <div><button class="btn primary" type="submit">${ico("search")}Weigh it</button></div></form>
+      <div id="hy-out" style="margin-top:12px" aria-live="polite"></div>`);
+  const out = $("#hy-out", root);
+  let r = null;
+  const list = (sign, label, items) => (items.length ? html`<div class="small"><b>${label}</b><ul style="margin:2px 0 6px;padding-left:18px">${items.map((x) => html`<li><span aria-hidden="true">${sign} </span>${x}</li>`)}</ul></div>` : "");
+  const draw = () => {
+    const [, label] = LEAD[r.leading];
+    const mine = r.evidence.filter((e) => e.kind === "analyst");
+    setHTML(out, html`<div class="callout ${r.leading === "same" ? "safe" : "warn"}" role="note"><div><b>Leading: ${label}.</b> ${r.why}${r.item_id ? html` <span class="pill ok">Kept as a case note</span>` : ""}</div></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px">${r.hypotheses.map((h) => { const [t, l] = STANDING[h.standing]; return html`<section class="card" style="padding:10px" aria-label="${h.label}">
+        <h3 class="small" style="margin:0 0 6px">${h.label} <span class="pill ${t}">${l}</span></h3>
+        ${list("+", "For it", h.for)}${list("=", "Fits it, and the other too", h.fits)}${list("−", "Against it", h.against)}
+        ${!h.for.length && !h.fits.length && !h.against.length ? html`<p class="muted small">Nothing yet.</p>` : ""}</section>`; })}</div>
+      ${r.missing.length ? html`<h3 class="small">What would tell them apart</h3><ol class="small" style="display:grid;gap:8px;padding-left:20px">${r.missing.map((m, i) => html`<li><b>${m.what}.</b> ${m.why} <span class="muted">${m.how}</span>
+        ${m.action?.kind === "coverage" ? html`<div style="margin-top:4px"><button class="btn sm" data-hy-coverage="${i}">${ico("search")}Check coverage: who held the role at ${m.action.organisation}</button></div>` : ""}</li>`)}</ol>` : ""}
+      <h3 class="small">Your evidence</h3>
+      ${mine.length ? html`<ul class="small" style="display:grid;gap:6px">${mine.map((e) => html`<li><span class="pill">${e.supports[0] === "same" ? "Same person" : e.supports[0] === "namesake" ? "Namesake" : "Unresolved"}, ${e.strength}</span> ${e.what}
+        ${e.source && safe(e.source) ? html` · ${ext(e.source, "source")}` : e.source ? html` · <span class="muted">${e.source}</span>` : ""} <span class="muted">(${e.from})</span>
+        <button class="btn sm ghost" data-hy-remove="${e.id}" aria-label="Remove: ${e.what}">${ico("trash")}Remove</button></li>`)}</ul>` : html`<p class="muted small">None yet: add what you found yourself, such as a register entry, a document or a conversation.</p>`}
+      <form id="hy-add" style="display:grid;gap:8px;margin-top:6px">
+        <label>Evidence<input class="input" id="hy-text" maxlength="500" placeholder="The 2019 staff page lists one Jane Doe, the chief nurse" required></label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <label style="flex:1;min-width:150px">It supports<select class="input" id="hy-supports"><option value="same">Same person</option><option value="namesake">A namesake</option><option value="unresolved">Can't tell yet</option></select></label>
+          <label style="flex:1;min-width:120px">Strength<select class="input" id="hy-strength"><option value="strong">Strong</option><option value="moderate" selected>Moderate</option><option value="weak">Weak</option></select></label>
+          <label style="flex:2;min-width:200px">Source <span class="muted small">(optional)</span><input class="input" id="hy-source" maxlength="2000" placeholder="https://… or an evidence id"></label>
+        </div>
+        <div><button class="btn" type="submit">${ico("plus")}Add evidence</button></div></form>`);
+  };
+  const run = async (body) => {
+    setHTML(out, html`<p class="muted small">Weighing…</p>`);
+    try {
+      r = await api.post(hpath, body);
+      draw();
+      onDone?.();
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  };
+  $("#hy-form", root).addEventListener("submit", (e) => {
+    e.preventDefault();
+    run({ other: $("#hy-other", root).value.trim(), save: $("#hy-save", root).checked });
+  });
+  on(root, "submit", "#hy-add", async (e) => {
+    e.preventDefault();
+    try {
+      r = await api.post(`${hpath}/evidence`, { text: $("#hy-text", root).value.trim(), supports: $("#hy-supports", root).value,
+        strength: $("#hy-strength", root).value, source: $("#hy-source", root).value.trim() });
+      draw();
+      toast("Evidence added", "success");
+      onDone?.();
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
+  });
+  on(root, "click", "[data-hy-remove]", async (_e, btn) => {
+    try {
+      r = await api.del(`${hpath}/evidence/${enc(btn.dataset.hyRemove)}`);
+      draw();
+      onDone?.();
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
+  });
+  on(root, "click", "[data-hy-coverage]", (_e, btn) => {
+    const m = r?.missing[Number(btn.dataset.hyCoverage)];
+    if (m) openCoverage(caseId, onDone, { person: r.person, role: m.action.role, organisation: m.action.organisation });
+  });
+  run({});
 }

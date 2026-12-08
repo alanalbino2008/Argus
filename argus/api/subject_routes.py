@@ -1476,12 +1476,148 @@ async def challenge_candidate(case_id: str, subject_id: str, candidate_id: str, 
         if latest is not None:
             latest["challenge"] = {"at": result["at"], "by": ws.principal.name, "verdict": result["verdict"],
                                    "summary": result["summary"], "against": len(result["against"]),
-                                   "weak": len(result["weak"]), "item_id": result.get("item_id")}  # fmt: skip
+                                   "weak": len(result["weak"]), "item_id": result.get("item_id"),
+                                   "namesakes": found["count"] if found else (latest.get("challenge") or {}).get("namesakes")}  # fmt: skip
 
     await request.app.state.subjects.change(subject_id, apply)
     await audit(request, ws.principal, "subject.challenge", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "verdict": result["verdict"],
                          "against": len(result["against"]), "namesakes": bool(query)})  # fmt: skip
+    return result
+
+
+# ---------------------------------------------------------------------------- competing identity hypotheses
+class HypothesesRequest(BaseModel):
+    other: str | None = Field(default=None, max_length=200, description="Who the namesake is, if known "
+                                                                       "(\"Jane Doe, the Bristol nurse\"); \"\" clears it")  # fmt: skip
+    save: bool = Field(default=False, description="Keep the weighing as a note in the case")
+
+
+class HypothesisEvidence(BaseModel):
+    text: str = Field(min_length=3, max_length=500, description="What the evidence is")
+    supports: str = Field(description="same, namesake or unresolved")
+    strength: str = Field(default="moderate", description="strong, moderate or weak")
+    source: str = Field(default="", max_length=2000, description="A web address, or an item or evidence id in the case")
+
+
+async def _hypotheses(request: Request, ws: WorkspaceContext, case_id: str, subject_id: str, candidate_id: str,
+                      change: Any = None) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:  # fmt: skip
+    """The case, the subject and the candidate (after ``change``, applied to its stored hypotheses)."""
+    case, subject = await _subject(request, ws, case_id, subject_id)
+    if change is not None:
+        _open(case)
+        missing: list[bool] = []
+
+        def apply(row: SubjectRow, d: dict[str, Any]) -> None:
+            cand = (d.get("candidates") or {}).get(candidate_id)
+            if cand is None:
+                missing.append(True)
+                return
+            change(cand.setdefault("hypotheses", {}))
+
+        await request.app.state.subjects.change(subject_id, apply)
+        if missing:
+            raise HTTPException(status_code=404, detail="Candidate not found")
+    data = await request.app.state.subjects.data(subject_id) or {}
+    cand = (data.get("candidates") or {}).get(candidate_id)
+    if cand is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    return case, subject, data
+
+
+async def _keep_leading(request: Request, ws: WorkspaceContext, case_id: str, subject_id: str, candidate_id: str,
+                        result: dict[str, Any]) -> None:  # fmt: skip
+    """Keep which possibility leads on the finding, shown next to it."""
+    last = {"leading": result["leading"], "why": result["why"], "at": datetime.now(timezone.utc).isoformat(),
+            "by": ws.principal.name, "item_id": result.get("item_id")}  # fmt: skip
+    await _hypotheses(request, ws, case_id, subject_id, candidate_id, lambda h: h.update(last=last))
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/hypotheses")
+async def weigh_hypotheses(case_id: str, subject_id: str, candidate_id: str, body: HypothesesRequest,
+                           request: Request, ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Weigh a finding against three possibilities, kept side by side: it is the person's, a namesake's, or
+    can't be told yet. Each piece of evidence says which it supports and which it weakens, and what is still
+    missing to tell the person from a namesake is listed."""
+    from argus.intel import hypotheses as H
+
+    other = None if body.other is None else " ".join(body.other.split())
+    case, subject, data = await _hypotheses(
+        request, ws, case_id, subject_id, candidate_id,
+        (lambda h: h.update(other=other)) if other is not None else None,
+    )  # fmt: skip
+    if body.save:
+        _open(case)
+    cand = data["candidates"][candidate_id]
+    result = H.weigh(cand, data, subject["name"])
+    now = datetime.now(timezone.utc)
+    if body.save:
+        title, text = H.as_note(result, now.date())
+        item = await request.app.state.cases.add_item(
+            case_id, by=ws.principal.name, kind="note", title=title, body=text,
+            data={"hypotheses": {"subject": subject_id, "candidate": candidate_id, "leading": result["leading"],
+                                 "weights": result["weights"], "missing": [m["what"] for m in result["missing"]]}},
+        )  # fmt: skip
+        result["item_id"] = item["id"]
+    if case["status"] == "open":
+        await _keep_leading(request, ws, case_id, subject_id, candidate_id, result)
+    await audit(request, ws.principal, "subject.hypotheses", subject_id,
+                details={"case": case_id, "candidate": candidate_id, "leading": result["leading"],
+                         "saved": body.save})  # fmt: skip
+    return result
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/hypotheses/evidence", status_code=201)
+async def add_hypothesis_evidence(case_id: str, subject_id: str, candidate_id: str, body: HypothesisEvidence,
+                                  request: Request, ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Add evidence of the analyst's own (a register entry, a document, a conversation) for one possibility."""
+    from argus.intel import hypotheses as H
+
+    try:
+        item = H.new_evidence(body.text, body.supports, body.strength, body.source, by=ws.principal.name,
+                              at=datetime.now(timezone.utc).isoformat(), eid=f"hx_{secrets.token_hex(6)}")  # fmt: skip
+    except H.EvidenceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    full: list[bool] = []
+
+    def add(h: dict[str, Any]) -> None:
+        items = h.setdefault("evidence", [])
+        if len(items) >= H.MAX_EVIDENCE:
+            full.append(True)
+            return
+        items.append(item)
+
+    _, subject, data = await _hypotheses(request, ws, case_id, subject_id, candidate_id, add)
+    if full:
+        raise HTTPException(status_code=409, detail=f"At most {H.MAX_EVIDENCE} pieces of evidence per finding")
+    await audit(request, ws.principal, "subject.hypothesis_evidence", subject_id,
+                details={"case": case_id, "candidate": candidate_id, "supports": item["supports"],
+                         "strength": item["strength"], "action": "add"})  # fmt: skip
+    result = H.weigh(data["candidates"][candidate_id], data, subject["name"])
+    await _keep_leading(request, ws, case_id, subject_id, candidate_id, result)
+    return {**result, "added": item["id"]}
+
+
+@router.delete("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/hypotheses/evidence/{evidence_id}")
+async def remove_hypothesis_evidence(case_id: str, subject_id: str, candidate_id: str, evidence_id: str,
+                                     request: Request, ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Take back a piece of the analyst's own evidence."""
+    from argus.intel import hypotheses as H
+
+    gone: list[bool] = []
+
+    def drop(h: dict[str, Any]) -> None:
+        before = h.get("evidence") or []
+        h["evidence"] = [e for e in before if e["id"] != evidence_id]
+        gone.append(len(h["evidence"]) < len(before))
+
+    _, subject, data = await _hypotheses(request, ws, case_id, subject_id, candidate_id, drop)
+    if not any(gone):
+        raise HTTPException(status_code=404, detail="Evidence not found")
+    await audit(request, ws.principal, "subject.hypothesis_evidence", subject_id,
+                details={"case": case_id, "candidate": candidate_id, "evidence": evidence_id, "action": "remove"})  # fmt: skip
+    result = H.weigh(data["candidates"][candidate_id], data, subject["name"])
+    await _keep_leading(request, ws, case_id, subject_id, candidate_id, result)
     return result
 
 

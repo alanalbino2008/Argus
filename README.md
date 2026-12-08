@@ -587,6 +587,11 @@ the addresses published on a website) and it follows the money.
   count once), the gap the sources leave, and where to look next, the body's own archived records first;
   passages read against the question say who they name in the role
   ([`docs/explained/159-coverage.md`](docs/explained/159-coverage.md)).
+- **Same person or a namesake?**: each finding weighed against three possibilities kept side by side (theirs, a
+  namesake's, can't tell yet). Details a namesake could share fit both; only what the person alone would have,
+  or what differs from them, tells them apart. It names the distinction still missing, such as who held which
+  role at the employer on a date, and takes the analyst's own evidence
+  ([`docs/explained/160-competing-hypotheses.md`](docs/explained/160-competing-hypotheses.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

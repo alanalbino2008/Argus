@@ -6,7 +6,7 @@ import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, confirmDialog, dmy, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
-import { challengePill, openChallenge, openDocumentReader } from "./research.js";
+import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openHypotheses } from "./research.js";
 
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
 const safeUrl = (u) => /^https?:\/\//.test(u || "");
@@ -160,7 +160,7 @@ function candidateRow(c) {
   return html`<div class="cand ${c.status}">
     <div class="score ${c.verdict || ""}" style="--v:${Math.max(0, Math.min(100, c.score ?? 0))}" role="img" aria-label="Score ${c.score ?? 0} out of 100: ${shownAs}"><span>${c.score ?? "–"}</span></div>
     <div style="min-width:0">
-      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}</div>
+      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}</div>
       <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
       ${c.agree?.length || c.conflict?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}</div>` : ""}
       ${(c.contact_evidence || []).map((e) => html`<div class="cand-sub">${e.field.replace("_", " ")}: <q>${e.quote}</q></div>`)}
@@ -182,6 +182,7 @@ function candidateRow(c) {
         <button class="btn sm" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">${ico("x")}Not theirs</button>` : ""}
       ${canEdit() && c.status === "confirmed" ? html`<button class="btn sm ghost" data-sj="withdraw" data-id="${c.id}">Withdraw attribution</button>` : ""}
       ${canEdit() && c.status !== "rejected" ? html`<button class="btn sm ghost" data-sj="challenge" data-id="${c.id}" title="Look for the evidence that would show this is wrong">${ico("alert")}Challenge</button>` : ""}
+      ${canEdit() ? html`<button class="btn sm ghost" data-sj="hypotheses" data-id="${c.id}" title="Is it theirs, a namesake's, or can't it be told yet?">${ico("compare")}Same person?</button>` : ""}
       ${canEdit() && c.status === "rejected" ? html`<button class="btn sm ghost" data-sj="reopen" data-id="${c.id}">Undo</button>` : ""}
       ${canEdit() && c.status !== "rejected" && safeUrl(c.url) && (c.kind === "page" || c.facts?.mention_kind) ? html`<button class="btn sm ghost" data-sj="passage" data-id="${c.id}" title="Preserve the page or PDF and show the passages that mention them, with page and section">${ico("report")}Find the passage</button>` : ""}
       ${canEdit() && c.status === "confirmed" && ["profile", "record", "page"].includes(c.kind) ? html`<button class="btn sm ghost" data-sj="read" data-id="${c.id}" title="Claude reads this account and lists what it says about them, each with the exact words, for you to tick">${ico("sparkle")}${c.read ? "Read again" : "Read with Claude"}</button>` : ""}</div>
@@ -521,6 +522,7 @@ export function initSubjects(root, changed) {
         toast(current.variants_added ? `${current.variants_added} variant${current.variants_added === 1 ? "" : "s"} of their name to review, at the top` : "No new variants: every one is already known or dismissed", current.variants_added ? "success" : "info", 6000);
         return draw();
       }
+      if (sj === "hypotheses") return openHypotheses(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
       if (sj === "challenge") return openChallenge(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
       if (sj === "reopen") { current = await api.post(`${path}/candidates/${enc(id)}/reopen`); return draw(); }
     } catch (err) { toast(err.message, "error", 8000); }

@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.164.0] — Same person or a namesake?
+
+### Added
+- **Same person?** (People tab, on every finding): weighs a finding against three possibilities kept side by
+  side:
+  - it is the person's;
+  - it is a namesake's (someone else with the same name, described if known);
+  - it can't be told yet.
+
+  Each piece of evidence is sorted by what it can tell apart:
+  - what a namesake could share (the name, town, employer, school, time zone) fits both;
+  - what only the person would have (a known email or phone, a link to or from a confirmed account, the same
+    photo) supports "theirs" and weakens "a namesake";
+  - what differs from them (year of birth, town, time zone, name) supports "a namesake" and weakens "theirs".
+
+  It says which possibility leads and why. It lists what would still tell them apart, most telling first; when
+  the employer is shared, that is who held which role there and when, with Check coverage filled in. Analysts
+  can add their own evidence with its strength and source. The leading possibility is shown on the finding.
+  API: `POST /api/cases/{id}/subjects/{sid}/candidates/{cid}/hypotheses`, plus `.../hypotheses/evidence`.
+
+### Changed
+- **Check coverage** can open with the role and organisation filled in.
+- **Challenge** keeps its namesake count on the finding, so the weighing can use it.
+
 ## [1.163.0] — Checking coverage
 
 ### Added
