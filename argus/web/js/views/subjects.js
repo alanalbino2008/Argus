@@ -6,7 +6,7 @@ import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, confirmDialog, dmy, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
-import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openHypotheses, openNextChecks, openReview, reviewPill } from "./research.js";
+import { challengePill, gradePill, hypothesesPill, openChallenge, openDocumentReader, openGrading, openHypotheses, openNextChecks, openReview, reviewPill } from "./research.js";
 
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
 const safeUrl = (u) => /^https?:\/\//.test(u || "");
@@ -176,7 +176,7 @@ function candidateRow(c) {
   return html`<div class="cand ${c.status}">
     <div class="score ${c.verdict || ""}" style="--v:${Math.max(0, Math.min(100, c.score ?? 0))}" role="img" aria-label="Score ${c.score ?? 0} out of 100: ${shownAs}"><span>${c.score ?? "–"}</span></div>
     <div style="min-width:0">
-      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}${c.status === "confirmed" ? reviewPill(c.review) : ""}${c.status === "confirmed" ? recheckPill(c.recheck) : ""}</div>
+      <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}${c.status === "confirmed" ? reviewPill(c.review) : ""}${c.status === "confirmed" ? recheckPill(c.recheck) : ""}${c.status === "confirmed" ? gradePill(c.graded) : ""}</div>
       <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
       ${c.agree?.length || c.conflict?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}</div>` : ""}
       ${(c.contact_evidence || []).map((e) => html`<div class="cand-sub">${e.field.replace("_", " ")}: <q>${e.quote}</q></div>`)}
@@ -198,6 +198,7 @@ function candidateRow(c) {
       ${canEdit() && c.status === "open" ? html`<button class="btn sm primary" data-sj="confirm" data-id="${c.id}" title="It is theirs: add it to the known details and the case">${ico("check")}Theirs</button>
         <button class="btn sm" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">${ico("x")}Not theirs</button>` : ""}
       ${canEdit() && c.status === "confirmed" ? html`<button class="btn sm ghost" data-sj="withdraw" data-id="${c.id}">Withdraw attribution</button>` : ""}
+      ${c.status === "confirmed" ? html`<button class="btn sm ghost" data-sj="grade" data-id="${c.id}" title="How reliable the source is (A to F) and how credible it is that it is theirs (1 to 6)">${ico("check")}Grade ${c.graded?.code || ""}</button>` : ""}
       ${c.status === "confirmed" && c.review?.state ? html`<button class="btn sm ${["pending", "disputed"].includes(c.review.state) && canEdit() ? "" : "ghost"}" data-sj="review" data-id="${c.id}" title="A second analyst's review before the case relies on it">${ico("check")}${["pending", "disputed"].includes(c.review.state) && canEdit() ? "Review" : "See the review"}</button>` : ""}
       ${canEdit() && c.status === "confirmed" && !["pending", "disputed"].includes(c.review?.state) ? html`<button class="btn sm ghost" data-sj="ask-review" data-id="${c.id}" title="Ask another analyst to review it before the case relies on it">Ask for a review</button>` : ""}
       ${canEdit() && c.status !== "rejected" ? html`<button class="btn sm ghost" data-sj="challenge" data-id="${c.id}" title="Look for the evidence that would show this is wrong">${ico("alert")}Challenge</button>` : ""}
@@ -554,6 +555,7 @@ export function initSubjects(root, changed) {
         toast(`${r.summary}${r.reopened.length ? `. ${r.reopened.length} sent back for a second review` : ""}`, r.reopened.length ? "info" : "success", 8000);
         return reload(current.id);
       }
+      if (sj === "grade") return openGrading(path, current.candidates.find((c) => c.id === id), canEdit(), () => reload(current.id));
       if (sj === "review") return openReview(path, current.candidates.find((c) => c.id === id), () => reload(current.id));
       if (sj === "ask-review") {
         await api.post(`${path}/candidates/${enc(id)}/review/ask`, {});

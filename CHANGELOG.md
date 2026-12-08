@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.169.0] — Grading findings
+
+### Added
+- **Grades on findings marked theirs**, as in the Admiralty (NATO) system: a letter for how reliable the
+  source is (A to F) and a number for how credible it is that the finding is theirs (1 to 6), such as **B2**.
+  - **Argus suggests both:** the letter from where the finding came from (register B, account C, breach D,
+    searched page D, unknown F); the number from the competing hypotheses (1 confirmed by two strong pieces of
+    evidence only they would have, down to 5 pointing to a namesake and 6 no evidence).
+  - **The analyst can set their own** with a reason (People tab → Grade). It is audited, kept beside the
+    suggestion, and shown in the person panel and the report.
+  - **Your own evidence** can carry its source's reliability: from a D or E source it counts for one step
+    less.
+  - **Ready to rely on?** warns when a finding the case relies on is graded 4, 5 or 6.
+- The case report has a **Grade** column for findings marked theirs, with a key to the codes.
+- API: `GET`, `PUT` and `DELETE /api/cases/{id}/subjects/{sid}/candidates/{cid}/grading`; `reliability` on
+  analyst evidence; audit action `subject.grading`.
+
 ## [1.168.0] — Re-checking findings
 
 ### Added

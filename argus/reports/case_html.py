@@ -23,6 +23,7 @@ from html import escape
 from typing import Any
 
 from argus import __version__
+from argus.intel import grading
 from argus.reports.case_pdf import CAVEAT, CONFIDENCE_COLOUR, RANGE
 
 MAX_TIMELINE = 3000
@@ -327,8 +328,18 @@ def _confirmed_row(c: dict[str, Any]) -> str:
         f"<tr><td><b>{e(c.get('label'))}</b><div class='small muted'>{e(c.get('platform') or c.get('kind'))}{where}</div></td>"
         f"<td>{e(c.get('score'))}/100</td><td class='small'>{e('; '.join(c.get('agree') or []) or '-')}{against}</td>"
         f"<td class='small'>{e(c.get('decided_by') or '')}<div class='muted'>{_when(c.get('decided_at'))}</div>{note}</td>"
-        f"{_review_cell(c)}</tr>"
+        f"{_review_cell(c)}{_grade_cell(c)}</tr>"
     )
+
+
+def _grade_cell(c: dict[str, Any]) -> str:
+    g = c.get("graded")
+    if not g:
+        return "<td class='small muted'>-</td>"
+    by = "suggested by Argus" if g["set_by"] == "Argus" else f"set by {e(g['set_by'])}"
+    why = f"<div>{e(g['why'])}</div>" if g.get("why") else ""
+    return (f"<td class='small'><b class='mono'>{e(g['code'])}</b><div>{e(g['reliability_label'])}; "
+            f"{e(g['credibility_label'].lower())}</div><div class='muted'>{by}</div>{why}</td>")  # fmt: skip
 
 
 def _person(p: dict[str, Any]) -> str:
@@ -350,7 +361,9 @@ def _person(p: dict[str, Any]) -> str:
     open_count = sum(1 for c in cands if c.get("status") == "open")
     rejected = sum(1 for c in cands if c.get("status") == "rejected")
     found = "".join(_confirmed_row(c) for c in confirmed)
-    head = "<tr><th>Found</th><th>Score</th><th>Why</th><th>Marked theirs by</th><th>Second review</th></tr>"
+    head = (
+        "<tr><th>Found</th><th>Score</th><th>Why</th><th>Marked theirs by</th><th>Second review</th><th>Grade</th></tr>"
+    )
     held = ""
     sections: tuple[tuple[str, list[dict[str, Any]], str], ...] = (
         ("Awaiting a second analyst", awaiting, "Marked theirs by one analyst; consequential, so not relied on "
@@ -383,7 +396,9 @@ def _people(people: list[dict[str, Any]] | None) -> str:
     return ("<h2>People researched</h2><p>What was known about each person, and what the investigators confirmed "
             "as theirs from the searches made from it, with the reasons. Scores are aids to judgement, not "
             "identifications. Consequential findings are relied on only once a second analyst has reviewed "
-            "them.</p>" + "".join(_person(p) for p in people))  # fmt: skip
+            "them.</p><p class='small muted'>Grades follow the Admiralty system: a letter for how reliable the "
+            "source is, a number for how credible it is that the finding is theirs. " + e(grading.legend())
+            + "</p>" + "".join(_person(p) for p in people))  # fmt: skip
 
 
 def _signature_note(signing: dict[str, str] | None) -> str:

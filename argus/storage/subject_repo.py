@@ -50,7 +50,10 @@ def as_dict(row: SubjectRow, *, candidates: bool = True) -> dict[str, Any]:
         "created_by": row.created_by, "created_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
     }  # fmt: skip
     if candidates:
-        out["candidates"] = cands
+        from argus.intel import grading
+
+        out["candidates"] = [{**c, "graded": grading.grade(c, data, row.name)} if c.get("status") == "confirmed" else c
+                             for c in cands]  # fmt: skip
     return out
 
 

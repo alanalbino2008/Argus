@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from argus.intel import grading as G
 from argus.intel import hypotheses as H
 from argus.intel import review as R
 
@@ -87,6 +88,14 @@ def _findings(person: dict[str, Any], captures: list[dict[str, Any]]) -> list[di
                                      "(nothing yet tells them from a namesake)")
                                   + ", and no second analyst has reviewed it.",
                                   "Weigh it (Same person?) and ask for a review.", action="review", **where))  # fmt: skip
+        own = cand.get("grading") or {}
+        if own.get("credibility") in ("4", "5", "6"):
+            code = f"{own.get('reliability')}{own['credibility']}"
+            out.append(_issue("graded_doubtful", WARNING,
+                              f"{cand.get('label')} is marked {person['name']}'s, but {own.get('by')} graded it {code}: "
+                              f"{G.CREDIBILITY[own['credibility']].lower()} that it is theirs ({own.get('why')}).",
+                              "Withdraw the attribution, or find what bears it out and grade it again.",
+                              action="grade", **where))  # fmt: skip
         recheck = cand.get("recheck") or {}
         if recheck.get("state") == "gone":
             kept = _preserved(cand, captures)

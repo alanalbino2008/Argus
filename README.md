@@ -613,6 +613,11 @@ the addresses published on a website) and it follows the money.
   against its preserved copy. A material change reopens the finding's second review and preserves the page as
   it is now. A finding gone twice in a row is reported gone
   ([`docs/explained/164-recheck.md`](docs/explained/164-recheck.md)).
+- **Grading** (Admiralty/NATO): every finding marked theirs carries a grade, such as **B2**: a letter for how
+  reliable the source is (A to F) and a number for how credible it is that the finding is theirs (1 to 6).
+  Argus suggests both from the source and the competing hypotheses; an analyst can set their own with a reason,
+  and the report shows it. Evidence from a D or E source counts for less
+  ([`docs/explained/165-grading.md`](docs/explained/165-grading.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

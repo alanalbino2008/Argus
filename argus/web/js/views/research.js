@@ -491,7 +491,7 @@ export function openHypotheses(path, cand, onDone) {
         <p class="muted small">Nothing is fetched until you choose. When you have done a check, record what it showed: it is added to the evidence.</p>
         <ol class="small" style="display:grid;gap:10px;padding-left:20px">${r.checks.map((c, i) => checkView(c, i, true))}</ol>` : ""}
       <h3 class="small">Your evidence</h3>
-      ${mine.length ? html`<ul class="small" style="display:grid;gap:6px">${mine.map((e) => html`<li><span class="pill">${e.supports[0] === "same" ? "Same person" : e.supports[0] === "namesake" ? "Namesake" : "Unresolved"}, ${e.strength}</span> ${e.what}
+      ${mine.length ? html`<ul class="small" style="display:grid;gap:6px">${mine.map((e) => html`<li><span class="pill">${e.supports[0] === "same" ? "Same person" : e.supports[0] === "namesake" ? "Namesake" : "Unresolved"}, ${e.strength}${e.reliability ? `, source ${e.reliability}` : ""}</span> ${e.what}
         ${e.source && safe(e.source) ? html` · ${ext(e.source, "source")}` : e.source ? html` · <span class="muted">${e.source}</span>` : ""} <span class="muted">(${e.from})</span>
         <button class="btn sm ghost" data-hy-remove="${e.id}" aria-label="Remove: ${e.what}">${ico("trash")}Remove</button></li>`)}</ul>` : html`<p class="muted small">None yet: add what you found yourself, such as a register entry, a document or a conversation.</p>`}
       <form id="hy-add" style="display:grid;gap:8px;margin-top:6px">
@@ -500,6 +500,7 @@ export function openHypotheses(path, cand, onDone) {
           <label style="flex:1;min-width:150px">It supports<select class="input" id="hy-supports"><option value="same">Same person</option><option value="namesake">A namesake</option><option value="unresolved">Can't tell yet</option></select></label>
           <label style="flex:1;min-width:120px">Strength<select class="input" id="hy-strength"><option value="strong">Strong</option><option value="moderate" selected>Moderate</option><option value="weak">Weak</option></select></label>
           <label style="flex:2;min-width:200px">Source <span class="muted small">(optional)</span><input class="input" id="hy-source" maxlength="2000" placeholder="https://… or an evidence id"></label>
+          <label style="flex:1;min-width:150px">Source reliability <span class="muted small">(optional)</span><select class="input" id="hy-reliability" title="A source graded D or E counts for one step less"><option value="">Not graded</option>${Object.entries(RELIABILITY).map(([k, l]) => html`<option value="${k}">${k}: ${l}</option>`)}</select></label>
         </div>
         <div><button class="btn" type="submit">${ico("plus")}Add evidence</button></div></form>`);
   };
@@ -521,7 +522,8 @@ export function openHypotheses(path, cand, onDone) {
     e.preventDefault();
     try {
       r = await api.post(`${hpath}/evidence`, { text: $("#hy-text", root).value.trim(), supports: $("#hy-supports", root).value,
-        strength: $("#hy-strength", root).value, source: $("#hy-source", root).value.trim() });
+        strength: $("#hy-strength", root).value, source: $("#hy-source", root).value.trim(),
+        reliability: $("#hy-reliability", root).value });
       draw();
       toast("Evidence added", "success");
       onDone?.();
@@ -589,6 +591,64 @@ export async function openNextChecks(path, candidates, onDone) {
 
 // ------------------------------------------------------------------ a second analyst's review
 const REVIEW = { pending: ["warn", "Awaiting review"], agreed: ["ok", "Reviewed"], disputed: ["critical", "Disputed"], upheld: ["ok", "Upheld on review"], overturned: ["critical", "Overturned"] };
+
+const RELIABILITY = { A: "Completely reliable", B: "Usually reliable", C: "Fairly reliable", D: "Not usually reliable", E: "Unreliable", F: "Can't be judged" };
+const CREDIBILITY = { 1: "Confirmed by other sources", 2: "Probably true", 3: "Possibly true", 4: "Doubtful", 5: "Improbable", 6: "Can't be judged" };
+
+/** A finding's Admiralty grade: source reliability (A-F) and credibility that it is theirs (1-6). */
+export function gradePill(g) {
+  if (!g?.code) return "";
+  const tone = ["1", "2"].includes(g.credibility) ? "ok" : ["4", "5"].includes(g.credibility) ? "warn" : "";
+  return html`<span class="pill ${tone}" title="Source: ${g.reliability_label}. That it is theirs: ${g.credibility_label.toLowerCase()}. ${g.set_by === "Argus" ? "Suggested by Argus" : `Set by ${g.set_by}`}">Grade ${g.code}</span>`;
+}
+
+export function openGrading(path, cand, canEditGrade, onDone) {
+  const gpath = `${path}/candidates/${enc(cand.id)}/grading`;
+  const root = modal("Grade", "Two separate questions, as intelligence reports grade them: how reliable the source is (A to F), and how credible it is that the finding is theirs (1 to 6). A reliable register can still list a namesake.",
+    html`<div id="gr-out" aria-live="polite"><p class="muted small">Loading…</p></div>`);
+  const out = $("#gr-out", root);
+  const draw = (g) => {
+    const s = g.suggested;
+    setHTML(out, html`<p class="small"><b style="word-break:break-all">${cand.label}</b></p>
+      <p class="small">Grade <b class="mono">${g.code}</b>: ${g.reliability_label}; ${g.credibility_label.toLowerCase()}. <span class="muted">${g.set_by === "Argus" ? "Suggested by Argus." : html`Set by ${g.set_by}, ${dmy(g.at)}: ${g.why}`}</span></p>
+      <div class="callout" role="note"><div class="small"><b>Argus suggests ${s.code}.</b> ${s.reliability}: ${s.why_reliability} ${s.credibility}: ${s.why_credibility}</div></div>
+      ${canEditGrade ? html`<form id="gr-form" style="display:grid;gap:8px;margin-top:10px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <label style="flex:1;min-width:180px">Source reliability<select class="input" id="gr-rel">${Object.entries(RELIABILITY).map(([k, l]) => html`<option value="${k}" ${k === g.reliability ? "selected" : ""}>${k}: ${l}</option>`)}</select></label>
+          <label style="flex:1;min-width:180px">That it is theirs<select class="input" id="gr-cred">${Object.entries(CREDIBILITY).map(([k, l]) => html`<option value="${k}" ${k === g.credibility ? "selected" : ""}>${k}: ${l}</option>`)}</select></label>
+        </div>
+        <label>Why <span class="muted small">(shown in the report)</span><textarea class="input" id="gr-why" rows="2" maxlength="500" required minlength="10" placeholder="The register is the regulator's own; the entry gives the known year of birth.">${g.set_by === "Argus" ? "" : g.why}</textarea></label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">${ico("check")}Set this grade</button>${g.set_by !== "Argus" ? html`<button class="btn ghost" type="button" id="gr-clear">Use Argus's suggestion</button>` : ""}</div></form>` : ""}`);
+  };
+  const done = (g, msg) => {
+    draw(g);
+    toast(msg, "success");
+    onDone?.();
+  };
+  on(root, "submit", "#gr-form", async (e) => {
+    e.preventDefault();
+    try {
+      done(await api.put(gpath, { reliability: $("#gr-rel", root).value, credibility: $("#gr-cred", root).value, why: $("#gr-why", root).value.trim() }), "Grade set");
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
+  });
+  on(root, "click", "#gr-clear", async () => {
+    try {
+      done(await api.del(gpath), "Back to Argus's suggestion");
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
+  });
+  (async () => {
+    try {
+      const g = await api.get(gpath);
+      draw(g);
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  })();
+}
 
 export function reviewPill(r) {
   if (!r?.state) return "";
@@ -675,7 +735,7 @@ export async function openReviews(caseId, onDone) {
 }
 
 // ------------------------------------------------------------------ is the case ready to rely on?
-const FIX_BUTTON = { review: "Open the review", capture: "Capture the page", coverage: "Check coverage", history: "Page history" };
+const FIX_BUTTON = { review: "Open the review", capture: "Capture the page", coverage: "Check coverage", history: "Page history", grade: "See the grade" };
 
 export async function openReadiness(caseId, { closing = false, onClosed, onCapture, onDone } = {}) {
   const root = modal(closing ? "Close the case?" : "Ready to rely on?", "One check before a report goes out or the case is closed: second reviews of consequential findings, preserved pages, the evidence's fingerprints, findings not shown to be theirs, and coverage gaps.",
@@ -718,6 +778,7 @@ export async function openReadiness(caseId, { closing = false, onClosed, onCaptu
     const x = issues[Number(btn.dataset.rdFix)];
     if (!x) return;
     if (x.action === "review") return openReview(`/api/cases/${enc(caseId)}/subjects/${enc(x.subject)}`, { id: x.candidate }, () => { load(); onDone?.(); });
+    if (x.action === "grade") return openGrading(`/api/cases/${enc(caseId)}/subjects/${enc(x.subject)}`, { id: x.candidate, label: x.label }, true, () => { load(); onDone?.(); });
     if (x.action === "coverage") return openCoverage(caseId, onDone, { person: x.person || "" });
     if (x.action === "capture") { root.remove(); return onCapture?.(x.url); }
     if (x.action === "history") return openPageHistory(caseId, onDone, x.url || "");

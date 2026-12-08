@@ -1518,6 +1518,7 @@ class HypothesisEvidence(BaseModel):
     supports: str = Field(description="same, namesake or unresolved")
     strength: str = Field(default="moderate", description="strong, moderate or weak")
     source: str = Field(default="", max_length=2000, description="A web address, or an item or evidence id in the case")
+    reliability: str = Field(default="", max_length=1, description="How reliable its source is, A to F (optional)")
 
 
 async def _hypotheses(request: Request, ws: WorkspaceContext, case_id: str, subject_id: str, candidate_id: str,
@@ -1615,7 +1616,8 @@ async def add_hypothesis_evidence(case_id: str, subject_id: str, candidate_id: s
 
     try:
         item = H.new_evidence(body.text, body.supports, body.strength, body.source, by=ws.principal.name,
-                              at=datetime.now(timezone.utc).isoformat(), eid=f"hx_{secrets.token_hex(6)}")  # fmt: skip
+                              at=datetime.now(timezone.utc).isoformat(), eid=f"hx_{secrets.token_hex(6)}",
+                              reliability=body.reliability)  # fmt: skip
     except H.EvidenceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     full: list[bool] = []
@@ -1741,6 +1743,78 @@ async def case_reviews(case_id: str, request: Request, ws: WorkspaceContext = VI
     rows.sort(key=lambda r: (order.get(r["state"], 2), not r["can_review"], r["person"], str(r["label"])))
     return {"reviews": rows, "awaiting": sum(1 for r in rows if r["state"] in R.OPEN),
             "yours": sum(1 for r in rows if r["can_review"])}  # fmt: skip
+
+
+class GradeBody(BaseModel):
+    reliability: str = Field(min_length=1, max_length=1, description="Source reliability, A to F")
+    credibility: str = Field(min_length=1, max_length=1, description="Credibility that it is theirs, 1 to 6")
+    why: str = Field(min_length=1, max_length=500, description="Why this grade")
+
+
+@router.get("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/grading")
+async def get_grading(case_id: str, subject_id: str, candidate_id: str, request: Request,
+                      ws: WorkspaceContext = VIEWER):  # fmt: skip
+    """A finding's grade: how reliable its source is (A to F) and how credible it is that it is theirs (1 to 6),
+    as Argus suggests it and as the analyst set it."""
+    from argus.intel import grading as G
+
+    _, subject = await _subject(request, ws, case_id, subject_id)
+    data = await request.app.state.subjects.data(subject_id) or {}
+    cand = (data.get("candidates") or {}).get(candidate_id)
+    if cand is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    return {
+        **G.grade(cand, data, subject["name"]),
+        "scales": {"reliability": G.RELIABILITY, "credibility": G.CREDIBILITY},
+    }
+
+
+async def _set_grading(request: Request, ws: WorkspaceContext, case_id: str, subject_id: str, candidate_id: str,
+                       own: dict[str, Any] | None) -> dict[str, Any]:  # fmt: skip
+    from argus.intel import grading as G
+
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    before: list[str] = []
+
+    def apply(row: SubjectRow, data: dict[str, Any]) -> dict[str, Any] | None:
+        cand = data["candidates"].get(candidate_id)
+        if cand is None:
+            return None
+        before.append(G.grade(cand, data, row.name)["code"])
+        if own is None:
+            cand.pop("grading", None)
+        else:
+            cand["grading"] = own
+        return G.grade(cand, data, row.name)
+
+    _, graded = await request.app.state.subjects.change(subject_id, apply)
+    if graded is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    await audit(request, ws.principal, "subject.grading", subject_id,
+                details={"case": case_id, "candidate": candidate_id, "from": before[0], "to": graded["code"],
+                         "action": "clear" if own is None else "set"})  # fmt: skip
+    return graded
+
+
+@router.put("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/grading")
+async def set_grading(case_id: str, subject_id: str, candidate_id: str, body: GradeBody, request: Request,
+                      ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Set the analyst's own grade for a finding, with the reason. It is what reports show."""
+    from argus.intel import grading as G
+
+    try:
+        own = G.own_grade(body.reliability, body.credibility, body.why, by=ws.principal.name, at=_now())
+    except G.GradingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await _set_grading(request, ws, case_id, subject_id, candidate_id, own)
+
+
+@router.delete("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/grading")
+async def clear_grading(case_id: str, subject_id: str, candidate_id: str, request: Request,
+                        ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Go back to the grade Argus suggests."""
+    return await _set_grading(request, ws, case_id, subject_id, candidate_id, None)
 
 
 @router.get("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/review")

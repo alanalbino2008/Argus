@@ -37,7 +37,7 @@ from datetime import date
 from typing import Any
 
 from argus.core.dates import dmy
-from argus.intel import disconfirm
+from argus.intel import disconfirm, grading
 
 HYPOTHESES = ("same", "namesake", "unresolved")
 WEIGHT = {"strong": 3, "moderate": 2, "weak": 1}
@@ -123,9 +123,11 @@ def evidence(cand: dict[str, Any], data: dict[str, Any]) -> list[dict[str, Any]]
                     "weakens": []})  # fmt: skip
     for e in (cand.get("hypotheses") or {}).get("evidence") or []:
         other = [h for h in ("same", "namesake") if h != e["supports"]]
-        out.append({"what": e["text"], "kind": "analyst", "strength": e["strength"], "from": f"{e['by']}, {dmy(e['at'])}",
-                    "supports": [e["supports"]], "weakens": other if e["supports"] != "unresolved" else [],
-                    "id": e["id"], "source": e.get("source") or ""})  # fmt: skip
+        reliability = e.get("reliability") or ""
+        out.append({"what": e["text"], "kind": "analyst", "strength": grading.weaker(e["strength"], reliability),
+                    "from": f"{e['by']}, {dmy(e['at'])}", "supports": [e["supports"]],
+                    "weakens": other if e["supports"] != "unresolved" else [],
+                    "id": e["id"], "source": e.get("source") or "", "reliability": reliability})  # fmt: skip
     return out
 
 
@@ -234,7 +236,8 @@ def weigh(cand: dict[str, Any], data: dict[str, Any], person: str) -> dict[str, 
             "hypotheses": hypotheses, "evidence": items, "missing": distinctions(cand, known, items, person)}  # fmt: skip
 
 
-def new_evidence(text: str, supports: str, strength: str, source: str, *, by: str, at: str, eid: str) -> dict[str, Any]:
+def new_evidence(text: str, supports: str, strength: str, source: str, *, by: str, at: str, eid: str,
+                 reliability: str = "") -> dict[str, Any]:  # fmt: skip
     """An analyst's own piece of evidence for one of the possibilities."""
     text = " ".join(str(text or "").split())[:500]
     if len(text) < 3:
@@ -246,7 +249,13 @@ def new_evidence(text: str, supports: str, strength: str, source: str, *, by: st
     source = str(source or "").strip()[:2000]
     if source and not re.match(r"^(https?://\S+|it_[\w-]+|ev_[\w-]+)$", source):
         raise EvidenceError("Source: a web address, or an item or evidence id in the case")
-    return {"id": eid, "text": text, "supports": supports, "strength": strength, "source": source, "by": by, "at": at}
+    reliability = str(reliability or "").upper().strip()
+    if reliability and reliability not in grading.RELIABILITY:
+        raise EvidenceError("Source reliability: a letter from A to F, or none")
+    out = {"id": eid, "text": text, "supports": supports, "strength": strength, "source": source, "by": by, "at": at}
+    if reliability:
+        out["reliability"] = reliability  # D or E: it counts for one step less
+    return out
 
 
 LEADING_TEXT = {"same": "Same person", "namesake": "A namesake", "unresolved": "Unresolved"}
