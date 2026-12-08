@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import datetime, timezone
+from typing import Any
 
 import anyio
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
@@ -12,6 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from argus.api.case_routes import _case, _repo
 from argus.api.deps import WorkspaceContext, audit, in_workspace, throttle
 from argus.api.map_routes import _scans, _timeline
+from argus.intel import readiness
 from argus.intel.relationships import analyse, entity_nodes, link_edges
 from argus.reports import signing
 from argus.reports.case_html import case_report_html
@@ -22,6 +24,31 @@ router = APIRouter(prefix="/api", tags=["cases"])
 VIEWER = Depends(in_workspace(Role.VIEWER))
 MAX_VERIFY_BYTES = 16 * 1024 * 1024  # a case report with thousands of entries is a few MB
 _verify_limiter = SlidingWindowLimiter(limit=30, window=60, name="case_report_verify")
+
+
+async def readiness_of(request: Request, case_id: str, items: list[dict[str, Any]] | None = None,
+                       captures: list[dict[str, Any]] | None = None) -> dict[str, Any]:  # fmt: skip
+    """Whether the case is ready to rely on (see :mod:`argus.intel.readiness`)."""
+    repo = _repo(request)
+    if items is None:
+        items = await repo.items(case_id)
+    if captures is None:
+        captures = [{**c, "integrity": await repo.verify(c["id"])} for c in await repo.captures(case_id)]
+    subjects = request.app.state.subjects
+    people = [{"id": s["id"], "name": s["name"], "data": await subjects.data(s["id"]) or {}}
+              for s in await subjects.for_case(case_id)]  # fmt: skip
+    return readiness.assess(people, items, captures, datetime.now(timezone.utc).isoformat())
+
+
+@router.get("/cases/{case_id}/readiness")
+async def case_readiness(case_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """Is the case ready to rely on? What must be cleared first (findings awaiting or failing a second review,
+    altered evidence), and what a reader should know (pages never preserved, coverage gaps, findings not shown
+    to be theirs), each with what to do."""
+    case = await _case(request, ws, case_id)
+    items = await _repo(request).items(case_id)
+    result = await readiness_of(request, case_id, items)
+    return {**result, "status": case["status"], "closed_before_ready": readiness.override(items)}
 
 
 async def report_signer(request: Request) -> signing.ReportSigner:
@@ -60,19 +87,21 @@ async def case_report(case_id: str, request: Request, ws: WorkspaceContext = VIE
     scans = await _scans(request, items)
     subjects = request.app.state.subjects
     people = [p for p in [await subjects.get(s["id"], case_id) for s in await subjects.for_case(case_id)] if p]
+    ready = await readiness_of(request, case_id, items, captures)
     generated_at = datetime.now(timezone.utc)
     signer = await report_signer(request)
     page = await anyio.to_thread.run_sync(
         lambda: case_report_html(
             case, items=items, captures=captures, network=network, timeline=timeline,
             scans=scans, by=ws.principal.name, generated_at=generated_at,
-            signing={"tags": signer.tags(), "key_id": signer.key_id}, people=people,
+            signing={"tags": signer.tags(), "key_id": signer.key_id}, people=people, readiness=ready,
         )
     )  # fmt: skip
     data = signer.sign(page).encode()
     digest = hashlib.sha256(data).hexdigest()
     await audit(request, ws.principal, "case.report", case_id,
-                details={"sha256": digest, "bytes": len(data), "key_id": signer.key_id, "captures": len(captures), "entries": len(timeline)})  # fmt: skip
+                details={"sha256": digest, "bytes": len(data), "key_id": signer.key_id, "captures": len(captures), "entries": len(timeline),
+                         "ready": ready["ready"], "blocking": ready["blocking"]})  # fmt: skip
     name = f"argus-case-{_slug(case['title'])}-{generated_at:%Y%m%d}.html"
     return Response(data, media_type="text/html; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="{name}"', "X-Argus-Report-SHA256": digest,

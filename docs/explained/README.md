@@ -161,3 +161,4 @@ designed that way, and how it was tested. Newest last.
 | 160 | [Same person or a namesake? Competing identity hypotheses](160-competing-hypotheses.md) |
 | 161 | [The next check, ranked by what it could resolve](161-next-checks.md) |
 | 162 | [A second analyst's review, before a finding is relied on](162-second-review.md) |
+| 163 | [Ready to rely on? One check before a report or closing a case](163-readiness.md) |

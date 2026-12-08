@@ -10,7 +10,7 @@ import { initSubjects, renderSubjects } from "./subjects.js";
 import { initImports, renderImports } from "./imports.js";
 import { initChart, renderChart } from "./casechart.js";
 import { openProfile } from "./profile.js";
-import { openCoverage, openDirectorCheck, openDocumentReader, openImageSearch, openPageHistory, openReviews, openWindowSearch } from "./research.js";
+import { openCoverage, openDirectorCheck, openDocumentReader, openImageSearch, openPageHistory, openReadiness, openReviews, openWindowSearch } from "./research.js";
 import { empty, ico } from "../components.js";
 import { attachMenu } from "../menu.js";
 import { $, closeModal, confirmDialog, formatDate, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
@@ -172,6 +172,21 @@ async function peopleNames() {
   return [...new Set([...(Array.isArray(subjects) ? subjects : subjects.subjects || []).map((x) => x.name), ...noted].filter(Boolean))].slice(0, 10);
 }
 
+function readinessHooks() {
+  return {
+    onClosed: () => openCase(current.id),
+    onDone: () => refresh(),
+    onCapture: async (url) => {
+      runAct("capture");
+      for (let i = 0; i < 40; i++) { // the capture dialog opens once the case's routes are loaded
+        await new Promise((r) => setTimeout(r, 50));
+        const input = $("#capture-url");
+        if (input?.offsetParent) { input.value = url || ""; input.focus(); return; }
+      }
+    },
+  };
+}
+
 function caseMenu() {
   const c = current;
   const admin = state.workspace?.role === "admin";
@@ -182,6 +197,7 @@ function caseMenu() {
     { label: "Read a document", hint: "Passages that mention someone, with page and section", icon: "report", run: () => runAct("read-document") },
     { label: "Search a time window", hint: "What the web said between two dates", icon: "search", run: () => runAct("window-search") },
     { label: "Check coverage", hint: "Who held a role then: what the sources cover, and the gap", icon: "search", run: () => runAct("coverage") },
+    { label: "Ready to rely on?", hint: "What must be cleared before a report goes out or the case is closed", icon: "shield", run: () => runAct("readiness") },
     { label: "Second reviews", hint: "Findings a second analyst reviews before the case relies on them", icon: "check", run: () => runAct("reviews") },
     { label: "Director on a date", hint: "Was someone a company director when a contract was awarded?", icon: "organization", run: () => runAct("director-check") },
     { label: "Safety", hint: "How this case reaches the internet", icon: "shield", run: () => runAct("safety") },
@@ -618,7 +634,14 @@ export function initCases(el, actions) {
   on(root, "click", "[data-open-entity]", (e, link) => { e.preventDefault(); showEntity(actions, link.dataset.inv, link.dataset.openEntity); });
   root.addEventListener("change", async (e) => {
     if (e.target.dataset?.actSelect !== "status") return;
-    try { await api.patch(`/api/cases/${enc(current.id)}`, { status: e.target.value }); toast(`Case ${e.target.value}`, "success"); } catch (err) { toast(err.message, "error"); }
+    const sel = e.target;
+    try { await api.patch(`/api/cases/${enc(current.id)}`, { status: sel.value }); toast(`Case ${sel.value}`, "success"); } catch (err) {
+      if (err.status === 409 && err.detail?.readiness) {
+        sel.value = current.status;
+        return openReadiness(current.id, { closing: true, ...readinessHooks() });
+      }
+      toast(err.message, "error");
+    }
   });
   on(root, "click", "[data-act]", async (e, btn) => {
     e.preventDefault();
@@ -637,6 +660,7 @@ export function initCases(el, actions) {
       if (act === "page-history") return openPageHistory(current.id, () => refresh());
       if (act === "image-search") return openImageSearch(current.id);
       if (act === "director-check") return openDirectorCheck(current.id, () => refresh());
+      if (act === "readiness") return openReadiness(current.id, readinessHooks());
       if (act === "reviews") return openReviews(current.id, () => refresh());
       if (act === "coverage") return openCoverage(current.id, () => refresh(), { person: (await peopleNames())[0] || "" });
       if (act === "window-search") return openWindowSearch(current.id, () => refresh(), { terms: await peopleNames() });

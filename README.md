@@ -603,6 +603,11 @@ the addresses published on a website) and it follows the money.
   analyst's. A disagreement goes to a third analyst. Each verdict is kept as a case note, and the case report
   lists what is relied on apart from what is awaiting review or disputed
   ([`docs/explained/162-second-review.md`](docs/explained/162-second-review.md)).
+- **Ready to rely on?**: one check before a report goes out or a case is closed. It lists what must be cleared
+  (findings awaiting or failing a second review, evidence whose fingerprints no longer match) and what a reader
+  should know (pages never preserved, coverage gaps, findings not shown to be theirs), each with a button to fix
+  it. A case that isn't ready closes only with a recorded reason, and the report states the result
+  ([`docs/explained/163-readiness.md`](docs/explained/163-readiness.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

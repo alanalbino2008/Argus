@@ -673,3 +673,53 @@ export async function openReviews(caseId, onDone) {
   });
   load();
 }
+
+// ------------------------------------------------------------------ is the case ready to rely on?
+const FIX_BUTTON = { review: "Open the review", capture: "Capture the page", coverage: "Check coverage" };
+
+export async function openReadiness(caseId, { closing = false, onClosed, onCapture, onDone } = {}) {
+  const root = modal(closing ? "Close the case?" : "Ready to rely on?", "One check before a report goes out or the case is closed: second reviews of consequential findings, preserved pages, the evidence's fingerprints, findings not shown to be theirs, and coverage gaps.",
+    html`<div id="rd-out" aria-live="polite"><p class="muted small">Checking…</p></div>`);
+  const out = $("#rd-out", root);
+  let issues = [];
+  const item = (x, i) => html`<li><div>${x.text}</div><div class="muted">${x.fix}</div>
+    ${FIX_BUTTON[x.action] ? html`<button class="btn sm ghost" data-rd-fix="${i}" style="margin-top:4px">${ico(x.action === "review" ? "check" : "search")}${FIX_BUTTON[x.action]}</button>` : ""}</li>`;
+  const load = async () => {
+    try {
+      const r = await api.get(`/api/cases/${enc(caseId)}/readiness`);
+      issues = r.issues;
+      const block = issues.map((x, i) => [x, i]).filter(([x]) => x.severity === "blocking");
+      const warn = issues.map((x, i) => [x, i]).filter(([x]) => x.severity === "warning");
+      setHTML(out, html`<div class="callout ${r.ready ? "safe" : "warn"}" role="note"><div><b>${r.summary}</b> ${r.relied_on} finding${r.relied_on === 1 ? "" : "s"} marked theirs ${r.relied_on === 1 ? "is" : "are"} relied on.</div></div>
+        ${r.closed_before_ready && !r.ready ? html`<p class="small">Closed before it was ready by <b>${r.closed_before_ready.by}</b>, ${dmy(r.closed_before_ready.at)}: ${r.closed_before_ready.reason}</p>` : ""}
+        ${block.length ? html`<h3 class="small">Must be cleared (${block.length})</h3><ul class="small" style="display:grid;gap:8px;padding-left:18px">${block.map(([x, i]) => item(x, i))}</ul>` : ""}
+        ${warn.length ? html`<h3 class="small">A reader should know (${warn.length})</h3><ul class="small" style="display:grid;gap:8px;padding-left:18px">${warn.map(([x, i]) => item(x, i))}</ul>` : ""}
+        ${closing && !r.ready ? html`<form id="rd-close" style="display:grid;gap:8px;margin-top:10px">
+            <label>Why close it anyway <span class="muted small">(kept as a case note, and stated in the report)</span><textarea class="input" id="rd-reason" rows="2" maxlength="1000" minlength="10" required placeholder="The client withdrew the instruction; no report goes out."></textarea></label>
+            <div><button class="btn" type="submit">Close it anyway</button></div></form>`
+        : closing ? html`<div style="margin-top:10px"><button class="btn primary" data-rd-close-ready>${ico("check")}Close the case</button></div>` : ""}`);
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  };
+  const close = async (body) => {
+    try {
+      await api.patch(`/api/cases/${enc(caseId)}`, { status: "closed", ...body });
+      toast("Case closed", "success");
+      root.remove();
+      onClosed?.();
+    } catch (err) {
+      toast(err.message, "error", 8000);
+    }
+  };
+  on(root, "submit", "#rd-close", (e) => { e.preventDefault(); close({ close_reason: $("#rd-reason", root).value.trim() }); });
+  on(root, "click", "[data-rd-close-ready]", () => close({}));
+  on(root, "click", "[data-rd-fix]", (_e, btn) => {
+    const x = issues[Number(btn.dataset.rdFix)];
+    if (!x) return;
+    if (x.action === "review") return openReview(`/api/cases/${enc(caseId)}/subjects/${enc(x.subject)}`, { id: x.candidate }, () => { load(); onDone?.(); });
+    if (x.action === "coverage") return openCoverage(caseId, onDone, { person: x.person || "" });
+    if (x.action === "capture") { root.remove(); return onCapture?.(x.url); }
+  });
+  load();
+}

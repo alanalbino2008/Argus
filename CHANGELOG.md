@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.167.0] — Ready to rely on?
+
+### Added
+- **Ready to rely on?** (case → More): one check of the whole case before a report goes out or it is closed.
+  - **Must be cleared:**
+    - findings awaiting a second review;
+    - findings disputed or overturned but still marked theirs;
+    - evidence whose fingerprints no longer match.
+  - **A reader should know:**
+    - pages never preserved;
+    - evidence that changed after a review;
+    - findings not shown to be theirs and never reviewed;
+    - coverage gaps and sources that didn't answer;
+    - likely candidates still to review.
+
+  Each item has a button to fix it: open the review, capture the page (address filled in), or check coverage.
+  API: `GET /api/cases/{id}/readiness`.
+
+### Changed
+- **Closing a case** that isn't ready shows the check and needs a reason. The reason is kept as a case note,
+  recorded in the audit log (`case.close_unready`) and stated in the report. `PATCH /api/cases/{id}` answers
+  409 without `close_reason`.
+- **Case report**: a *Ready to rely on?* section at the top. The report's audit record says whether the case
+  was ready.
+
 ## [1.166.0] — A second analyst's review
 
 ### Added

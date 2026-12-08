@@ -396,6 +396,28 @@ def _signature_note(signing: dict[str, str] | None) -> str:
             "with the one the organisation that issued it publishes.</p>")  # fmt: skip
 
 
+def _readiness(r: dict[str, Any] | None, items: list[dict[str, Any]]) -> str:
+    """Whether the case is ready to rely on, stated at the top: what wasn't cleared, and what a reader should
+    know."""
+    if r is None:
+        return ""
+    from argus.intel import readiness
+
+    def rows(severity: str) -> str:
+        return "".join(f"<li>{e(i['text'])}</li>" for i in r["issues"] if i["severity"] == severity)
+
+    closed = readiness.override(items)
+    closed_note = (f"<p class='against'><b>Closed before it was ready</b> by {e(closed['by'])}, {_when(closed['at'])}. "
+                   f"Reason: {e(closed['reason'])}</p>" if closed and not r["ready"] else "")  # fmt: skip
+    blocking = (f"<h3>Not cleared ({r['blocking']})</h3><p class='small muted'>The case relies on these and "
+                f"shouldn't yet.</p><ul class='against'>{rows(readiness.BLOCKING)}</ul>" if r["blocking"] else "")  # fmt: skip
+    warnings = (f"<h3>A reader should know ({r['warnings']})</h3><ul>{rows(readiness.WARNING)}</ul>"
+                if r["warnings"] else "")  # fmt: skip
+    return (f"<h2>Ready to rely on?</h2><p><b>{e(r['summary'])}</b> Checked {_when(r['checked_at'])}: second "
+            "reviews of consequential findings, preserved pages, the evidence's fingerprints, findings not shown to "
+            f"be theirs, and coverage gaps.</p>{closed_note}{blocking}{warnings}")  # fmt: skip
+
+
 def case_report_html(
     case: dict[str, Any],
     *,
@@ -408,6 +430,7 @@ def case_report_html(
     generated_at: datetime,
     signing: dict[str, str] | None = None,
     people: list[dict[str, Any]] | None = None,
+    readiness: dict[str, Any] | None = None,
 ) -> str:
     """The report page. With ``signing`` (``tags`` and ``key_id`` from a :class:`ReportSigner`), it carries
     the signature tags (empty: the caller signs the result) and says how to check it."""
@@ -423,7 +446,7 @@ def case_report_html(
         counts["people researched"] = len(people)
     summary = f"<h2>Summary</h2><div class='prose'>{e(case.get('summary'))}</div>" if case.get("summary") else ""
     body = "".join((
-        _header(case, by, generated_at), _figures(counts), summary, _people(people), _network(network), _timeline(timeline),
+        _header(case, by, generated_at), _figures(counts), _readiness(readiness, items), summary, _people(people), _network(network), _timeline(timeline),
         _evidence(captures), _scans(scans), _notes(items),
     ))  # fmt: skip
     csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"

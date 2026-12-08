@@ -64,6 +64,10 @@ class CaseUpdate(BaseModel):
     egress: str | None = Field(default=None, max_length=32)
     opsec_mode: OpsecMode | None = None
     authorization: str | None = Field(default=None, max_length=300)
+    close_reason: str | None = Field(
+        default=None, max_length=1000,
+        description="Closing a case that isn't ready to rely on: why it is closed anyway (kept as a case note)",
+    )  # fmt: skip
 
 
 class ItemRequest(BaseModel):
@@ -214,6 +218,9 @@ async def get_case(case_id: str, request: Request, ws: WorkspaceContext = VIEWER
 async def update_case(case_id: str, body: CaseUpdate, request: Request, ws: WorkspaceContext = ANALYST):
     case = await _case(request, ws, case_id)
     changes = body.model_dump(exclude_none=True)
+    reason = " ".join(str(changes.pop("close_reason", "") or "").split())
+    if changes.get("status") == "closed" and case["status"] == "open":
+        await _closing(request, ws, case, reason)
     if ("restricted" in changes or "members" in changes) and ws.principal.name != case["created_by"]:
         raise HTTPException(status_code=403, detail="Only the case owner can change who may open it")
     if "members" in changes:
@@ -226,6 +233,28 @@ async def update_case(case_id: str, body: CaseUpdate, request: Request, ws: Work
     updated = await _repo(request).update(case_id, workspace_id=ws.id, who=ws.principal.name, **changes)
     await audit(request, ws.principal, "case.update", case_id, details={k: str(v)[:200] for k, v in changes.items()})
     return updated
+
+
+async def _closing(request: Request, ws: WorkspaceContext, case: dict[str, Any], reason: str) -> None:
+    """A case is closed when it is ready to rely on, or with a recorded reason (kept as a case note)."""
+    from argus.api.case_report_routes import readiness_of
+    from argus.intel import readiness
+
+    result = await readiness_of(request, case["id"])
+    if result["ready"]:
+        return
+    if len(reason) < readiness.MIN_OVERRIDE:
+        raise HTTPException(status_code=409, detail={
+            "message": f"{result['summary']} Clear them, or give the reason for closing it anyway.",
+            "readiness": result,
+        })  # fmt: skip
+    title, text = readiness.as_note(result, reason, ws.principal.name)
+    await _repo(request).add_item(case["id"], by=ws.principal.name, kind="note", title=title, body=text,
+                                  data={"closed_before_ready": {"by": ws.principal.name, "reason": reason,
+                                                                "at": result["checked_at"],
+                                                                "blocking": result["blocking"]}})  # fmt: skip
+    await audit(request, ws.principal, "case.close_unready", case["id"],
+                details={"blocking": result["blocking"], "reason": reason[:300]})  # fmt: skip
 
 
 @router.delete("/cases/{case_id}", status_code=204)
