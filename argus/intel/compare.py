@@ -132,10 +132,13 @@ async def leads_pass(data: dict[str, Any], names: list[str], fetch: L.Fetch, sea
     """Every clue on the profiles followed, breadth first and cheapest first, until ``budget`` requests."""
     store = data.get("leads") or {}
     queue: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    said: dict[str, str] = {}  # each profile's own wording: what repeats it doesn't support it
     for cand in starting_profiles(data):
         excerpt = ((store.get("excerpts") or {}).get(cand["id"]) or {}).get("text") or ""
         answers = [str(a.get("text") or "") for a in (store.get("answers") or {}).get(cand["id"]) or []]
-        queue += [(cand, c) for c in L.clues(cand, excerpt, answers)]
+        page = (store.get("pages") or {}).get(cand["id"])
+        said[cand["id"]] = L.profile_text(cand, excerpt, page)
+        queue += [(cand, c) for c in L.clues(cand, excerpt, answers, page)]
     queue.sort(key=lambda x: ORDER.get(x[1]["kind"], 9))
     seen: set[str] = set()
     spent, out = 0, []
@@ -144,7 +147,8 @@ async def leads_pass(data: dict[str, Any], names: list[str], fetch: L.Fetch, sea
         if clue["id"] in seen or (clue["kind"] == "work" and search is None):
             continue
         seen.add(clue["id"])
-        result = await L.follow(fetch, clue, names=names, data=data, profile=L.profile_text(cand), at=at, search=search)
+        result = await L.follow(fetch, clue, names=names, data=data, profile=said[cand["id"]], at=at,
+                              search=search)  # fmt: skip
         spent += int(result["requests"])
         out.append({**result, "candidate": cand["id"], "clue_value": clue["value"]})
         queue += [(cand, n) for n in result["next"] if n["id"] not in seen]

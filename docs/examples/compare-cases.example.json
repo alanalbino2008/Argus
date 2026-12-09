@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "label": "volunteer 1 (designer, has a portfolio site)",
+      "case_id": "REPLACE-with-the-case-id",
+      "subject_id": "REPLACE-with-the-subject-id",
+      "consent": "Written consent from the volunteer on 2026-12-01, form C-01, for testing Argus on their public profiles",
+      "truth": {
+        "theirs": [
+          "https://www.linkedin.com/in/REPLACE",
+          "https://their-portfolio.example",
+          "https://doi.org/10.1000/REPLACE"
+        ],
+        "not_theirs": [
+          "https://www.instagram.com/a-namesake-REPLACE"
+        ]
+      }
+    },
+    {
+      "label": "volunteer 2 (no public website)",
+      "case_id": "REPLACE",
+      "subject_id": "REPLACE",
+      "consent": "Verbal consent recorded on 2026-12-02 (call note N-14)",
+      "truth": {"theirs": [], "not_theirs": []}
+    }
+  ]
+}

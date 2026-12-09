@@ -1,7 +1,7 @@
 // Research tools in a case: a page's history in the Internet Archive (any version can be captured
 // as evidence), and where else an image appears (TinEye inside Argus; other engines in the browser).
 
-import { api, enc } from "../api.js";
+import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, dmy, formatDate, html, on, parseDmy, setHTML, toast } from "../dom.js";
 
@@ -790,7 +790,7 @@ export function openLeads(path, canEditLeads, onDone) {
   let view = null;
   const chain = (p, c, r) => html`<ol class="small" style="margin:6px 0;padding-left:18px;display:grid;gap:2px">
       <li>Profile: <span style="word-break:break-all">${p.label}</span></li>
-      <li>Clue (${c.field}): <q>${c.quote}</q></li>
+      <li>Clue (${c.field}${c.where ? `, ${c.where}` : ""}): <q>${c.quote}</q></li>
       ${r.record?.query ? html`<li>Searched: <span class="mono">${r.record.query}</span></li>` : ""}
       <li>Record: ${r.record?.url && safe(r.record.url) ? ext(r.record.url, r.record.source || r.record.url) : r.record?.source || "-"}${r.record?.title ? html` — ${r.record.title}` : ""}</li>
       <li>${r.detail}</li></ol>
@@ -800,7 +800,7 @@ export function openLeads(path, canEditLeads, onDone) {
     const r = c.result;
     const tone = r ? (r.supported ? "ok" : r.outcome === "unreadable" ? "warn" : "") : "";
     return html`<li style="display:grid;gap:4px"><div><span class="pill">${LEAD_KIND[c.kind] || c.kind}</span> <b style="word-break:break-all">${c.value}</b>${c.org ? html` <span class="muted small">with ${c.org}</span>` : ""}${r ? html` <span class="pill ${tone}">${r.outcome_label}</span>` : ""}</div>
-      ${r ? chain(p, c, r) : html`<div class="muted small" style="word-break:break-word">From ${c.field}: <q>${c.quote}</q></div>`}
+      ${r ? chain(p, c, r) : html`<div class="muted small" style="word-break:break-word">From ${c.field}${c.where ? `, ${c.where}` : ""}: <q>${c.quote}</q></div>`}
       ${canEditLeads ? html`<div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn sm ${r ? "ghost" : ""}" data-ld-follow="${c.id}" data-ld-cand="${p.candidate}">${ico("search")}${r ? "Look it up again" : "Look it up"}</button>
         ${(r?.supported || r?.outcome === "org_only") && !r.kept ? html`<button class="btn sm ${r.supported ? "primary" : "ghost"}" data-ld-keep="${c.id}" data-ld-cand="${p.candidate}">${ico("check")}${r.supported ? "Keep as a finding" : "Keep as a note"}</button>` : ""}
@@ -811,12 +811,21 @@ export function openLeads(path, canEditLeads, onDone) {
       ${view.profiles.map((p) => html`<section style="border-top:1px solid var(--border, #ddd);padding-top:8px;margin-top:8px">
         <h3 class="small" style="word-break:break-all">${p.platform ? html`${p.platform}: ` : ""}${p.label}</h3>
         ${p.limitation ? html`<div class="callout warn" role="note"><div class="small">${p.limitation}</div></div>` : ""}
+        ${p.page ? html`<div class="small" style="margin:6px 0">Saved copy: <b style="word-break:break-all">${p.page.filename}</b> (${p.page.kind.toUpperCase()}${p.page.saved_on ? `, saved ${dmy(p.page.saved_on)}` : ""}), uploaded by ${p.page.by} · kept as evidence, SHA-256 <span class="mono" style="word-break:break-all">${p.page.digest.slice(0, 16)}…</span>
+          ${canEditLeads ? html` <button class="btn sm ghost" data-ld-unpage="${p.candidate}">Stop using it</button>` : ""}
+          ${p.page.warnings.map((w) => html`<div class="callout warn" role="note" style="margin-top:4px"><div class="small">${w}</div></div>`)}</div>` : ""}
         ${p.question ? html`<p class="small"><b>${p.question}</b></p>` : ""}
         ${p.clues.length ? html`<ul style="list-style:none;padding:0;display:grid;gap:10px">${p.clues.map((c) => clueView(p, c))}</ul>` : ""}
         ${canEditLeads ? html`<form data-ld-answer="${p.candidate}" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin:6px 0">
             <label class="small" style="flex:1;min-width:200px">A project, publication or event of theirs<input class="input" name="text" maxlength="300" minlength="3" required placeholder="Harbour Lights festival"></label>
             <button class="btn sm" type="submit">${ico("plus")}Add</button></form>` : ""}
-        ${canEditLeads ? html`<details ${p.limitation ? "open" : ""}><summary class="small">${p.excerpt ? "The excerpt you pasted" : "Paste an excerpt of the profile"}</summary>
+        ${canEditLeads ? html`<details ${p.limitation ? "open" : ""}><summary class="small">${p.page ? "Replace the saved copy" : "Upload a copy of the profile you saved"}</summary>
+          <form data-ld-page="${p.candidate}" style="display:grid;gap:6px;margin-top:6px">
+            <p class="small muted" style="margin:0">Open the profile while signed in, then save it (Save page as… "Web page, HTML only") or print it to PDF. Argus keeps the file as evidence and takes the clues from the whole page. Only upload what you are allowed to use.</p>
+            <label class="small">The saved page (.html or .pdf)<input class="input" type="file" name="file" accept=".html,.htm,.pdf,text/html,application/pdf" required></label>
+            <label class="small">Date you saved it <span class="muted">(optional)</span><input class="input" name="saved_on" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off"></label>
+            <div><button class="btn sm" type="submit">${ico("plus")}Upload</button></div></form></details>` : ""}
+        ${canEditLeads ? html`<details><summary class="small">${p.excerpt ? "The excerpt you pasted" : "Paste an excerpt of the profile"}</summary>
           <form data-ld-excerpt="${p.candidate}" style="display:grid;gap:6px;margin-top:6px">
             <label class="small">What the profile says, or what you know <span class="muted">(only what you are allowed to use)</span><textarea class="input" rows="3" maxlength="5000" name="text" placeholder="Paper: https://doi.org/10.… · ORCID 0000-… · https://their-site.example">${p.excerpt?.text || ""}</textarea></label>
             <div><button class="btn sm" type="submit">Use this</button></div></form></details>` : ""}
@@ -860,6 +869,37 @@ export function openLeads(path, canEditLeads, onDone) {
       view = await api.post(`${lpath}/answer`, { candidate: form.dataset.ldAnswer, text: form.elements.text.value.trim() });
       draw();
       toast("Added: look it up when you are ready", "success");
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
+  });
+  on(root, "submit", "[data-ld-page]", async (e, form) => {
+    e.preventDefault();
+    const file = form.elements.file.files[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append("candidate", form.dataset.ldPage);
+    const savedOn = parseDmy(form.elements.saved_on.value);
+    if (savedOn === null) return toast("Type the date as DD/MM/YYYY", "error");
+    body.append("saved_on", savedOn || "");
+    body.append("file", file);
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      view = await request(`${lpath}/page`, { method: "POST", body });
+      draw();
+      toast("Saved copy kept as evidence; clues taken from it", "success");
+      onDone?.();
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, "error", 8000);
+    }
+  });
+  on(root, "click", "[data-ld-unpage]", async (_e, btn) => {
+    try {
+      view = await api.del(`${lpath}/page/${enc(btn.dataset.ldUnpage)}`);
+      draw();
+      toast("No longer taking clues from the saved copy (it stays in the case's evidence)", "success");
     } catch (err) {
       toast(err.message, "error", 6000);
     }

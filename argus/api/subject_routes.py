@@ -21,7 +21,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -32,7 +32,7 @@ from argus.api.deps import WorkspaceContext, audit, in_workspace, require_approv
 from argus.api.opsec_routes import route_for
 from argus.api.playbook_routes import RUNS, ScanFn, _available
 from argus.core.models import EntityType, ScanConfig
-from argus.evidence.capture import CaptureError, capture_url
+from argus.evidence.capture import CaptureError, capture_upload, capture_url
 from argus.intel import review as R
 from argus.intel import subjects as S
 from argus.intel.avatars import fingerprint
@@ -2050,7 +2050,7 @@ def _clues_of(data: dict[str, Any], cand: dict[str, Any]) -> list[dict[str, Any]
     store = data.get("leads") or {}
     excerpt = ((store.get("excerpts") or {}).get(cand["id"]) or {}).get("text") or ""
     answers = [str(a.get("text") or "") for a in (store.get("answers") or {}).get(cand["id"]) or []]
-    found = L.clues(cand, excerpt, answers)
+    found = L.clues(cand, excerpt, answers, (store.get("pages") or {}).get(cand["id"]))
     seen = {c["id"] for c in found}
     return found + [c for c in (store.get("next") or {}).get(cand["id"]) or [] if c["id"] not in seen]
 
@@ -2063,12 +2063,15 @@ def _leads_view(data: dict[str, Any]) -> dict[str, Any]:
     profiles = []
     for cand in _lead_profiles(data):
         excerpt = (store.get("excerpts") or {}).get(cand["id"])
+        page = (store.get("pages") or {}).get(cand["id"])
         cl = [{**c, "result": results.get(f"{cand['id']}:{c['id']}")} for c in _clues_of(data, cand)]
-        unread = L.social(str(cand["url"])) and not L._texts(cand.get("facts") or {}) and not excerpt
+        unread = L.social(str(cand["url"])) and not L._texts(cand.get("facts") or {}) and not excerpt and not page
         profiles.append({
             "candidate": cand["id"], "label": cand.get("label"), "url": cand.get("url"), "platform": cand.get("platform") or "",
             "excerpt": excerpt, "clues": cl,
-            "limitation": "Argus couldn't read this profile: it asks visitors to sign in. Paste an excerpt you are "
+            "page": {k: v for k, v in page.items() if k not in ("text", "segments")} if page else None,
+            "limitation": "Argus couldn't read this profile: it asks visitors to sign in. Upload a copy you saved "
+                          "while signed in (the page as HTML, or printed to PDF), or paste an excerpt you are "
                           "allowed to use, and Argus takes its clues from that." if unread else "",
             "question": L.QUESTION if not cl else "",
         })  # fmt: skip
@@ -2112,6 +2115,90 @@ async def lead_excerpt(case_id: str, subject_id: str, body: LeadExcerpt, request
     await audit(request, ws.principal, "subject.lead_excerpt", subject_id,
                 details={"case": case_id, "candidate": body.candidate, "chars": len(text)})  # fmt: skip
     return _leads_view(await request.app.state.subjects.data(subject_id) or {})
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/leads/page", status_code=201)
+async def lead_page(case_id: str, subject_id: str, request: Request, candidate: str = Form(..., max_length=64),
+                    saved_on: str = Form("", max_length=10), file: UploadFile = File(...),
+                    ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """A copy of a profile you saved yourself (the page as HTML, or printed to PDF), for a profile Argus can't read.
+    The file is kept in the case as evidence (hashed and timestamped, like any upload), and the clues are taken
+    from the whole page, each with where on it. Only upload what you are allowed to use."""
+    from argus.intel import documents as D
+    from argus.intel import leads as L
+
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    if saved_on and not _date_ok(saved_on):
+        raise HTTPException(status_code=422, detail="The date it was saved must be YYYY-MM-DD, and not in the future")
+    data = await request.app.state.subjects.data(subject_id) or {}
+    cand = (data.get("candidates") or {}).get(candidate)
+    if cand is None or cand not in _lead_profiles(data):
+        raise HTTPException(status_code=404, detail="Profile not found among those marked theirs")
+    limit = min(request.app.state.settings.evidence_max_upload_mb, 20) * 1024 * 1024
+    raw = await file.read(limit + 1)
+    if len(raw) > limit:
+        raise HTTPException(status_code=413, detail=f"Saved pages up to {limit // (1024 * 1024)} MB can be added")
+    name = (file.filename or "").casefold()
+    markup = ""
+    try:
+        if raw.startswith(b"%PDF"):
+            doc = await asyncio.to_thread(D.read_pdf, raw, str(cand["url"]))
+            media = "application/pdf"
+        elif name.endswith((".html", ".htm")) or b"<html" in raw[:4096].lower() or b"<!doctype" in raw[:4096].lower():
+            markup = raw.decode("utf-8", errors="replace")
+            doc = await asyncio.to_thread(D.read_html, markup, str(cand["url"]))
+            media = "text/html"
+        else:
+            raise HTTPException(status_code=422, detail="Upload the page saved as HTML (.html) or printed to PDF")
+    except D.DocumentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    page = L.saved_page(doc, str(cand["url"]), markup)
+    note = f"Saved copy of the profile {str(cand.get('label') or cand['url'])[:200]}, uploaded for leads"
+    capture = await capture_upload(file.filename or ("profile.pdf" if media == "application/pdf" else "profile.html"),
+                                   media, raw, request.app.state.settings, note=note)  # fmt: skip
+    saved = await request.app.state.cases.add_capture(case_id, ws.id, capture, by=ws.principal.name, note=note)
+    page.update({"capture": saved["id"], "digest": saved["digest"], "filename": capture.manifest["original_filename"],
+                 "saved_on": saved_on, "by": ws.principal.name, "at": _now()})  # fmt: skip
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> bool:
+        if candidate not in d["candidates"]:
+            return False
+        d.setdefault("leads", {}).setdefault("pages", {})[candidate] = page
+        return True
+
+    _, ok = await request.app.state.subjects.change(subject_id, apply)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    await audit(request, ws.principal, "subject.lead_page", subject_id,
+                details={"case": case_id, "candidate": candidate, "capture": saved["id"], "digest": saved["digest"],
+                         "warnings": len(page["warnings"])})  # fmt: skip
+    return _leads_view(await request.app.state.subjects.data(subject_id) or {})
+
+
+@router.delete("/cases/{case_id}/subjects/{subject_id}/leads/page/{candidate}")
+async def remove_lead_page(case_id: str, subject_id: str, candidate: str, request: Request,
+                           ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Stop taking clues from a saved copy. The file stays in the case's evidence, which is never deleted."""
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> bool:
+        return ((d.get("leads") or {}).get("pages") or {}).pop(candidate, None) is not None
+
+    _, ok = await request.app.state.subjects.change(subject_id, apply)
+    if not ok:
+        raise HTTPException(status_code=404, detail="No saved copy for this profile")
+    await audit(request, ws.principal, "subject.lead_page_remove", subject_id,
+                details={"case": case_id, "candidate": candidate})  # fmt: skip
+    return _leads_view(await request.app.state.subjects.data(subject_id) or {})
+
+
+def _date_ok(value: str) -> bool:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)
+    except ValueError:
+        return False
 
 
 @router.post("/cases/{case_id}/subjects/{subject_id}/leads/answer")
@@ -2162,6 +2249,7 @@ async def follow_lead(case_id: str, subject_id: str, body: LeadFollow, request: 
     route = route_for(request.app.state.settings, case, None)
     names = list((data.get("known") or {}).get("names") or []) or [subject["name"]]
     excerpt = (((data.get("leads") or {}).get("excerpts") or {}).get(cand["id"]) or {}).get("text") or ""
+    page = ((data.get("leads") or {}).get("pages") or {}).get(cand["id"])
 
     async with account_watch.client(request.app.state.settings, route) as http:
 
@@ -2189,7 +2277,7 @@ async def follow_lead(case_id: str, subject_id: str, body: LeadFollow, request: 
                     return []
                 return list((found.get("web") or {}).get("results") or [])
 
-        result = await L.follow(fetch, clue, names=names, data=data, profile=L.profile_text(cand, excerpt) + " " + own,
+        result = await L.follow(fetch, clue, names=names, data=data, profile=L.profile_text(cand, excerpt, page) + " " + own,
                                 at=_now(), search=search)  # fmt: skip
 
     def apply(row: SubjectRow, d: dict[str, Any]) -> None:
@@ -2227,7 +2315,8 @@ async def keep_lead(case_id: str, subject_id: str, clue_id: str, body: LeadKeep,
         raise HTTPException(status_code=409, detail="This lead doesn't support anything to keep")
     if result.get("kept"):
         raise HTTPException(status_code=409, detail="Already kept")
-    title, text = L.as_note(subject["name"], str(cand.get("label")), clue, result)
+    title, text = L.as_note(subject["name"], str(cand.get("label")), clue, result,
+                            ((data.get("leads") or {}).get("pages") or {}).get(cand["id"]))  # fmt: skip
     item = await request.app.state.cases.add_item(
         case_id, by=ws.principal.name, kind="note", title=title, body=text[:5000],
         data={"lead": {"subject": subject_id, "candidate": cand["id"], "clue": clue, "record": result["record"],

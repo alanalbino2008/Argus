@@ -57,6 +57,7 @@ A JSON file, one entry per person researched:
 }]}
 ```
 
+A template to copy is in [`docs/examples/compare-cases.example.json`](../examples/compare-cases.example.json).
 A case without a `consent` note (at least 10 characters) is refused. Use only people who have agreed to be
 researched for testing.
 

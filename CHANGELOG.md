@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.173.0] — Saved copies of profiles
+
+### Added
+- **Upload a saved copy of a profile** (Leads from profiles → the profile). For a profile Argus can't read
+  without a sign-in, the analyst uploads the page they saved while signed in, as HTML or printed to PDF.
+  - **Evidence:** the file is kept in the case like any upload, hashed and timestamped.
+  - **Leads from the whole page:** each lead records where it is on the page (the section and the paragraph).
+  - **Redirect links:** outbound links behind the site's redirect (`linkedin.com/redir/redirect?url=…`,
+    `l.instagram.com/?u=…`) are followed to the real address.
+  - **Own wording:** the page counts as the person's own wording, so a page that repeats it isn't independent
+    support.
+  - **Kept notes** cite the copy: its evidence number and hash, who saved it and when, and where on the page
+    the lead was.
+  - **Warnings:** a copy saved from another address, or one that is a sign-in page, is flagged. So is one with
+    no text.
+  - **Stop using it:** this takes the copy out of the leads. The file stays in the case's evidence.
+  - **Audit actions:** `subject.lead_page` and `subject.lead_page_remove`.
+- **The comparison harness** (`argus --compare-leads`) uses saved copies too. A template for its test cases
+  file is in `docs/examples/compare-cases.example.json`.
+
 ## [1.172.0] — Comparing leads with the person search
 
 ### Added

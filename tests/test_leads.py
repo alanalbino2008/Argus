@@ -262,3 +262,88 @@ def test_answering_the_question_through_the_api(make_client, monkeypatch):
     assert r["result"]["outcome"] == "org_only"
     kept = c.post(f"{base}/{clue['id']}/keep", json={"candidate": "p1"}, headers=p["bob"])
     assert kept.status_code == 201 and kept.json()["evidence"] is None  # a note only: it says nothing of them
+
+
+# ---------------------------------------------------------------- 1.173.0: a copy of the profile the analyst saved
+SAVED = """<!DOCTYPE html>
+<!-- saved from url=(0038)https://www.linkedin.com/in/janedoe/ -->
+<html><head><title>Jane Doe | LinkedIn</title></head><body>
+<h1>Jane Doe</h1><h2>About</h2><p>Lighting designer at Northline. Our paper: https://doi.org/10.1000/harbour.2021.7</p>
+<h2>Featured</h2><p><a href="https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fharbourfest.example%2F2023%2Fcredits&urlhash=x">Harbour Lights credits</a></p>
+<p><a href="https://www.linkedin.com/in/someone-else">Someone else</a></p></body></html>"""
+
+
+def test_a_saved_page_gives_clues_with_where_they_are():
+    from argus.intel import documents as D
+
+    doc = D.read_html(SAVED, "https://www.linkedin.com/in/janedoe")
+    page = L.saved_page(doc, "https://www.linkedin.com/in/janedoe", SAVED)
+    assert not page["warnings"]  # saved from the profile itself (trailing slash and www ignored)
+    assert page["saved_from"].startswith("https://www.linkedin.com/in/janedoe")
+    bare = cand("p1", "https://www.linkedin.com/in/janedoe", display_name="Jane Doe")
+    found = {c["kind"]: c for c in L.clues(bare, page=page)}
+    assert found["doi"]["value"] == "10.1000/harbour.2021.7" and found["doi"]["field"] == "saved page"
+    assert "About" in found["doi"]["where"]
+    # the outbound link behind LinkedIn's redirect is the clue, the other profile isn't
+    assert found["site"]["value"] == "https://harbourfest.example/2023/credits"
+    assert "Featured" in found["site"]["where"]
+    # what the page says is the profile's own wording: a page repeating it isn't independent support
+    assert L.copied("Lighting designer at Northline. Our paper", L.profile_text(bare, page=page))
+
+
+def test_a_saved_page_from_elsewhere_or_a_sign_in_page_is_flagged():
+    from argus.intel import documents as D
+
+    other = SAVED.replace("in/janedoe/", "in/jdoe-77/")
+    page = L.saved_page(D.read_html(other, "x"), "https://www.linkedin.com/in/janedoe", other)
+    assert "not from the profile" in page["warnings"][0]
+    wall = "<html><body><p>Join now to see Jane's full profile. Sign in</p></body></html>"
+    page = L.saved_page(D.read_html(wall, "x"), "https://www.linkedin.com/in/janedoe", wall)
+    assert "sign-in page" in page["warnings"][0]
+    assert L.unwrap("https://l.instagram.com/?u=https%3A%2F%2Fjanedoe.dev%2F&e=x") == "https://janedoe.dev/"
+    assert (
+        L.unwrap("https://janedoe.dev/?url=https://elsewhere.example")
+        == "https://janedoe.dev/?url=https://elsewhere.example"
+    )
+
+
+def test_uploading_a_saved_page_through_the_api(make_client, monkeypatch):
+    c = make_client(monitors_enabled="false")
+    p = team(c)
+    case_id = c.post("/api/cases", json={"title": "Fraud", "purpose": "Romance fraud report R-17", "confirmed": True},
+                     headers=p["alice"]).json()["id"]  # fmt: skip
+    sid = create(c, case_id, known={"names": ["Jane Doe"]}).json()["id"]
+    walled = {**cand("p1", "https://www.linkedin.com/in/janedoe"), "status": "open", "platform": "LinkedIn"}
+    c.portal.call(c.app.state.subjects.change, sid, lambda row, d: d["candidates"].update({"p1": walled}))
+    c.post(f"/api/cases/{case_id}/subjects/{sid}/candidates/p1/confirm", json={"capture": False}, headers=p["alice"])
+    base = f"/api/cases/{case_id}/subjects/{sid}/leads"
+    assert "Upload a copy" in c.get(base, headers=p["bob"]).json()["profiles"][0]["limitation"]
+    upload = {"file": ("Jane Doe _ LinkedIn.html", SAVED.encode(), "text/html")}
+    assert c.post(f"{base}/page", data={"candidate": "p1"}, files=upload, headers=p["vic"]).status_code == 403
+    bad = c.post(f"{base}/page", data={"candidate": "p1"}, files={"file": ("x.png", b"\x89PNG....", "image/png")},
+                 headers=p["bob"])  # fmt: skip
+    assert bad.status_code == 422
+    late = c.post(f"{base}/page", data={"candidate": "p1", "saved_on": "2999-01-01"}, files=upload, headers=p["bob"])
+    assert late.status_code == 422
+    r = c.post(f"{base}/page", data={"candidate": "p1", "saved_on": "2026-11-30"}, files=upload, headers=p["bob"])
+    assert r.status_code == 201, r.text
+    prof = r.json()["profiles"][0]
+    assert not prof["limitation"] and prof["page"]["saved_on"] == "2026-11-30" and "text" not in prof["page"]
+    assert {x["kind"] for x in prof["clues"]} == {"doi", "site"}
+    # the file is in the case's evidence, hashed like any upload
+    ev = c.get(f"/api/evidence/{prof['page']['capture']}", headers=p["alice"]).json()
+    assert ev["digest"] == prof["page"]["digest"]
+    real = L.follow
+    monkeypatch.setattr(L, "follow", lambda _fetch, clue, **kw: real(fetch, clue, **kw))
+    site = next(x for x in prof["clues"] if x["kind"] == "site")
+    r = c.post(f"{base}/follow", json={"candidate": "p1", "clue": site["id"]}, headers=p["bob"]).json()
+    assert r["result"]["outcome"] == "named" and r["result"]["independent"]
+    kept = c.post(f"{base}/{site['id']}/keep", json={"candidate": "p1"}, headers=p["bob"]).json()
+    items = c.get(f"/api/cases/{case_id}", headers=p["alice"]).json()["items"]
+    note = next(i for i in items if i["id"] == kept["item_id"])
+    assert (
+        prof["page"]["capture"] in note["body"] and "saved page, under" in note["body"] and "30/11" not in note["body"]
+    )
+    r = c.delete(f"{base}/page/p1", headers=p["bob"])
+    assert r.status_code == 200 and r.json()["profiles"][0]["page"] is None
+    assert c.delete(f"{base}/page/p1", headers=p["bob"]).status_code == 404

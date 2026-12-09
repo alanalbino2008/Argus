@@ -35,7 +35,7 @@ import hashlib
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from argus.intel import documents as D
 
@@ -69,6 +69,16 @@ URL = re.compile(r"https?://[^\s\"<>()]+", re.I)
 QUOTED = re.compile(r"[\u201c\"]([^\u201d\"\n]{3,120})[\u201d\"]")  # a title in quotation marks
 AT_ORG = re.compile(r"\bat\s+([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,4})")  # "Designer at Northline"
 PROGRAMME = re.compile(r"\b(programme|program|schedule|agenda|line-?up|speakers)\b", re.I)
+
+MAX_PAGE_TEXT = 20000  # characters of a saved page kept (for clues and the copy check)
+MAX_PAGE_SEGMENTS = 300
+REDIRECT_PARAMS = ("url", "u", "q", "target", "dest", "destination", "redirect", "to")
+SAVED_FROM = (
+    re.compile(r"<!--\s*saved from url=\(\d+\)(\S+?)\s*-->", re.I),
+    re.compile(r"<link[^>]+rel=[\"']canonical[\"'][^>]+href=[\"']([^\"']+)", re.I),
+    re.compile(r"<link[^>]+href=[\"']([^\"']+)[\"'][^>]+rel=[\"']canonical", re.I),
+    re.compile(r"<meta[^>]+property=[\"']og:url[\"'][^>]+content=[\"']([^\"']+)", re.I),
+)
 
 Fetch = Callable[[str, dict[str, str]], Awaitable[tuple[int, str]]]
 Search = Callable[[str], Awaitable[list[dict[str, Any]]]]  # a web search: [{url, title, description}]
@@ -133,39 +143,45 @@ def organisations(cand: dict[str, Any]) -> list[str]:
     return out[:5]
 
 
-def clues(cand: dict[str, Any], excerpt: str = "", answers: list[str] | None = None) -> list[dict[str, Any]]:
-    """Every clue on a profile, each with the exact text it came from."""
-    sources = _texts(cand.get("facts") or {})
+def clues(cand: dict[str, Any], excerpt: str = "", answers: list[str] | None = None,
+          page: dict[str, Any] | None = None) -> list[dict[str, Any]]:  # fmt: skip
+    """Every clue on a profile, each with the exact text it came from (and, on a saved page, where on it)."""
+    sources: list[tuple[str, str, str]] = [(f, t, "") for f, t in _texts(cand.get("facts") or {})]
     if excerpt:
-        sources.append(("excerpt", excerpt[:MAX_EXCERPT]))
-    sources += [("answer", a[:MAX_EXCERPT]) for a in answers or [] if a.strip()]
+        sources.append(("excerpt", excerpt[:MAX_EXCERPT], ""))
+    sources += [("answer", a[:MAX_EXCERPT], "") for a in answers or [] if a.strip()]
+    for seg in (page or {}).get("segments") or []:
+        links = " ".join(str(x) for x in seg.get("links") or [])
+        sources.append(("saved page", f"{seg.get('text') or ''} {links}".strip(), str(seg.get("where") or "")))
     orgs = organisations(cand)
     out: dict[str, dict[str, Any]] = {}
 
-    def add(kind: str, value: str, field: str, text: str) -> None:
+    def add(kind: str, value: str, field: str, text: str, where: str) -> None:
         cid = clue_id(kind, value)
         if cid not in out and len(out) < MAX_CLUES:
             out[cid] = {"id": cid, "kind": kind, "value": value, "field": field, "quote": text[:300]}
+            if where:
+                out[cid]["where"] = where
 
-    for field, text in sources:
+    for field, text, where in sources:
         for m in DOI.finditer(text):
-            add("doi", _strip(m.group(1)).casefold(), field, text)
+            add("doi", _strip(m.group(1)).casefold(), field, text, where)
         for m in ORCID.finditer(text):
             if orcid_ok(m.group(1)):
-                add("orcid", m.group(1), field, text)
+                add("orcid", m.group(1), field, text, where)
         for m in URL.finditer(text):
             url = _strip(m.group(0))
             host = _host(url)
             if host.endswith("doi.org") or host.endswith("orcid.org") or not host:
                 continue  # already taken as a DOI or ORCID iD above
             if not _on(url, NOT_SITES):
-                add("site", url, field, text)
+                add("site", url, field, text, where)
         titles = [m.group(1).strip() for m in QUOTED.finditer(text)]
         if field == "answer" and not titles and not DOI.search(text) and not URL.search(text) and len(text) <= 120:
             titles = [text.strip()]  # the analyst's answer is the title
         for title in titles:
             if len(title.split()) >= 2 or field == "answer":
-                add("work", title, field, text)
+                add("work", title, field, text, where)
                 out[clue_id("work", title)].setdefault("org", orgs[0] if orgs else "")
     return list(out.values())
 
@@ -200,8 +216,78 @@ def independent_of(url: str, data: dict[str, Any]) -> bool:
     return bool(host) and host not in own_hosts(data) and not social(url)
 
 
-def profile_text(cand: dict[str, Any], excerpt: str = "") -> str:
-    return " ".join(t for _, t in _texts(cand.get("facts") or {})) + " " + excerpt
+def profile_text(cand: dict[str, Any], excerpt: str = "", page: dict[str, Any] | None = None) -> str:
+    return (
+        " ".join(t for _, t in _texts(cand.get("facts") or {}))
+        + " "
+        + excerpt
+        + " "
+        + str((page or {}).get("text") or "")
+    )
+
+
+# ---------------------------------------------------------------------------------------------- a saved copy
+def unwrap(url: str) -> str:
+    """The real address behind a site's outbound redirect (``linkedin.com/redir/redirect?url=...``,
+    ``l.instagram.com/?u=...``); other addresses unchanged."""
+    if not social(url) and not _on(url, ("google.com", "bing.com")):
+        return url
+    query = parse_qs(urlsplit(url).query)
+    for key in REDIRECT_PARAMS:
+        for value in query.get(key) or []:
+            if value.startswith(("http://", "https://")):
+                return value
+    return url
+
+
+def _same_page(a: str, b: str) -> bool:
+    def norm(u: str) -> tuple[str, str]:
+        parts = urlsplit(u if "://" in u else "https://" + u)
+        return _host(u if "://" in u else "https://" + u), parts.path.rstrip("/").casefold()
+
+    return norm(a) == norm(b)
+
+
+def saved_page(doc: D.Document, profile_url: str, markup: str = "") -> dict[str, Any]:
+    """What a copy of a profile the analyst saved says, kept compactly for clues: its paragraphs with where each
+    is and the outbound links in it, plus warnings when it may not be the profile, or holds nothing of it."""
+    segments: list[dict[str, Any]] = []
+    total = 0
+    for seg in doc.segments:
+        text = " ".join(seg.text.split())
+        links = []
+        for link in seg.links:
+            url = unwrap(str(link.get("url") or ""))
+            if url.startswith(("http://", "https://")) and url not in links:
+                links.append(url)
+        if not text and not links:
+            continue
+        if len(segments) >= MAX_PAGE_SEGMENTS or total >= MAX_PAGE_TEXT:
+            break
+        text = text[: MAX_PAGE_TEXT - total]
+        total += len(text)
+        segments.append({"text": text, "where": D.where(doc, seg), "links": links[:10]})
+    text = " ".join(s["text"] for s in segments)
+    warnings = []
+    saved_from = ""
+    for pattern in SAVED_FROM:
+        m = pattern.search(markup[:200_000])
+        if m:
+            saved_from = m.group(1).strip()
+            break
+    if saved_from and profile_url and not _same_page(saved_from, profile_url):
+        warnings.append(f"This copy was saved from {saved_from[:300]}, not from the profile ({profile_url[:300]}). "
+                        "Check it is the right page before relying on what it says.")  # fmt: skip
+    if len(text) < 1500 and SIGN_IN.search(text):
+        warnings.append(
+            "This copy looks like a sign-in page, not the profile: save it again while it shows the profile."
+        )
+    if not segments:
+        warnings.append("Nothing could be read from this copy (no text: an image or a scan?).")
+    warnings += doc.notes[:3]
+    return {"kind": doc.kind, "title": doc.title[:300], "saved_from": saved_from[:500], "text": text,
+            "segments": segments, "links": sum(len(s["links"]) for s in segments), "warnings": warnings,
+            "dates": doc.dates}  # fmt: skip
 
 
 # ---------------------------------------------------------------------------------------------- following
@@ -501,13 +587,20 @@ def strength(result: dict[str, Any]) -> str:
     return "moderate" if result.get("initials") else "strong"
 
 
-def as_note(person: str, profile_label: str, clue: dict[str, Any], result: dict[str, Any]) -> tuple[str, str]:
+def as_note(person: str, profile_label: str, clue: dict[str, Any], result: dict[str, Any],
+            page: dict[str, Any] | None = None) -> tuple[str, str]:  # fmt: skip
     rec, p = result["record"], result.get("passage") or {}
     title = f"Lead: {result['detail'][:120]}"
+    place = str(clue.get("field") or "") + (f", {clue['where']}" if clue.get("where") else "")
     lines = [
         f"Person: {person}",
         f"1. Supplied profile: {profile_label}",
-        f"2. The clue, as it appears there ({clue.get('field')}): “{clue['quote']}”",
+    ]
+    if page and clue.get("field") == "saved page":
+        lines.append(f"   Read from a copy saved by {page.get('by')}" + (f" on {page['saved_on']}" if page.get("saved_on") else "")
+                     + f", kept as evidence {page.get('capture')} (SHA-256 {page.get('digest')})")  # fmt: skip
+    lines += [
+        f"2. The clue, as it appears there ({place}): “{clue['quote']}”",
         f"3. The record: {rec.get('source')}, {rec.get('url')}" + (f" — {rec['title']}" if rec.get("title") else ""),
         f"4. What it supports: {result['detail']}",
         f"Independent: {'yes' if result['independent'] else 'no'}. {result['independence']}",
