@@ -1932,14 +1932,17 @@ async def _preserved_text(app: Any, cand: dict[str, Any], captures: list[dict[st
 async def recheck_subject(app: Any, case: dict[str, Any], subject_id: str, principal: Principal,
                           workspace_id: str) -> dict[str, Any]:  # fmt: skip
     """Read every finding marked theirs again, through the case's route, and compare it with what was confirmed.
-    A material change reopens its second review, and the page as it is now is preserved too."""
+    A material change reopens its second review, and the page as it is now is preserved too. The records kept
+    leads rest on are read again too."""
     from argus.intel import account_watch, recheck
+    from argus.intel import leads as L
     from argus.modules.identity.username_hunter import get_platforms
 
     data = await app.state.subjects.data(subject_id) or {}
     subject = await app.state.subjects.get(subject_id)
     cands = [c for c in (data.get("candidates") or {}).values() if recheck.checkable(c)][: recheck.MAX_FINDINGS]
-    if not cands or subject is None:
+    kept_leads = _kept_leads(data)[: L.MAX_RECHECK]
+    if (not cands and not kept_leads) or subject is None:
         return {"checked": 0, "results": {}, "reopened": [], "summary": "Nothing marked theirs to re-check"}
     route = route_for(app.state.settings, case, None)
     names = list((data.get("known") or {}).get("names") or []) or [subject["name"]]
@@ -1951,6 +1954,13 @@ async def recheck_subject(app: Any, case: dict[str, Any], subject_id: str, princ
             preserved = await _preserved_text(app, cand, captures, principal.name)
             results[cand["id"]] = await recheck.check(http, cand, preserved=preserved, names=names,
                                                       platforms=platforms, at=_now())  # fmt: skip
+        fetch = _lead_fetch(http)
+        lead_checks: dict[str, dict[str, Any]] = {}
+        for key, lcand, clue, kept in kept_leads:
+            excerpt = (((data.get("leads") or {}).get("excerpts") or {}).get(lcand["id"]) or {}).get("text") or ""
+            page = ((data.get("leads") or {}).get("pages") or {}).get(lcand["id"])
+            lead_checks[key] = await L.recheck(fetch, clue, kept, names=names, data=data, at=_now(),
+                                               profile=L.profile_text(lcand, excerpt, page))  # fmt: skip
 
     def keep(row: SubjectRow, d: dict[str, Any]) -> list[str]:
         reopened = []
@@ -1958,24 +1968,50 @@ async def recheck_subject(app: Any, case: dict[str, Any], subject_id: str, princ
             cand = (d.get("candidates") or {}).get(cid)
             if cand is not None and recheck.checkable(cand) and recheck.apply(cand, result):
                 reopened.append(cid)
+        stored = (d.get("leads") or {}).get("results") or {}
+        for key, check in lead_checks.items():
+            r = stored.get(key)
+            if r is None or not L.keep_recheck(r, check) or not (r.get("kept") or {}).get("evidence"):
+                continue
+            cand = (d.get("candidates") or {}).get(str(r.get("candidate")))
+            if cand is None or cand.get("status") != "confirmed":
+                continue
+            reason = {"key": "lead_recheck", "why": f"Re-checked {check['at'][:10]}: a record a kept lead rests on no "
+                                                    f"longer supports it ({check['detail']})"[:500]}  # fmt: skip
+            review = cand.get("review") or {}
+            if review.get("state") in R.OPEN:
+                if reason not in review["reasons"]:
+                    review["reasons"].append(reason)
+            elif cand["id"] not in reopened:
+                cand["review"] = R.open_review(cand, [reason], by="Argus", at=check["at"])
+                reopened.append(cand["id"])
         return reopened
 
     _, reopened = await app.state.subjects.change(subject_id, keep)
     counts: dict[str, int] = {}
     for r in results.values():
         counts[r["state"]] = counts.get(r["state"], 0) + 1
-    summary = "Re-checked " + ", ".join(f"{n} {recheck.STATES[k].lower()}" for k, n in sorted(counts.items()))
+    lead_counts: dict[str, int] = {}
+    for r in lead_checks.values():
+        lead_counts[r["state"]] = lead_counts.get(r["state"], 0) + 1
+    summary = "Re-checked " + "; ".join(x for x in (
+        ", ".join(f"{n} {recheck.STATES[k].lower()}" for k, n in sorted(counts.items())),
+        (f"{len(lead_checks)} kept lead{'s' if len(lead_checks) != 1 else ''}: "
+         + ", ".join(f"{n} {L.RECHECK_STATES[k].lower()}" for k, n in sorted(lead_counts.items()))) if lead_checks else "",
+    ) if x)  # fmt: skip
     changed = [c for c in cands if results[c["id"]]["material"] or results[c["id"]]["state"] == "gone"]
+    lead_lines = [f"Lead {clue['value']} ({lcand.get('label')}): {lead_checks[key]['detail']}"
+                  for key, lcand, clue, _ in kept_leads if lead_checks[key]["state"] == "changed"]  # fmt: skip
     for cand in changed:
         if results[cand["id"]]["material"]:  # keep the page as it is now, beside the copy confirmed
             task = asyncio.create_task(_capture_confirmed(app, case, subject, cand, principal, workspace_id),
                                        name=f"recapture-{cand['id']}")  # fmt: skip
             CAPTURES.add(task)
             task.add_done_callback(CAPTURES.discard)
-    if changed:
+    if changed or lead_lines:
         lines = [f"{c.get('label')}: {recheck.STATES[results[c['id']]['state']].lower()}"
                  + (f" ({'; '.join(x['text'] for x in results[c['id']]['changes'])})" if results[c['id']]["changes"] else "")
-                 for c in changed]  # fmt: skip
+                 for c in changed] + lead_lines  # fmt: skip
         try:
             await app.state.monitors.create_alert(
                 monitor_id=None, investigation_id="", previous_investigation_id="", target=subject["name"],
@@ -1990,11 +2026,14 @@ async def recheck_subject(app: Any, case: dict[str, Any], subject_id: str, princ
     try:
         await app.state.audit.record(principal, "subject.recheck", subject_id, "success", None,
                                      {"case": case["id"], "checked": len(results), **counts,
+                                      "leads": len(lead_checks), "leads_changed": len(lead_lines),
                                       "reopened": len(reopened)})  # fmt: skip
     except Exception:
         logger.exception("Auditing the re-check of %s failed", subject_id)
-    return {"checked": len(results), "counts": counts, "reopened": reopened, "summary": summary,
-            "results": {cid: {k: v for k, v in r.items() if k != "now"} for cid, r in results.items()}}  # fmt: skip
+    return {"checked": len(results) + len(lead_checks), "counts": counts, "reopened": reopened, "summary": summary,
+            "results": {cid: {k: v for k, v in r.items() if k != "now"} for cid, r in results.items()},
+            "leads": {k: {x: v for x, v in r.items() if x != "passage"} for k, r in lead_checks.items()},
+            "lead_counts": lead_counts}  # fmt: skip
 
 
 @router.post("/cases/{case_id}/subjects/{subject_id}/recheck")
@@ -2036,6 +2075,36 @@ class LeadAnswer(BaseModel):
 
 class LeadKeep(BaseModel):
     candidate: str = Field(min_length=1, max_length=64)
+
+
+def _lead_fetch(http: Any) -> Any:
+    """Leads' requests through the case's client: a GET, or a POST of JSON; (status, text), 0 when unreadable."""
+
+    async def fetch(url: str, headers: dict[str, str], body: str | None = None) -> tuple[int, str]:
+        try:
+            call = http.post(url, data=body, headers=headers) if body is not None else \
+                http.get(url, headers=headers, allow_redirects=True)  # fmt: skip
+            async with call as resp:
+                return resp.status, (await resp.text(errors="replace"))[:3_000_000] if resp.status == 200 else ""
+        except Exception as exc:  # noqa: BLE001 - any failure to read is reported as unreadable
+            logger.info("lead fetch failed for %s: %s", url, type(exc).__name__)
+            return 0, ""
+
+    return fetch
+
+
+def _kept_leads(data: dict[str, Any]) -> list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """(result key, profile, clue, result) of each lead kept in the case, oldest checked first."""
+    out = []
+    for key, r in ((data.get("leads") or {}).get("results") or {}).items():
+        cand = (data.get("candidates") or {}).get(str(r.get("candidate") or key.split(":")[0]))
+        if not r.get("kept") or cand is None:
+            continue
+        clue = next((c for c in _clues_of(data, cand) if c["id"] == r.get("clue")), None)
+        if clue is not None:
+            out.append((key, cand, clue, r))
+    out.sort(key=lambda x: str((x[3].get("recheck") or {}).get("at") or ""))
+    return out
 
 
 def _lead_profiles(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2252,16 +2321,7 @@ async def follow_lead(case_id: str, subject_id: str, body: LeadFollow, request: 
     page = ((data.get("leads") or {}).get("pages") or {}).get(cand["id"])
 
     async with account_watch.client(request.app.state.settings, route) as http:
-
-        async def fetch(url: str, headers: dict[str, str], body: str | None = None) -> tuple[int, str]:
-            try:
-                call = http.post(url, data=body, headers=headers) if body is not None else \
-                    http.get(url, headers=headers, allow_redirects=True)  # fmt: skip
-                async with call as resp:
-                    return resp.status, (await resp.text(errors="replace"))[:3_000_000] if resp.status == 200 else ""
-            except Exception as exc:  # noqa: BLE001 - any failure to read is reported as unreadable
-                logger.info("lead fetch failed for %s: %s", url, type(exc).__name__)
-                return 0, ""
+        fetch = _lead_fetch(http)
 
         # what they say about themselves: the profile, and what their own pages said when read
         own = " ".join(str((r.get("passage") or {}).get("quote") or "")

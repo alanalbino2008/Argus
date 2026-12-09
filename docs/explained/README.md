@@ -169,3 +169,4 @@ designed that way, and how it was tested. Newest last.
 | 168 | [A profile Argus can't read: upload the copy you saved](168-saved-profile.md) |
 | 169 | [Leads from research records: OpenAlex and public funders](169-research-records.md) |
 | 170 | [Challenging a finding with the dates leads found](170-challenge-lead-dates.md) |
+| 171 | [Re-checking what kept leads rest on](171-recheck-leads.md) |

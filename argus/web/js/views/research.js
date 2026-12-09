@@ -804,7 +804,8 @@ export function openLeads(path, canEditLeads, onDone) {
       ${canEditLeads ? html`<div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn sm ${r ? "ghost" : ""}" data-ld-follow="${c.id}" data-ld-cand="${p.candidate}">${ico("search")}${r ? "Look it up again" : "Look it up"}</button>
         ${(r?.supported || r?.outcome === "org_only") && !r.kept ? html`<button class="btn sm ${r.supported ? "primary" : "ghost"}" data-ld-keep="${c.id}" data-ld-cand="${p.candidate}">${ico("check")}${r.supported ? "Keep as a finding" : "Keep as a note"}</button>` : ""}
-        ${r?.kept ? html`<span class="small muted">Kept by ${r.kept.by}, ${dmy(r.kept.at)}</span>` : ""}</div>` : ""}</li>`;
+        ${r?.kept ? html`<span class="small muted">Kept by ${r.kept.by}, ${dmy(r.kept.at)}</span>` : ""}</div>` : ""}
+      ${r?.recheck ? html`<div class="small"><span class="pill ${r.recheck.state === "changed" ? "warn" : r.recheck.state === "unknown" ? "" : "ok"}">${r.recheck.label}</span> <span class="muted">re-checked ${dmy(r.recheck.at)}: ${r.recheck.detail}</span></div>` : ""}</li>`;
   };
   const draw = () => {
     setHTML(out, html`<p class="small">${view.followed} looked up, ${view.requests} request${view.requests === 1 ? "" : "s"}; ${view.supported} supported finding${view.supported === 1 ? "" : "s"}, ${view.independent} from an independent publisher.</p>

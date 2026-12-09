@@ -463,3 +463,98 @@ def test_a_grant_at_the_organisation_their_profile_names():
     finally:
         for k in gtr:
             PAGES.pop(k, None)
+
+
+# ---------------------------------------------------------------- 1.176.0: re-checking what kept leads rest on
+def test_a_kept_lead_is_read_again():
+    c = profile()
+    clue = clue_of("doi", DOI)
+    kept = run(clue)
+    again = asyncio.run(L.recheck(fetch, clue, kept, names=["Jane Doe"], data=data_for(c), profile="", at="t2"))
+    assert again["state"] == "unchanged" and not again["material"]
+    dropped = json.loads(json.dumps(CROSSREF))
+    dropped["message"]["author"] = dropped["message"]["author"][:1]
+    PAGES[f"https://api.crossref.org/works/{DOI}"] = (200, json.dumps(dropped))
+    try:
+        again = asyncio.run(L.recheck(fetch, clue, kept, names=["Jane Doe"], data=data_for(c), profile="", at="t3"))
+        assert again["state"] == "changed" and again["material"] and again["outcome"] == "not_credited"
+        stored = {**kept}
+        assert L.keep_recheck(stored, again) and not L.keep_recheck(stored, again)  # a change is reported once
+        assert stored["recheck"]["history"][0]["state"] == "changed"
+        PAGES[f"https://api.crossref.org/works/{DOI}"] = (503, "")
+        again = asyncio.run(L.recheck(fetch, clue, kept, names=["Jane Doe"], data=data_for(c), profile="", at="t4"))
+        assert again["state"] == "unknown" and not again["material"]
+    finally:
+        PAGES[f"https://api.crossref.org/works/{DOI}"] = (200, json.dumps(CROSSREF))
+
+
+def test_a_title_found_on_the_web_is_read_again_on_the_same_page():
+    clue = clue_of("work", "Harbour Lights", org="Northline")
+    kept = {"record": {"url": "https://harbourfest.example/2023", "source": "web page"}, "independent": True,
+            "passage": {"sha256": "old"}}  # fmt: skip
+    PAGES["https://harbourfest.example/2023"] = (200, FESTIVAL)
+    try:
+        again = asyncio.run(
+            L.recheck(fetch, clue, kept, names=["Jane Doe"], data=data_for(profile()), profile="", at="t")
+        )
+        assert again["state"] == "reworded" and again["requests"] == 1 and not again["material"]
+        PAGES["https://harbourfest.example/2023"] = (200, FESTIVAL.replace("Jane Doe", "Sam Lee"))
+        again = asyncio.run(
+            L.recheck(fetch, clue, kept, names=["Jane Doe"], data=data_for(profile()), profile="", at="t")
+        )
+        assert again["state"] == "changed" and "no longer names Jane Doe" in again["detail"]
+        PAGES["https://harbourfest.example/2023"] = (404, "")
+        again = asyncio.run(
+            L.recheck(fetch, clue, kept, names=["Jane Doe"], data=data_for(profile()), profile="", at="t")
+        )
+        assert again["state"] == "changed" and "is gone" in again["detail"]
+    finally:
+        PAGES.pop("https://harbourfest.example/2023", None)
+
+
+def test_the_recheck_reads_kept_leads_and_reopens_the_review(make_client, monkeypatch):
+    from argus.intel import recheck as RC
+
+    c = make_client(monitors_enabled="false")
+    p = team(c)
+    case_id = c.post("/api/cases", json={"title": "Fraud", "purpose": "Romance fraud report R-17", "confirmed": True},
+                     headers=p["alice"]).json()["id"]  # fmt: skip
+    sid = create(c, case_id, known={"names": ["Jane Doe"]}).json()["id"]
+    c.portal.call(c.app.state.subjects.change, sid,
+                  lambda row, d: d["candidates"].update({"p1": {**profile(), "status": "open", "score": 60}}))  # fmt: skip
+    c.post(f"/api/cases/{case_id}/subjects/{sid}/candidates/p1/confirm", json={"capture": False}, headers=p["alice"])
+    real = L.follow
+    monkeypatch.setattr(L, "follow", lambda _fetch, clue, **kw: real(fetch, clue, **kw))
+
+    async def unchanged(http, cand, **kw):
+        return {"state": "unchanged", "how": "page", "changes": [], "material": False, "at": kw["at"]}
+
+    monkeypatch.setattr(RC, "check", unchanged)
+    base = f"/api/cases/{case_id}/subjects/{sid}"
+    doi = L.clue_id("doi", DOI)
+    c.post(f"{base}/leads/follow", json={"candidate": "p1", "clue": doi}, headers=p["bob"])
+    assert c.post(f"{base}/leads/{doi}/keep", json={"candidate": "p1"}, headers=p["bob"]).json()["evidence"]
+    assert c.get(base, headers=p["bob"]).json()["kept_leads"] == 1
+    r = c.post(f"{base}/recheck", headers=p["bob"]).json()
+    assert (
+        r["lead_counts"] == {"unchanged": 1}
+        and r["reopened"] == []
+        and "1 kept lead: 1 still supports it" in r["summary"]
+    )
+    # the second review was done: a record that no longer supports it sends it back
+    c.portal.call(
+        c.app.state.subjects.change, sid, lambda row, d: d["candidates"]["p1"]["review"].update(state="approved")
+    )
+    dropped = json.loads(json.dumps(CROSSREF))
+    dropped["message"]["author"] = dropped["message"]["author"][:1]
+    PAGES[f"https://api.crossref.org/works/{DOI}"] = (200, json.dumps(dropped))
+    try:
+        r = c.post(f"{base}/recheck", headers=p["bob"]).json()
+    finally:
+        PAGES[f"https://api.crossref.org/works/{DOI}"] = (200, json.dumps(CROSSREF))
+    assert r["lead_counts"] == {"changed": 1} and r["reopened"] == ["p1"]
+    subject = c.get(base, headers=p["bob"]).json()
+    review = next(x for x in subject["candidates"] if x["id"] == "p1")["review"]
+    assert review["reasons"][0]["key"] == "lead_recheck" and "no longer supports it" in review["reasons"][0]["why"]
+    lead = next(x for x in c.get(f"{base}/leads", headers=p["bob"]).json()["profiles"][0]["clues"] if x["id"] == doi)
+    assert lead["result"]["recheck"]["label"] == "No longer supports it"

@@ -640,6 +640,10 @@ the addresses published on a website) and it follows the money.
   profile's own dated positions. A publication or grant placing them elsewhere at the time conflicts, and so
   does work from before they were 16
   ([`docs/explained/170-challenge-lead-dates.md`](docs/explained/170-challenge-lead-dates.md)).
+- **Re-checking kept leads**: Re-check findings, and the weekly watch, read again the records kept leads rest
+  on: a publisher's author list, a funder's register, the page a title was found on. One that no longer credits
+  them reopens the finding's second review and alerts the case
+  ([`docs/explained/171-recheck-leads.md`](docs/explained/171-recheck-leads.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

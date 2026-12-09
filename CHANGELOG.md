@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.176.0] — Re-checking kept leads
+
+### Added
+- **Re-check findings reads kept leads again.** The weekly watch does too. It reads the records kept leads rest
+  on, up to 10 at a time, the longest unchecked first.
+  - **What is read:** publications and other records are looked up again where they were published. A title
+    found on the web is read again on the same page, with no new search.
+  - **Results:** still supports it; still supports it but reworded; no longer supports it; or couldn't be
+    checked. The result shows on the lead.
+  - **When it no longer supports it:** the finding's second review reopens with the reason (when the lead was
+    kept as evidence that the profile is theirs), and the case is alerted. The change is reported once and
+    kept in the lead's history.
+- **The Re-check findings button** also shows when a lead has been kept, even if nothing else can be
+  re-checked.
+
 ## [1.175.0] — Lead dates in the challenge
 
 ### Added

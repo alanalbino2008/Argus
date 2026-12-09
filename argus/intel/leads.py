@@ -851,6 +851,76 @@ async def follow(fetch: Fetch, clue: dict[str, Any], *, names: list[str], data: 
     return await _site(fetch, clue, names, at, data, profile)
 
 
+# ---------------------------------------------------------------------------------------------- re-checking it
+MAX_RECHECK = 10  # kept leads re-checked at a time
+RECHECK_STATES = {
+    "unchanged": "Still supports it",
+    "reworded": "Still supports it; the record's wording changed",
+    "changed": "No longer supports it",
+    "unknown": "Couldn't be checked",
+}
+
+
+async def recheck(fetch: Fetch, clue: dict[str, Any], kept: dict[str, Any], *, names: list[str],
+                  data: dict[str, Any], profile: str, at: str) -> dict[str, Any]:  # fmt: skip
+    """Read the record a kept lead rests on again: does it still support what was kept?
+
+    A title found on the web is checked on the same page (no new search); everything else is looked up again
+    where it was published."""
+    record = kept.get("record") or {}
+    if clue["kind"] == "work" and record.get("source") == "web page" and record.get("url"):
+        url = str(record["url"])
+        status, body = await fetch(url, {})
+        now: dict[str, Any]
+        if status in (404, 410):
+            now = _result(clue, "not_found", at=at, requests=1, record=record, detail=f"{url} is gone ({status}).")
+        elif status != 200:
+            now = _result(
+                clue, "unreadable", at=at, requests=1, record=record, detail=f"{url} answered {status or 'nothing'}."
+            )
+        else:
+            try:
+                doc: D.Document | None = D.read_html(body, url)
+            except D.DocumentError:
+                doc = None
+            found = D.passages(doc, names) if doc else []
+            title_p = D.term_pattern(clue["value"])
+            text = " ".join([doc.title, *(seg.text for seg in doc.segments)]) if doc else ""
+            if found and title_p and title_p.search(text):
+                p = found[0]
+                now = _result(clue, "named", at=at, requests=1, record=record, independent=bool(kept.get("independent")),
+                              passage=_passage(p["quote"], p["where"], p["link"]),
+                              detail=f"{_host(url)} still names {p['terms'][0]} with “{clue['value']}”.")  # fmt: skip
+            else:
+                now = _result(clue, "not_named", at=at, requests=1, record=record,
+                              detail=f"{_host(url)} no longer names {names[0] if names else 'them'} with “{clue['value']}”.")  # fmt: skip
+    else:
+        now = await follow(fetch, clue, names=names, data=data, profile=profile, at=at, search=None)
+    if now["outcome"] == "unreadable":
+        state = "unknown"
+    elif not now["supported"]:
+        state = "changed"
+    else:
+        before = str((kept.get("passage") or {}).get("sha256") or "")
+        after = str((now.get("passage") or {}).get("sha256") or "")
+        state = "reworded" if before and after and before != after else "unchanged"
+    return {"state": state, "label": RECHECK_STATES[state], "at": at, "outcome": now["outcome"],
+            "detail": now["detail"], "requests": now["requests"], "passage": now.get("passage"),
+            "material": state == "changed"}  # fmt: skip
+
+
+def keep_recheck(result: dict[str, Any], check: dict[str, Any]) -> bool:
+    """Keep a re-check on the lead; True when the change is new (reported once)."""
+    previous = result.get("recheck") or {}
+    history = list(previous.get("history") or [])
+    new = check["state"] in ("changed", "reworded") and previous.get("state") != check["state"]
+    if new:
+        history.append({"at": check["at"], "state": check["state"], "detail": check["detail"]})
+    result["recheck"] = {**{k: v for k, v in check.items() if k != "passage"}, "history": history[-10:],
+                         "first_at": previous.get("first_at") or check["at"]}  # fmt: skip
+    return new and check["material"]
+
+
 # ---------------------------------------------------------------------------------------------- keeping it
 def evidence_text(clue: dict[str, Any], result: dict[str, Any], profile_label: str) -> str:
     rec = result["record"]

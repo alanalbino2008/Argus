@@ -47,6 +47,7 @@ def as_dict(row: SubjectRow, *, candidates: bool = True) -> dict[str, Any]:
         "likely": sum(1 for c in cands if c.get("status") == "open" and c.get("verdict") == "likely"),
         "watch": bool(row.watch), "next_watch_at": _iso(row.next_watch_at), "last_watch": data.get("last_watch"),
         "suggestions": data.get("suggestions") or [], "learned": data.get("learned") or [], "options": data.get("options") or {},
+        "kept_leads": sum(1 for r in ((data.get("leads") or {}).get("results") or {}).values() if r.get("kept")),
         "created_by": row.created_by, "created_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
     }  # fmt: skip
     if candidates:
