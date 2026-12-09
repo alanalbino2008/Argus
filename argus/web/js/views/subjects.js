@@ -6,7 +6,7 @@ import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, confirmDialog, dmy, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
-import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openGrading, openHypotheses, openNextChecks, openReview, reviewPill } from "./research.js";
+import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openGrading, openHypotheses, openLeads, openNextChecks, openReview, reviewPill } from "./research.js";
 
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
 const safeUrl = (u) => /^https?:\/\//.test(u || "");
@@ -386,6 +386,7 @@ function subjectCard(s) {
         <button class="btn sm ghost" data-sj="edit">Edit known details</button>
         ${(s.known.names || []).length ? html`<button class="btn sm ghost" data-sj="variants" title="Their name in other scripts and spellings: Cyrillic, Greek, Arabic, passport spellings, other orders">${ico("search")}Name in other languages</button>` : ""}
         ${(s.candidates || []).some((c) => c.status === "confirmed" && /^https?:/.test(c.url || "") && !c.confirmed_from_known) ? html`<button class="btn sm ghost" data-sj="recheck" title="Read every finding marked theirs again: gone, renamed, a new picture, other links or different text since it was confirmed">${ico("history")}Re-check findings</button>` : ""}
+        ${(s.candidates || []).some((c) => c.status === "confirmed" && /^https?:/.test(c.url || "")) ? html`<button class="btn sm ghost" data-sj="leads" title="Use their profiles as starting documents: a publication, an ORCID iD or their website, looked up where it was published">${ico("search")}Leads from profiles</button>` : ""}
         ${(s.candidates || []).some((c) => c.status !== "rejected") ? html`<button class="btn sm ghost" data-sj="next-checks" title="The findings still in question, and the checks that could settle them, ranked">${ico("compare")}Next checks</button>` : ""}
         <label class="btn sm ghost" style="cursor:pointer">${ico("plus")}Photo<input type="file" accept="image/*" data-sj-photo hidden></label>
         <button class="btn sm ghost" data-sj="watch" title="Search again every week and raise an alert when new candidates turn up">${ico("eye")}${s.watch ? "Stop watching" : "Watch weekly"}</button>
@@ -548,6 +549,7 @@ export function initSubjects(root, changed) {
         return draw();
       }
       if (sj === "next-checks") return openNextChecks(path, current.candidates, () => reload(current.id));
+      if (sj === "leads") return openLeads(path, canEdit(), () => reload(current.id));
       if (sj === "recheck") {
         btn.disabled = true;
         toast("Re-checking what is marked theirs…", "info");

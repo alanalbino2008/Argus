@@ -2005,3 +2005,205 @@ async def recheck_findings(case_id: str, subject_id: str, request: Request, ws: 
     if not await _recheck_limiter.allow(ws.principal.key_id):
         raise HTTPException(status_code=429, detail="Too many re-checks at once; try again in a minute")
     return await recheck_subject(request.app, case, subject_id, ws.principal, ws.id)
+
+
+# ---------------------------------------------------------------------------- leads from a profile
+_lead_limiter = SlidingWindowLimiter(limit=12, window=60, name="subject_lead")
+
+
+class LeadExcerpt(BaseModel):
+    candidate: str = Field(min_length=1, max_length=64)
+    text: str = Field(
+        default="", max_length=5000, description="What the profile says, pasted by the analyst; empty removes it"
+    )
+
+
+class LeadFollow(BaseModel):
+    candidate: str = Field(min_length=1, max_length=64)
+    clue: str = Field(min_length=1, max_length=64)
+
+
+class LeadKeep(BaseModel):
+    candidate: str = Field(min_length=1, max_length=64)
+
+
+def _lead_profiles(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Profiles marked theirs (or given as known), as starting documents."""
+    return [c for c in (data.get("candidates") or {}).values()
+            if c.get("status") == "confirmed" and c.get("kind") in ("profile", "page", "username") and c.get("url")]  # fmt: skip
+
+
+def _clues_of(data: dict[str, Any], cand: dict[str, Any]) -> list[dict[str, Any]]:
+    from argus.intel import leads as L
+
+    store = data.get("leads") or {}
+    excerpt = ((store.get("excerpts") or {}).get(cand["id"]) or {}).get("text") or ""
+    found = L.clues(cand, excerpt)
+    seen = {c["id"] for c in found}
+    return found + [c for c in (store.get("next") or {}).get(cand["id"]) or [] if c["id"] not in seen]
+
+
+def _leads_view(data: dict[str, Any]) -> dict[str, Any]:
+    from argus.intel import leads as L
+
+    store = data.get("leads") or {}
+    results = store.get("results") or {}
+    profiles = []
+    for cand in _lead_profiles(data):
+        excerpt = (store.get("excerpts") or {}).get(cand["id"])
+        cl = [{**c, "result": results.get(f"{cand['id']}:{c['id']}")} for c in _clues_of(data, cand)]
+        unread = L.social(str(cand["url"])) and not L._texts(cand.get("facts") or {}) and not excerpt
+        profiles.append({
+            "candidate": cand["id"], "label": cand.get("label"), "url": cand.get("url"), "platform": cand.get("platform") or "",
+            "excerpt": excerpt, "clues": cl,
+            "limitation": "Argus couldn't read this profile: it asks visitors to sign in. Paste an excerpt you are "
+                          "allowed to use, and Argus takes its clues from that." if unread else "",
+            "question": L.QUESTION if not cl else "",
+        })  # fmt: skip
+    done = list(results.values())
+    supported = [r for r in done if r.get("supported")]
+    return {"profiles": profiles, "requests": sum(int(r.get("requests") or 0) for r in done),
+            "followed": len(done), "supported": len(supported),
+            "independent": sum(1 for r in supported if r.get("independent")), "outcomes": L.OUTCOMES}  # fmt: skip
+
+
+@router.get("/cases/{case_id}/subjects/{subject_id}/leads")
+async def get_leads(case_id: str, subject_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """The clues on each profile marked theirs (a DOI, an ORCID iD, their website and what it links to), each with
+    the exact text it came from and, once followed, what the original record supports. Nothing is fetched here."""
+    await _subject(request, ws, case_id, subject_id)
+    return _leads_view(await request.app.state.subjects.data(subject_id) or {})
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/leads/excerpt")
+async def lead_excerpt(case_id: str, subject_id: str, body: LeadExcerpt, request: Request,
+                       ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Paste what a profile says (one Argus couldn't read, or an answer to its question): its clues are taken from
+    it. Only paste what you are allowed to use."""
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    text = body.text.strip()
+
+    def apply(row: SubjectRow, data: dict[str, Any]) -> bool:
+        if body.candidate not in data["candidates"]:
+            return False
+        excerpts = data.setdefault("leads", {}).setdefault("excerpts", {})
+        if text:
+            excerpts[body.candidate] = {"text": text, "by": ws.principal.name, "at": _now()}
+        else:
+            excerpts.pop(body.candidate, None)
+        return True
+
+    _, ok = await request.app.state.subjects.change(subject_id, apply)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    await audit(request, ws.principal, "subject.lead_excerpt", subject_id,
+                details={"case": case_id, "candidate": body.candidate, "chars": len(text)})  # fmt: skip
+    return _leads_view(await request.app.state.subjects.data(subject_id) or {})
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/leads/follow")
+async def follow_lead(case_id: str, subject_id: str, body: LeadFollow, request: Request,
+                      ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Look one clue up where it was published (Crossref, ORCID, the site itself), through the case's route, and
+    look for the person in it. New clues it gives (an ORCID record's works, the organisations a site links to)
+    are listed, not followed."""
+    from argus.intel import account_watch
+    from argus.intel import leads as L
+
+    case, subject = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    if not await _lead_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many lookups at once; try again in a minute")
+    data = await request.app.state.subjects.data(subject_id) or {}
+    cand = (data.get("candidates") or {}).get(body.candidate)
+    if cand is None or cand not in _lead_profiles(data):
+        raise HTTPException(status_code=404, detail="Profile not found among those marked theirs")
+    clue = next((c for c in _clues_of(data, cand) if c["id"] == body.clue), None)
+    if clue is None:
+        raise HTTPException(status_code=404, detail="Clue not found on this profile")
+    route = route_for(request.app.state.settings, case, None)
+    names = list((data.get("known") or {}).get("names") or []) or [subject["name"]]
+    excerpt = (((data.get("leads") or {}).get("excerpts") or {}).get(cand["id"]) or {}).get("text") or ""
+
+    async with account_watch.client(request.app.state.settings, route) as http:
+
+        async def fetch(url: str, headers: dict[str, str]) -> tuple[int, str]:
+            try:
+                async with http.get(url, headers=headers, allow_redirects=True) as resp:
+                    return resp.status, (await resp.text(errors="replace"))[:3_000_000] if resp.status == 200 else ""
+            except Exception as exc:  # noqa: BLE001 - any failure to read is reported as unreadable
+                logger.info("lead fetch failed for %s: %s", url, type(exc).__name__)
+                return 0, ""
+
+        # what they say about themselves: the profile, and what their own pages said when read
+        own = " ".join(str((r.get("passage") or {}).get("quote") or "")
+                       for k, r in ((data.get("leads") or {}).get("results") or {}).items()
+                       if k.startswith(cand["id"] + ":") and r.get("independent") is False)  # fmt: skip
+        result = await L.follow(fetch, clue, names=names, data=data, profile=L.profile_text(cand, excerpt) + " " + own,
+                                at=_now())  # fmt: skip
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> None:
+        store = d.setdefault("leads", {})
+        store.setdefault("results", {})[f"{cand['id']}:{clue['id']}"] = {**result, "candidate": cand["id"]}
+        nxt = store.setdefault("next", {}).setdefault(cand["id"], [])
+        have = {c["id"] for c in nxt}
+        nxt.extend(c for c in result["next"] if c["id"] not in have)
+        del nxt[L.MAX_CLUES * 2 :]
+
+    await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.lead", subject_id,
+                details={"case": case_id, "candidate": cand["id"], "kind": clue["kind"], "outcome": result["outcome"],
+                         "record": result["record"].get("url"), "requests": result["requests"]})  # fmt: skip
+    return {"result": result, **_leads_view(await request.app.state.subjects.data(subject_id) or {})}
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/leads/{clue_id}/keep", status_code=201)
+async def keep_lead(case_id: str, subject_id: str, clue_id: str, body: LeadKeep, request: Request,
+                    ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Keep what a lead supports: a case note with the whole chain and the exact passage, and, for a profile that
+    was found rather than given, evidence that it is theirs."""
+    from argus.intel import hypotheses as H
+    from argus.intel import leads as L
+
+    case, subject = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    data = await request.app.state.subjects.data(subject_id) or {}
+    cand = (data.get("candidates") or {}).get(body.candidate)
+    result = ((data.get("leads") or {}).get("results") or {}).get(f"{body.candidate}:{clue_id}")
+    clue = next((c for c in _clues_of(data, cand) if c["id"] == clue_id), None) if cand else None
+    if cand is None or result is None or clue is None:
+        raise HTTPException(status_code=404, detail="Lead not found: follow it first")
+    if not result.get("supported"):
+        raise HTTPException(status_code=409, detail="This lead doesn't support anything to keep")
+    if result.get("kept"):
+        raise HTTPException(status_code=409, detail="Already kept")
+    title, text = L.as_note(subject["name"], str(cand.get("label")), clue, result)
+    item = await request.app.state.cases.add_item(
+        case_id, by=ws.principal.name, kind="note", title=title, body=text[:5000],
+        data={"lead": {"subject": subject_id, "candidate": cand["id"], "clue": clue, "record": result["record"],
+                       "independent": result["independent"], "passage": result.get("passage")}},
+    )  # fmt: skip
+    evidence_id = None
+    if not cand.get("confirmed_from_known"):
+        ev = H.new_evidence(L.evidence_text(clue, result, str(cand.get("label"))), "same", L.strength(result),
+                            str(result["record"].get("url") or ""), by=ws.principal.name, at=_now(),
+                            eid=f"hx_{secrets.token_hex(6)}", reliability=result["reliability"],
+                            independent=bool(result["independent"]))  # fmt: skip
+        evidence_id = ev["id"]
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> None:
+        r = d.setdefault("leads", {}).setdefault("results", {}).get(f"{body.candidate}:{clue_id}")
+        if r is not None:
+            r["kept"] = {"item_id": item["id"], "evidence": evidence_id, "by": ws.principal.name, "at": _now()}
+        if evidence_id:
+            h = d["candidates"][body.candidate].setdefault("hypotheses", {})
+            items = h.setdefault("evidence", [])
+            if len(items) < H.MAX_EVIDENCE:
+                items.append(ev)
+
+    await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.lead_keep", subject_id,
+                details={"case": case_id, "candidate": cand["id"], "item": item["id"], "evidence": evidence_id,
+                         "independent": result["independent"]})  # fmt: skip
+    return {"item_id": item["id"], "evidence": evidence_id}

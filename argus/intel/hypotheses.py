@@ -55,7 +55,7 @@ SHARED = (  # a namesake in the same place could share these
 ONLY_THEM = (  # a namesake would not have these
     ("shows a known email address", "strong"), ("shows a known phone number", "strong"),
     ("the other profile links to this one", "strong"), ("this profile links to the other one", "strong"),
-    ("the same profile photo", "strong"), ("uses the same picture", "strong"), ("born about the same year", "moderate"),
+    ("the same profile photo", "moderate"), ("uses the same picture", "moderate"), ("born about the same year", "moderate"),
     ("shares ", "moderate"), ("both link to", "moderate"),
 )  # fmt: skip
 AGAINST = (  # someone else's details: (pattern in the conflict, what it is, strength); None: the data is wrong
@@ -127,7 +127,8 @@ def evidence(cand: dict[str, Any], data: dict[str, Any]) -> list[dict[str, Any]]
         out.append({"what": e["text"], "kind": "analyst", "strength": grading.weaker(e["strength"], reliability),
                     "from": f"{e['by']}, {dmy(e['at'])}", "supports": [e["supports"]],
                     "weakens": other if e["supports"] != "unresolved" else [],
-                    "id": e["id"], "source": e.get("source") or "", "reliability": reliability})  # fmt: skip
+                    "id": e["id"], "source": e.get("source") or "", "reliability": reliability,
+                    "independent": e.get("independent")})  # fmt: skip
     return out
 
 
@@ -237,7 +238,7 @@ def weigh(cand: dict[str, Any], data: dict[str, Any], person: str) -> dict[str, 
 
 
 def new_evidence(text: str, supports: str, strength: str, source: str, *, by: str, at: str, eid: str,
-                 reliability: str = "") -> dict[str, Any]:  # fmt: skip
+                 reliability: str = "", independent: bool | None = None) -> dict[str, Any]:  # fmt: skip
     """An analyst's own piece of evidence for one of the possibilities."""
     text = " ".join(str(text or "").split())[:500]
     if len(text) < 3:
@@ -252,9 +253,12 @@ def new_evidence(text: str, supports: str, strength: str, source: str, *, by: st
     reliability = str(reliability or "").upper().strip()
     if reliability and reliability not in grading.RELIABILITY:
         raise EvidenceError("Source reliability: a letter from A to F, or none")
-    out = {"id": eid, "text": text, "supports": supports, "strength": strength, "source": source, "by": by, "at": at}
+    out: dict[str, Any] = {"id": eid, "text": text, "supports": supports, "strength": strength, "source": source,
+                           "by": by, "at": at}  # fmt: skip
     if reliability:
         out["reliability"] = reliability  # D or E: it counts for one step less
+    if independent is not None:
+        out["independent"] = independent  # False: self-reported, the same source as the finding
     return out
 
 

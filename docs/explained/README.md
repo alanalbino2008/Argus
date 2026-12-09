@@ -164,3 +164,4 @@ designed that way, and how it was tested. Newest last.
 | 163 | [Ready to rely on? One check before a report or closing a case](163-readiness.md) |
 | 164 | [Re-checking findings: are they still what was confirmed?](164-recheck.md) |
 | 165 | [Grading findings: how reliable the source, how credible the finding](165-grading.md) |
+| 166 | [Leads from a profile: search for the work, not the name](166-leads.md) |

@@ -78,18 +78,47 @@ def source_reliability(cand: dict[str, Any]) -> tuple[str, str]:
     return "F", "Where it came from isn't known well enough to judge."
 
 
-def credibility(weighed: dict[str, Any]) -> tuple[str, str]:
+def origins(items: list[dict[str, Any]], data: dict[str, Any] | None = None) -> set[str]:
+    """Where the strong evidence that it is theirs comes from, counting each independent source once.
+
+    What the finding itself shows (a known email on it, a link to a confirmed account) is one origin, however many
+    details it gives. So is anything self-reported: their own sites and accounts repeat their claim. Two profiles
+    with the same biography are one claim, not two. An analyst's evidence from another publisher is its own origin;
+    so is an analyst's evidence with no address (a call, a document seen)."""
+    from argus.intel import leads
+
+    out: set[str] = set()
+    for e in items:
+        if "same" not in e["supports"] or e["strength"] != "strong":
+            continue
+        if e["kind"] == "only_them":
+            out.add("the finding")
+        elif e["kind"] == "analyst":
+            source = str(e.get("source") or "")
+            if e.get("independent") is False:
+                out.add("the finding")
+            elif source.startswith(("http://", "https://")):
+                independent = leads.independent_of(source, data) if data is not None else not leads.social(source)
+                out.add(leads._host(source) if independent else "the finding")
+            else:
+                out.add(f"analyst {e.get('id') or e['what']}")
+    return out
+
+
+def credibility(weighed: dict[str, Any], data: dict[str, Any] | None = None) -> tuple[str, str]:
     """The suggested credibility of "this finding is the person's", from the competing hypotheses: (digit, why)."""
     items = weighed.get("evidence") or []
     if not items:
         return "6", "There is no evidence either way."
     leading = weighed.get("leading")
-    telling = [e for e in items if "same" in e["supports"] and e["kind"] in ("only_them", "analyst")
-               and e["strength"] == "strong"]  # fmt: skip
+    sources = origins(items, data)
     against = [e for e in items if "same" in (e.get("weakens") or []) or e["kind"] == "data"]
     if leading == "same":
-        if len(telling) >= 2 and not against:
-            return "1", "Borne out by more than one strong piece of evidence only they would have, and nothing against."
+        if len(sources) >= 2 and not against:
+            return "1", "Borne out by strong evidence from more than one independent source, and nothing against."
+        if not against and any(e["strength"] == "strong" and "same" in e["supports"] for e in items):
+            return "2", ("What only they would have points to them, but it all comes from one source: the finding "
+                         "itself or their own pages. Another publisher bearing it out would confirm it.")  # fmt: skip
         return "2", "What only they would have points to them, and nothing strong points to someone else."
     if leading == "namesake":
         return "5", "Details that differ from theirs point to someone else with the same name."
@@ -103,7 +132,7 @@ def suggest(cand: dict[str, Any], data: dict[str, Any], person: str) -> dict[str
     from argus.intel import hypotheses as H
 
     letter, why_source = source_reliability(cand)
-    digit, why_info = credibility(H.weigh(cand, data, person))
+    digit, why_info = credibility(H.weigh(cand, data, person), data)
     return {"reliability": letter, "credibility": digit, "why_reliability": why_source, "why_credibility": why_info}
 
 

@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.170.0] — Leads from a profile
+
+### Added
+- **Leads from profiles** (People tab): each profile marked theirs is used as a starting document. Argus looks
+  for the work, not the name.
+  - **Clues are taken word for word:** a DOI, an ORCID iD (its check digit verified) or a website written on
+    the profile, or in an excerpt the analyst pastes.
+  - **Each clue is checked where it was published:** a DOI at Crossref (is the person credited as an author?),
+    an ORCID iD at ORCID (its works become new clues), a website on the site (the organisations it links to
+    become new clues).
+  - **Each finding is a chain:** profile → exact clue → original record → what it supports, with the exact
+    passage, the time it was read and its SHA-256. It is marked independent or self-reported, with a suggested
+    source reliability.
+  - **When a profile gives little:** a sign-in wall is recorded, and the analyst can paste an excerpt they're
+    allowed to use. With no clues at all, Argus asks one question.
+  - **Keep as a finding:** adds a case note with the chain. For a profile that was found, not given, it also
+    adds evidence that the profile is theirs: strong if independent, weak if self-reported.
+  - **Cost:** nothing is fetched until a clue is chosen. Each lookup is one request through the case's route,
+    and the dialog counts requests and supported findings.
+- API: `GET .../subjects/{sid}/leads`, `POST .../leads/follow`, `.../leads/excerpt`, `.../leads/{clue}/keep`;
+  audit actions `subject.lead`, `subject.lead_excerpt`, `subject.lead_keep`.
+
+### Changed
+- **Grade 1 ("confirmed by other sources") needs two independent sources.** What the finding itself shows is
+  one source, however many details it gives. Their own pages count as that same source, and so do two profiles
+  repeating the same biography. Analyst evidence can be recorded as independent or self-reported.
+- **The same profile picture is moderate evidence**, not strong. Pictures are reused, stock or logos, so a
+  matching picture alone can't establish who owns an account.
+
 ## [1.169.0] — Grading findings
 
 ### Added

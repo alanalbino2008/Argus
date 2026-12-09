@@ -37,7 +37,7 @@ A is never suggested: only an analyst can say a source is completely reliable.
 
 | The weighing | Suggested |
 |---|---|
-| It points to them, with two or more strong pieces of evidence only they would have and nothing against | 1 |
+| It points to them, with strong evidence from two or more independent sources and nothing against (from 1.170.0: the finding itself and their own pages count as one source) | 1 |
 | It points to them | 2 |
 | Can't be told from a namesake, nothing against | 3 |
 | Can't be told from a namesake, and something points against it | 4 |

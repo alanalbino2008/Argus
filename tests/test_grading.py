@@ -38,8 +38,18 @@ def test_credibility_from_the_competing_hypotheses():
     strong = {"what": "known email", "kind": "only_them", "strength": "strong", "supports": ["same"],
               "weakens": ["namesake"]}  # fmt: skip
     assert G.credibility({"leading": "same", "evidence": [strong]})[0] == "2"
-    assert G.credibility({"leading": "same", "evidence": [strong, {**strong, "what": "known phone"}]})[0] == "1"
-    assert G.credibility({"leading": "same", "evidence": [strong, strong, other]})[0] == "2"  # something against
+    # two details of the same finding are one source, not two
+    one = G.credibility({"leading": "same", "evidence": [strong, {**strong, "what": "known phone"}]})
+    assert one[0] == "2" and "one source" in one[1]
+    record = {"what": "Crossref credits her", "kind": "analyst", "strength": "strong", "supports": ["same"],
+              "weakens": ["namesake"], "source": "https://doi.org/10.1000/x1", "id": "hx_1"}  # fmt: skip
+    assert G.credibility({"leading": "same", "evidence": [strong, record]})[0] == "1"
+    # their own site repeats the claim: still one source
+    mine = {**record, "source": "https://janedoe.dev/about", "id": "hx_2"}
+    data = {"known": {"websites": ["janedoe.dev"]}, "candidates": {}}
+    assert G.credibility({"leading": "same", "evidence": [strong, mine]}, data)[0] == "2"
+    assert G.credibility({"leading": "same", "evidence": [strong, {**record, "independent": False}]})[0] == "2"
+    assert G.credibility({"leading": "same", "evidence": [strong, record, other]})[0] == "2"  # something against
 
 
 def test_a_finding_graded_and_the_analyst_overrides_it():

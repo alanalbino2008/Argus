@@ -778,3 +778,87 @@ export async function openReadiness(caseId, { closing = false, onClosed, onCaptu
   });
   load();
 }
+
+// ------------------------------------------------------------------ leads from a profile
+const LEAD_KIND = { doi: "Publication (DOI)", orcid: "ORCID iD", site: "Website" };
+
+export function openLeads(path, canEditLeads, onDone) {
+  const lpath = `${path}/leads`;
+  const root = modal("Leads from profiles", "What their profiles name (a publication, an ORCID iD, their website and what it links to), looked up where it was published. Argus looks for the work, then for them in it. Nothing is fetched until you choose.",
+    html`<div id="ld-out" aria-live="polite"><p class="muted small">Loading…</p></div>`);
+  const out = $("#ld-out", root);
+  let view = null;
+  const chain = (p, c, r) => html`<ol class="small" style="margin:6px 0;padding-left:18px;display:grid;gap:2px">
+      <li>Profile: <span style="word-break:break-all">${p.label}</span></li>
+      <li>Clue (${c.field}): <q>${c.quote}</q></li>
+      <li>Record: ${r.record?.url && safe(r.record.url) ? ext(r.record.url, r.record.source || r.record.url) : r.record?.source || "-"}${r.record?.title ? html` — ${r.record.title}` : ""}</li>
+      <li>${r.detail}</li></ol>
+    <div class="small"><span class="pill ${r.independent ? "ok" : ""}">${r.independent ? "Independent" : "Self-reported"}</span> <span class="pill">Source ${r.reliability}</span> <span class="muted">${r.independence}</span></div>
+    ${r.passage ? html`<blockquote class="small" style="margin:6px 0;padding-left:10px;border-left:3px solid var(--border, #ccc);word-break:break-word">${r.passage.quote}<div class="muted">${r.passage.where} · read ${dmy(r.at)}</div></blockquote>` : ""}`;
+  const clueView = (p, c) => {
+    const r = c.result;
+    const tone = r ? (r.supported ? "ok" : r.outcome === "unreadable" ? "warn" : "") : "";
+    return html`<li style="display:grid;gap:4px"><div><span class="pill">${LEAD_KIND[c.kind] || c.kind}</span> <b style="word-break:break-all">${c.value}</b>${r ? html` <span class="pill ${tone}">${r.outcome_label}</span>` : ""}</div>
+      ${r ? chain(p, c, r) : html`<div class="muted small" style="word-break:break-word">From ${c.field}: <q>${c.quote}</q></div>`}
+      ${canEditLeads ? html`<div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn sm ${r ? "ghost" : ""}" data-ld-follow="${c.id}" data-ld-cand="${p.candidate}">${ico("search")}${r ? "Look it up again" : "Look it up"}</button>
+        ${r?.supported && !r.kept ? html`<button class="btn sm primary" data-ld-keep="${c.id}" data-ld-cand="${p.candidate}">${ico("check")}Keep as a finding</button>` : ""}
+        ${r?.kept ? html`<span class="small muted">Kept by ${r.kept.by}, ${dmy(r.kept.at)}</span>` : ""}</div>` : ""}</li>`;
+  };
+  const draw = () => {
+    setHTML(out, html`<p class="small">${view.followed} looked up, ${view.requests} request${view.requests === 1 ? "" : "s"}; ${view.supported} supported finding${view.supported === 1 ? "" : "s"}, ${view.independent} from an independent publisher.</p>
+      ${view.profiles.map((p) => html`<section style="border-top:1px solid var(--border, #ddd);padding-top:8px;margin-top:8px">
+        <h3 class="small" style="word-break:break-all">${p.platform ? html`${p.platform}: ` : ""}${p.label}</h3>
+        ${p.limitation ? html`<div class="callout warn" role="note"><div class="small">${p.limitation}</div></div>` : ""}
+        ${p.question ? html`<p class="small"><b>${p.question}</b></p>` : ""}
+        ${p.clues.length ? html`<ul style="list-style:none;padding:0;display:grid;gap:10px">${p.clues.map((c) => clueView(p, c))}</ul>` : ""}
+        ${canEditLeads ? html`<details ${p.limitation || p.question ? "open" : ""}><summary class="small">${p.excerpt ? "The excerpt you pasted" : "Paste an excerpt or an answer"}</summary>
+          <form data-ld-excerpt="${p.candidate}" style="display:grid;gap:6px;margin-top:6px">
+            <label class="small">What the profile says, or what you know <span class="muted">(only what you are allowed to use)</span><textarea class="input" rows="3" maxlength="5000" name="text" placeholder="Paper: https://doi.org/10.… · ORCID 0000-… · https://their-site.example">${p.excerpt?.text || ""}</textarea></label>
+            <div><button class="btn sm" type="submit">Use this</button></div></form></details>` : ""}
+      </section>`)}
+      ${view.profiles.length ? "" : html`<p class="muted small">Mark a profile theirs first: its clues are listed here.</p>`}`);
+  };
+  const load = async () => {
+    try {
+      view = await api.get(lpath);
+      draw();
+    } catch (err) {
+      setHTML(out, html`<p class="error-text">${err.message}</p>`);
+    }
+  };
+  on(root, "click", "[data-ld-follow]", async (_e, btn) => {
+    btn.disabled = true;
+    try {
+      const r = await api.post(`${lpath}/follow`, { candidate: btn.dataset.ldCand, clue: btn.dataset.ldFollow });
+      view = r;
+      draw();
+      toast(`${r.result.outcome_label}${r.result.next.length ? `: ${r.result.next.length} new clue${r.result.next.length === 1 ? "" : "s"}` : ""}`, r.result.supported ? "success" : "info", 6000);
+      onDone?.();
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, "error", 6000);
+    }
+  });
+  on(root, "click", "[data-ld-keep]", async (_e, btn) => {
+    try {
+      const r = await api.post(`${lpath}/${enc(btn.dataset.ldKeep)}/keep`, { candidate: btn.dataset.ldCand });
+      toast(r.evidence ? "Kept: a case note, and evidence that the profile is theirs" : "Kept as a case note", "success");
+      await load();
+      onDone?.();
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
+  });
+  on(root, "submit", "[data-ld-excerpt]", async (e, form) => {
+    e.preventDefault();
+    try {
+      view = await api.post(`${lpath}/excerpt`, { candidate: form.dataset.ldExcerpt, text: form.elements.text.value.trim() });
+      draw();
+      toast("Clues taken from the excerpt", "success");
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
+  });
+  load();
+}
