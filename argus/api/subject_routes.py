@@ -2073,7 +2073,7 @@ def _leads_view(data: dict[str, Any]) -> dict[str, Any]:
             "limitation": "Argus couldn't read this profile: it asks visitors to sign in. Upload a copy you saved "
                           "while signed in (the page as HTML, or printed to PDF), or paste an excerpt you are "
                           "allowed to use, and Argus takes its clues from that." if unread else "",
-            "question": L.QUESTION if not cl else "",
+            "question": L.QUESTION if all(c["kind"] == "grant" for c in cl) else "",  # a funder alone is a long shot
         })  # fmt: skip
     done = list(results.values())
     supported = [r for r in done if r.get("supported")]
@@ -2253,9 +2253,11 @@ async def follow_lead(case_id: str, subject_id: str, body: LeadFollow, request: 
 
     async with account_watch.client(request.app.state.settings, route) as http:
 
-        async def fetch(url: str, headers: dict[str, str]) -> tuple[int, str]:
+        async def fetch(url: str, headers: dict[str, str], body: str | None = None) -> tuple[int, str]:
             try:
-                async with http.get(url, headers=headers, allow_redirects=True) as resp:
+                call = http.post(url, data=body, headers=headers) if body is not None else \
+                    http.get(url, headers=headers, allow_redirects=True)  # fmt: skip
+                async with call as resp:
                     return resp.status, (await resp.text(errors="replace"))[:3_000_000] if resp.status == 200 else ""
             except Exception as exc:  # noqa: BLE001 - any failure to read is reported as unreadable
                 logger.info("lead fetch failed for %s: %s", url, type(exc).__name__)

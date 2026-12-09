@@ -780,7 +780,7 @@ export async function openReadiness(caseId, { closing = false, onClosed, onCaptu
 }
 
 // ------------------------------------------------------------------ leads from a profile
-const LEAD_KIND = { doi: "Publication (DOI)", orcid: "ORCID iD", site: "Website", work: "Title" };
+const LEAD_KIND = { doi: "Publication (DOI)", orcid: "ORCID iD", site: "Website", work: "Title", grant: "Funding at" };
 
 export function openLeads(path, canEditLeads, onDone) {
   const lpath = `${path}/leads`;

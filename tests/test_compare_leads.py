@@ -56,7 +56,7 @@ def subject_data():
 def go(cassette, live=True):
     calls = []
 
-    async def fetch(url, headers):
+    async def fetch(url, headers, body=None):
         calls.append(url)
         return LIVE.get(url, (404, ""))
 
@@ -92,15 +92,17 @@ def test_both_methods_measured_on_the_same_case_then_replayed():
         60,
         None,
     )
-    # leads: the publication first (cheapest), then the title; both credit her, independently
-    assert [f["kind"] for f in case["followed"]] == ["doi", "work"]
+    # leads: the publication first (cheapest), then the title; both credit her, independently. Funding at her
+    # employer is looked up last, and found nothing
+    assert [f["kind"] for f in case["followed"]] == ["doi", "work", "grant"]
     assert (lead["findings"], lead["independent"], lead["verified"], lead["wrong_person"]) == (2, 2, 2, 0)
-    assert lead["requests"] == 3 and lead["requests_per_verified"] == 1.5 and lead["new_independent"] == 2
+    # Crossref and OpenAlex; OpenAlex, the search and the page; UKRI and NIH
+    assert lead["requests"] == 7 and lead["requests_per_verified"] == 3.5 and lead["new_independent"] == 2
     assert report["totals"]["leads"]["new_independent_per_case"] == 2.0
     md = C.as_markdown(report)
     assert (
         "| Volunteer A | search | 6 | 0 | 0 | 1 | 5 | 60 | - |" in md
-        and "| | leads | 2 | 2 | 2 | 0 | 0 | 3 | 1.5 |" in md
+        and "| | leads | 2 | 2 | 2 | 0 | 0 | 7 | 3.5 |" in md
     )
     # replayed: the same pages, no live request
     replay = C.Cassette(json.loads(tape.dump()), replay=True)
@@ -111,14 +113,21 @@ def test_both_methods_measured_on_the_same_case_then_replayed():
 def test_recorded_without_a_search_key_replays_without_one():
     tape = C.Cassette()
     data = subject_data()
-    asyncio.run(C.leads_pass(data, ["Jane Doe"], tape.fetch(lambda u, h: _live(u)), tape.search(None), budget=10))
+    asyncio.run(
+        C.leads_pass(data, ["Jane Doe"], tape.fetch(lambda u, h, b=None: _live(u)), tape.search(None), budget=10)
+    )
     replay = C.Cassette(json.loads(tape.dump()), replay=True)
     found = asyncio.run(C.leads_pass(data, ["Jane Doe"], replay.fetch(None), replay.search(None), budget=10))
-    assert [f["kind"] for f in found] == ["doi"] and replay.missing == 0
+    assert [f["kind"] for f in found] == ["doi", "work", "grant"] and replay.missing == 0
+    assert found[1]["outcome"] == "unreadable" and "OpenAlex" in found[1]["detail"]  # not a publication; no search
 
 
 async def _live(url):
     return LIVE.get(url, (404, ""))
+
+
+async def _search(query):
+    return SEARCHES.get(query, [])
 
 
 def test_the_budget_stops_the_leads_pass_and_missing_answers_are_counted():
@@ -141,7 +150,10 @@ def test_compare_leads_from_the_command_line(make_client, tmp_path, monkeypatch)
     cases = tmp_path / "cases.json"
     cases.write_text(json.dumps({"cases": [{**CASES["cases"][0], "case_id": case_id, "subject_id": sid}]}))
     tape = tmp_path / "tape.json"
-    tape.write_text(json.dumps({"fetch": {k: list(v) for k, v in LIVE.items()}, "search": SEARCHES}))
+    recorded = C.Cassette()
+    asyncio.run(C.leads_pass(subject_data(), ["Jane Doe"], recorded.fetch(lambda u, h, b=None: _live(u)),
+                             recorded.search(lambda q: _search(q)), budget=10))  # fmt: skip
+    tape.write_text(recorded.dump())
     monkeypatch.setenv("ARGUS_DATABASE_URL", c.app.state.settings.database_url)
     from argus.core.settings import get_settings
 

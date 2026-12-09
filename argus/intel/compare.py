@@ -36,7 +36,7 @@ from typing import Any
 from argus.intel import leads as L
 
 BUDGET = 20  # requests per case for the leads pass
-ORDER = {"doi": 0, "orcid": 1, "work": 2, "site": 3}  # the cheapest decisive records first
+ORDER = {"doi": 0, "orcid": 1, "work": 2, "site": 3, "grant": 4}  # the cheapest decisive records first
 
 
 class CompareError(ValueError):
@@ -87,16 +87,17 @@ class Cassette:
                           ensure_ascii=False, indent=1)  # fmt: skip
 
     def fetch(self, live: L.Fetch | None) -> L.Fetch:
-        async def run(url: str, headers: dict[str, str]) -> tuple[int, str]:
-            if url in self.fetches:
-                status, body = self.fetches[url]
-                return int(status), str(body)
+        async def run(url: str, headers: dict[str, str], body: str | None = None) -> tuple[int, str]:
+            key = url if body is None else f"POST {url} {body}"
+            if key in self.fetches:
+                status, text = self.fetches[key]
+                return int(status), str(text)
             if self.replay or live is None:
                 self.missing += 1
                 return 0, ""
-            status, body = await live(url, headers)
-            self.fetches[url] = [status, body]
-            return status, body
+            status, text = await live(url, headers, body)
+            self.fetches[key] = [status, text]
+            return status, text
 
         return run
 
@@ -144,7 +145,7 @@ async def leads_pass(data: dict[str, Any], names: list[str], fetch: L.Fetch, sea
     spent, out = 0, []
     while queue and spent < budget:
         cand, clue = queue.pop(0)
-        if clue["id"] in seen or (clue["kind"] == "work" and search is None):
+        if clue["id"] in seen:  # a title is still looked for among publications without a search
             continue
         seen.add(clue["id"])
         result = await L.follow(fetch, clue, names=names, data=data, profile=said[cand["id"]], at=at,

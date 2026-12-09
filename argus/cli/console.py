@@ -522,9 +522,16 @@ async def _compare_leads(cases: list[dict[str, Any]], cassette: Any, budget: int
                 raise compare.CompareError(f"{case['label']}: {exc.detail}") from exc
             async with account_watch.client(settings, route) as http:
 
-                async def fetch(url: str, headers: dict[str, str], http: Any = http) -> tuple[int, str]:
+                async def fetch(
+                    url: str, headers: dict[str, str], body: str | None = None, http: Any = http
+                ) -> tuple[int, str]:
                     try:
-                        async with http.get(url, headers=headers, allow_redirects=True) as resp:
+                        call = (
+                            http.post(url, data=body, headers=headers)
+                            if body is not None
+                            else http.get(url, headers=headers, allow_redirects=True)
+                        )
+                        async with call as resp:
                             return resp.status, (await resp.text(errors="replace"))[
                                 :3_000_000
                             ] if resp.status == 200 else ""

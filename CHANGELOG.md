@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.174.0] — Leads from research records
+
+### Added
+- **OpenAlex for publications.** After Crossref, a DOI is looked up at OpenAlex.
+  - It shows the institution on the publication, and the year: a dated place for them. It also says whether
+    that is the organisation their profile names.
+  - A credit by initials at the organisation the profile names counts as strong evidence.
+  - A DOI Crossref doesn't know (a dataset or software DOI, for example) is credited from OpenAlex, graded C.
+- **Titles checked among publications first.** A quoted title, or one the analyst gives, is looked for among
+  OpenAlex's publications before any web search, so it works without a search key.
+- **Funding leads.** The employer a profile names becomes a "Funding at" lead. It checks UKRI Gateway to
+  Research and NIH RePORTER for a grant under their exact name at that organisation.
+  - A match is independent, graded B, with the project and its dates.
+  - Finding none says nothing against them.
+- **Dated records.** Records from these leads keep where the person was, and when (used by the challenge in
+  1.175.0).
+- **The comparison harness** counts the new requests, and follows titles without a search key. The cassette
+  records POST requests too.
+
+### Changed
+- Funding leads alone don't stop Argus asking for a project, publication or event.
+- DBLP isn't used: it asks automated visitors to pass a browser check.
+
 ## [1.173.0] — Saved copies of profiles
 
 ### Added

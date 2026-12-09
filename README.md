@@ -632,6 +632,10 @@ the addresses published on a website) and it follows the money.
   PDF). It is kept as hashed evidence, and leads are taken from the whole page, each with where it is on it. Links
   behind the site's redirects are followed to the real address. A copy saved from another address, or of a
   sign-in page, is flagged ([`docs/explained/168-saved-profile.md`](docs/explained/168-saved-profile.md)).
+- **Research records as leads**: a publication's OpenAlex record says where they were when it was published.
+  Titles are checked among publications before any web search, so they work without a search key. The employer
+  on a profile is checked against public grant registers (UKRI Gateway to Research, NIH RePORTER). None of these
+  needs a key ([`docs/explained/169-research-records.md`](docs/explained/169-research-records.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

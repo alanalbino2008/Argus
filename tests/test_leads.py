@@ -57,9 +57,9 @@ def data_for(c):
 calls: list[str] = []
 
 
-async def fetch(url, headers):
-    calls.append(url)
-    return PAGES.get(url, (404, ""))
+async def fetch(url, headers, body=None):
+    calls.append(url if body is None else f"POST {url}")
+    return PAGES.get(url if body is None else f"POST {url} {body}", (404, ""))
 
 
 def run(clue, c=None, excerpt=""):
@@ -75,7 +75,8 @@ def clue_of(kind, value, field="bio", **extra):
 def test_clues_are_taken_word_for_word_from_the_profile():
     found = L.clues(profile(links=["https://www.instagram.com/janedoe", "https://janedoe.dev"]))
     kinds = {(c["kind"], c["value"]) for c in found}
-    assert kinds == {("doi", DOI), ("orcid", ORCID_ID), ("site", "https://janedoe.dev")}  # one site, no Instagram
+    assert kinds == {("doi", DOI), ("orcid", ORCID_ID), ("site", "https://janedoe.dev"),  # one site, no Instagram
+                     ("grant", "Northline")}  # fmt: skip
     doi = next(c for c in found if c["kind"] == "doi")
     assert doi["field"] == "bio" and DOI in doi["quote"]
     assert not L.orcid_ok("0000-0002-1825-0098") and L.orcid_ok(ORCID_ID)
@@ -91,7 +92,7 @@ def test_a_publication_is_checked_against_the_publishers_record():
     r = run(clue_of("doi", DOI))
     assert r["outcome"] == "credited" and r["independent"] and r["reliability"] == "B"
     assert r["record"]["url"] == f"https://doi.org/{DOI}" and r["record"]["publisher"] == "Example Press"
-    assert "Jane Doe" in r["passage"]["quote"] and len(r["passage"]["sha256"]) == 64 and r["requests"] == 1
+    assert "Jane Doe" in r["passage"]["quote"] and len(r["passage"]["sha256"]) == 64 and r["requests"] == 2
     assert "author of “Harbour Lights: light in public space” (Journal of Light, 2021)" in r["detail"]
     other = asyncio.run(L.follow(fetch, clue_of("doi", DOI), names=["Joan Roe"], data=data_for(profile()), profile="",
                                  at="t"))  # fmt: skip
@@ -144,7 +145,7 @@ def test_leads_through_the_api(make_client, monkeypatch):
     base = f"/api/cases/{case_id}/subjects/{sid}/leads"
     view = c.get(base, headers=p["vic"]).json()
     by = {x["candidate"]: x for x in view["profiles"]}
-    assert {x["kind"] for x in by["p1"]["clues"]} == {"doi", "orcid", "site"}
+    assert {x["kind"] for x in by["p1"]["clues"]} == {"doi", "orcid", "site", "grant"}
     assert "sign in" in by["p2"]["limitation"] and by["p2"]["question"]
     real = L.follow
     monkeypatch.setattr(L, "follow", lambda _fetch, clue, **kw: real(fetch, clue, **kw))
@@ -221,7 +222,7 @@ def test_a_title_is_searched_with_the_organisation_and_the_person_found_in_the_p
     assert clue["value"] == "Harbour Lights" and clue["org"] == "Northline" and "“Harbour Lights”" in clue["quote"]
     assert asked == [q] and r["outcome"] == "named" and r["independent"]
     assert "Lighting assistant: Jane Doe" in r["passage"]["quote"] and r["record"]["query"] == q
-    assert r["requests"] == 3  # one search, two pages read: the page without the title is passed over
+    assert r["requests"] == 4  # OpenAlex, one search, two pages read: the page without the title is passed over
 
 
 def test_only_the_organisation_named_and_nothing_found():
@@ -230,7 +231,7 @@ def test_only_the_organisation_named_and_nothing_found():
                           {"https://northline.example/projects": (200, ORG_ONLY)})  # fmt: skip
     assert r["outcome"] == "org_only" and not r["supported"] and "the organisation's part is shown" in r["detail"]
     _, r, asked = work_result({}, {})
-    assert r["outcome"] == "not_found" and asked == [q, '"Harbour Lights"'] and r["requests"] == 2
+    assert r["outcome"] == "not_found" and asked == [q, '"Harbour Lights"'] and r["requests"] == 3
     _, r, asked = work_result({}, {}, answers=["Winter Lantern Parade"], facts={"bio": "Designer."})
     assert asked == ['"Winter Lantern Parade" "Northline"', '"Winter Lantern Parade"']
     c = profile()
@@ -347,3 +348,118 @@ def test_uploading_a_saved_page_through_the_api(make_client, monkeypatch):
     r = c.delete(f"{base}/page/p1", headers=p["bob"])
     assert r.status_code == 200 and r.json()["profiles"][0]["page"] is None
     assert c.delete(f"{base}/page/p1", headers=p["bob"]).status_code == 404
+
+
+# ---------------------------------------------------------------- 1.174.0: OpenAlex and public funders
+def _work(title, authors, year=2021, doi=DOI):
+    return {"id": "https://openalex.org/W1", "doi": f"https://doi.org/{doi}", "title": title, "publication_year": year,
+            "authorships": [{"author": {"display_name": n}, "raw_author_name": raw or n,
+                             "institutions": [{"display_name": i} for i in insts]} for n, raw, insts in authors]}  # fmt: skip
+
+
+def test_openalex_says_where_they_were_when_it_was_published():
+    PAGES[f"https://api.openalex.org/works/doi:{DOI}"] = (200, json.dumps(_work("Harbour Lights", [
+        ("Sam Lee", "", ["Leeds Beckett University"]), ("Jane Doe", "", ["Northline"])])))  # fmt: skip
+    try:
+        r = run(clue_of("doi", DOI))
+        assert r["outcome"] == "credited" and "OpenAlex lists them at Northline in 2021" in r["detail"]
+        assert r["org_match"] and r["dated"] == [{"org": "Northline", "year": "2021", "source": "OpenAlex",
+                                                  "url": "https://openalex.org/W1", "what": "affiliation on a publication"}]  # fmt: skip
+        assert r["requests"] == 2 and r["record"]["openalex"] == "https://openalex.org/W1"
+        # elsewhere: the profile doesn't name it
+        PAGES[f"https://api.openalex.org/works/doi:{DOI}"] = (200, json.dumps(_work("Harbour Lights", [
+            ("Jane Doe", "", ["University of Hull"])], year=2014)))  # fmt: skip
+        r = run(clue_of("doi", DOI))
+        assert "at University of Hull in 2014, which their profile doesn't name" in r["detail"] and not r["org_match"]
+        # initials only, but at the organisation their profile names: strong
+        initials = json.loads(json.dumps(CROSSREF))
+        initials["message"]["author"][1]["given"] = "J."
+        PAGES[f"https://api.crossref.org/works/{DOI}"] = (200, json.dumps(initials))
+        PAGES[f"https://api.openalex.org/works/doi:{DOI}"] = (200, json.dumps(_work("Harbour Lights", [
+            ("J. Doe", "J. Doe", ["Northline"])])))  # fmt: skip
+        r = run(clue_of("doi", DOI))
+        assert r["initials"] and r["org_match"] and L.strength(r) == "strong"
+    finally:
+        PAGES[f"https://api.crossref.org/works/{DOI}"] = (200, json.dumps(CROSSREF))
+        PAGES.pop(f"https://api.openalex.org/works/doi:{DOI}", None)
+
+
+def test_a_doi_crossref_doesnt_know_is_looked_for_at_openalex():
+    doi = "10.5281/zenodo.123"  # a DataCite DOI: not at Crossref
+    PAGES[f"https://api.openalex.org/works/doi:{doi}"] = (
+        200,
+        json.dumps(_work("Dataset", [("Jane Doe", "", [])], doi=doi)),
+    )
+    try:
+        r = run(clue_of("doi", doi))
+        assert r["outcome"] == "credited" and r["reliability"] == "C" and r["record"]["source"] == "OpenAlex"
+        assert "Crossref has no record" in r["detail"] and "no institution" in r["detail"] and r["requests"] == 2
+    finally:
+        PAGES.pop(f"https://api.openalex.org/works/doi:{doi}")
+    assert "OpenAlex has no record" in run(clue_of("doi", "10.1000/missing"))["detail"]
+
+
+def test_a_title_is_found_among_publications_without_a_search_key():
+    from urllib.parse import urlencode
+
+    title = "Light in Public Space: a field study"
+    q = urlencode({"filter": "title.search:Light in Public Space a field study", "per-page": "5",
+                   "select": "id,doi,title,publication_year,authorships,primary_location"})  # fmt: skip
+    url = f"https://api.openalex.org/works?{q}"
+    PAGES[url] = (200, json.dumps({"results": [_work("Light in public space - a field study?", [("Jane Doe", "", ["Northline"])], 2019),
+                                               _work("Light in Public Space", [("X Y", "", [])])]}))  # fmt: skip
+    try:
+        r = run(clue_of("work", title, org="Northline"))
+        assert r["outcome"] == "credited" and r["independent"] and r["requests"] == 1
+        assert "credits Jane Doe (2019)" in r["detail"] and r["org_match"] and r["dated"][0]["year"] == "2019"
+        PAGES[url] = (200, json.dumps({"results": [_work(title, [("Sam Lee", "", [])])]}))
+        r = run(clue_of("work", title, org="Northline"))
+        assert r["outcome"] == "not_credited" and "none crediting Jane Doe" in r["detail"]
+    finally:
+        PAGES.pop(url)
+    r = run(clue_of("work", title, org="Northline"))
+    assert r["outcome"] == "unreadable" and "checked at OpenAlex" in r["detail"]
+
+
+GTR_PEOPLE = {"person": [
+    {"id": "P1", "firstName": "Jane", "surname": "Doe", "links": {"link": [
+        {"rel": "EMPLOYED", "href": "http://gtr.ukri.org/gtr/api/organisations/O1"},
+        {"rel": "PI_PER", "href": "http://gtr.ukri.org/gtr/api/projects/J1"}]}},
+    {"id": "P2", "firstName": "Janet", "surname": "Doe", "links": {"link": []}}]}  # fmt: skip
+GTR_PROJECT = {"title": "Lighting for wellbeing", "links": {"link": [{"rel": "FUND", "start": 1530399600000,
+                                                                       "end": 1675123200000}]}}  # fmt: skip
+
+
+def test_a_grant_at_the_organisation_their_profile_names():
+    gtr = {
+        "https://gtr.ukri.org/gtr/api/persons?q=Jane+Doe&s=10": (200, json.dumps(GTR_PEOPLE)),
+        "https://gtr.ukri.org/gtr/api/organisations/O1": (200, json.dumps({"name": "NORTHLINE LTD"})),
+        "https://gtr.ukri.org/gtr/api/projects/J1": (200, json.dumps(GTR_PROJECT)),
+    }
+    PAGES.update(gtr)
+    try:
+        clue = next(c for c in L.clues(profile()) if c["kind"] == "grant")
+        assert clue["value"] == "Northline" and clue["field"] == "headline"
+        r = run(clue)
+        assert r["outcome"] == "named" and r["independent"] and r["reliability"] == "B" and r["requests"] == 3
+        assert (
+            "UKRI Gateway to Research lists Jane Doe at NORTHLINE LTD on “Lighting for wellbeing” (2018-06-30 to 2023-01-31)"
+            in r["detail"]
+        )
+        assert r["dated"][0]["start"] == "2018-06-30" and r["record"]["url"] == "https://gtr.ukri.org/person/P1"
+        PAGES["https://gtr.ukri.org/gtr/api/organisations/O1"] = (200, json.dumps({"name": "Southgate plc"}))
+        nih = json.dumps({"criteria": {"pi_names": [{"first_name": "Jane", "last_name": "Doe"}], "org_names": ["Northline"]},
+                          "limit": 5, "include_fields": ["ApplId", "ProjectTitle", "PrincipalInvestigators", "Organization",
+                                                         "FiscalYear", "ProjectStartDate", "ProjectEndDate"]})  # fmt: skip
+        PAGES[f"POST {L.NIH} {nih}"] = (200, json.dumps({"results": [{"appl_id": 77, "project_title": "Night light",
+            "principal_investigators": [{"first_name": "JANE", "last_name": "DOE", "full_name": "JANE  DOE"}],
+            "organization": {"org_name": "NORTHLINE RESEARCH INSTITUTE"}, "project_start_date": "2020-01-01T00:00:00"}]}))  # fmt: skip
+        r = run(clue)
+        assert r["outcome"] == "named" and r["record"]["source"] == "NIH RePORTER" and r["requests"] == 3
+        assert r["record"]["url"] == "https://reporter.nih.gov/project-details/77" and "2020-01-01" in r["detail"]
+        PAGES.pop(f"POST {L.NIH} {nih}")
+        r = run(clue)
+        assert r["outcome"] == "not_found" and "says nothing against them" in r["detail"]
+    finally:
+        for k in gtr:
+            PAGES.pop(k, None)

@@ -34,8 +34,8 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Awaitable, Callable
-from typing import Any
-from urllib.parse import parse_qs, quote, urlsplit
+from typing import Any, Protocol
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from argus.intel import documents as D
 
@@ -80,7 +80,19 @@ SAVED_FROM = (
     re.compile(r"<meta[^>]+property=[\"']og:url[\"'][^>]+content=[\"']([^\"']+)", re.I),
 )
 
-Fetch = Callable[[str, dict[str, str]], Awaitable[tuple[int, str]]]
+OPENALEX = "https://api.openalex.org"
+GTR = "https://gtr.ukri.org/gtr/api"
+GTR_JSON = {"Accept": "application/vnd.rcuk.gtr.json-v7"}
+NIH = "https://api.reporter.nih.gov/v2/projects/search"
+MAX_GRANT_PEOPLE = 2  # people with their exact name checked at UKRI
+
+
+class Fetch(Protocol):
+    """A GET (or, with a body, a POST of JSON), answering (status, text); 0 when it couldn't be read."""
+
+    def __call__(self, url: str, headers: dict[str, str], body: str | None = None) -> Awaitable[tuple[int, str]]: ...
+
+
 Search = Callable[[str], Awaitable[list[dict[str, Any]]]]  # a web search: [{url, title, description}]
 
 
@@ -183,6 +195,9 @@ def clues(cand: dict[str, Any], excerpt: str = "", answers: list[str] | None = N
             if len(title.split()) >= 2 or field == "answer":
                 add("work", title, field, text, where)
                 out[clue_id("work", title)].setdefault("org", orgs[0] if orgs else "")
+    for org in orgs[:2]:  # a grant held there, under their name: looked up at public funders
+        field, text, where = next(((f, t, w) for f, t, w in sources if org in t), ("headline", org, ""))
+        add("grant", org, field, text, where)
     return list(out.values())
 
 
@@ -339,7 +354,94 @@ async def _json(fetch: Fetch, url: str) -> tuple[int, Any]:
         return 0, None
 
 
-async def _doi(fetch: Fetch, clue: dict[str, Any], names: list[str], at: str) -> dict[str, Any]:
+def _norm_title(value: str) -> str:
+    return " ".join(re.findall(r"\w+", value.casefold()))
+
+
+def _authorship(work: dict[str, Any], names: list[str]) -> tuple[dict[str, Any] | None, bool]:
+    """The authorship on an OpenAlex work that is them: by full name, else by initials (second value True)."""
+    rows = [a for a in work.get("authorships") or [] if isinstance(a, dict)]
+    for initials in (False, True):
+        for a in rows:
+            forms = [str((a.get("author") or {}).get("display_name") or ""), str(a.get("raw_author_name") or "")]
+            if not initials and any(_named(f, names) for f in forms if f):
+                return a, False
+            if initials and any(p.fullmatch(f.strip()) for f in forms if f for _, p in _initials(names)):
+                return a, True
+    return None, False
+
+
+def _dated(a: dict[str, Any], year: Any, url: str) -> list[dict[str, Any]]:
+    """Where an author was, when: the institutions on one publication, in its year."""
+    insts = [str(i.get("display_name") or "")[:200] for i in a.get("institutions") or [] if isinstance(i, dict)]
+    return [{"org": i, "year": str(year or ""), "source": "OpenAlex", "url": url, "what": "affiliation on a publication"}
+            for i in insts if i][:3]  # fmt: skip
+
+
+def _on_profile(orgs: list[str], profile: str) -> str | None:
+    """The first organisation the profile names too."""
+    for o in orgs:
+        p = D.term_pattern(o)
+        if p and p.search(profile):
+            return o
+    return None
+
+
+async def _openalex_doi(fetch: Fetch, doi: str, names: list[str]) -> tuple[dict[str, Any] | None, bool, Any, str]:
+    _, work = await _json(fetch, f"{OPENALEX}/works/doi:{quote(doi, safe='/')}")
+    if not isinstance(work, dict):
+        return None, False, None, ""
+    a, initials = _authorship(work, names)
+    return a, initials, work.get("publication_year"), str(work.get("id") or "")
+
+
+def _affiliation_note(
+    a: dict[str, Any] | None, year: Any, url: str, profile: str
+) -> tuple[str, list[dict[str, Any]], bool]:
+    """What OpenAlex adds to a credit: where they were when it was published, and whether the profile says so too."""
+    if a is None:
+        return "", [], False
+    dated = _dated(a, year, url)
+    if not dated:
+        return " OpenAlex lists no institution for them on it.", [], False
+    orgs = [d["org"] for d in dated]
+    same = _on_profile(orgs, profile)
+    when = f" in {year}" if year else ""
+    if same:
+        return f" OpenAlex lists them at {same}{when}, the organisation their profile names.", dated, True
+    return (f" OpenAlex lists them at {', '.join(orgs)}{when}, which their profile doesn't name: a past employer, "
+            "or a namesake.", dated, False)  # fmt: skip
+
+
+async def _doi(fetch: Fetch, clue: dict[str, Any], names: list[str], at: str, profile: str = "") -> dict[str, Any]:
+    """The publisher's record at Crossref, then where OpenAlex places them when it was published."""
+    found = await _crossref(fetch, clue, names, at)
+    if found["outcome"] not in ("credited", "not_found"):
+        return found
+    a, initials, year, url = await _openalex_doi(fetch, clue["value"], names)
+    found["requests"] += 1
+    if found["outcome"] == "not_found":
+        if a is None:
+            found["detail"] += " OpenAlex has no record crediting them either."
+            return found
+        note, dated, same = _affiliation_note(a, year, url, profile)
+        out = _result(clue, "credited", at=at, requests=found["requests"], record={"url": url, "source": "OpenAlex",
+                      "date": str(year or ""), "title": ""}, independent=True, reliability="C",
+                      why="OpenAlex builds its author lists from publishers' and repositories' records, and matches "
+                          "authors itself.", detail=f"Crossref has no record of {clue['value']}; OpenAlex credits "
+                          f"{(a.get('author') or {}).get('display_name')} as an author{' (initials only)' if initials else ''}."
+                          + note)  # fmt: skip
+        out.update(initials=initials, dated=dated, org_match=same)
+        return out
+    note, dated, same = _affiliation_note(a, year, url, profile)
+    found["detail"] += note
+    found["dated"], found["org_match"] = dated, same
+    if url:
+        found["record"]["openalex"] = url
+    return found
+
+
+async def _crossref(fetch: Fetch, clue: dict[str, Any], names: list[str], at: str) -> dict[str, Any]:
     doi = clue["value"]
     status, body = await _json(fetch, f"https://api.crossref.org/works/{quote(doi, safe='/')}")
     if status == 404:
@@ -499,14 +601,20 @@ def work_query(clue: dict[str, Any], with_org: bool = True) -> str:
 
 async def _work(fetch: Fetch, search: Search | None, clue: dict[str, Any], names: list[str], at: str,
                 data: dict[str, Any], profile: str) -> dict[str, Any]:  # fmt: skip
-    """Search for the work before the person: the exact title, with the organisation, then read the pages
-    found for the person."""
+    """Search for the work before the person: first among publications (OpenAlex), then the exact title on the
+    web, with the organisation, reading the pages found for the person."""
+    paper = await _paper(fetch, clue, names, at, profile)
+    if paper["outcome"] == "credited":
+        return paper
     if search is None:
-        return _result(clue, "unreadable", at=at, requests=0,
-                       detail="A title is looked up with a web search: add a Brave, Serper or SerpApi key "
-                              "(owner console → Data sources).")  # fmt: skip
+        if paper["outcome"] == "not_credited":
+            return paper
+        return _result(clue, "unreadable", at=at, requests=paper["requests"],
+                       detail="No publication has this exact title (checked at OpenAlex). Anything else is looked "
+                              "up with a web search: add a Brave, Serper or SerpApi key (owner console → Data "
+                              "sources).")  # fmt: skip
     title, org = clue["value"], str(clue.get("org") or "")
-    requests, queries = 0, [work_query(clue)] + ([work_query(clue, False)] if org else [])
+    requests, queries = paper["requests"], [work_query(clue)] + ([work_query(clue, False)] if org else [])
     results: list[dict[str, Any]] = []
     used = queries[0]
     for q in queries:
@@ -555,9 +663,178 @@ async def _work(fetch: Fetch, search: Search | None, clue: dict[str, Any], names
     if org_only is not None:
         org_only["requests"] = requests
         return org_only
+    if paper["outcome"] == "not_credited":
+        paper["requests"] = requests
+        return paper
     return _result(clue, "not_found", at=at, requests=requests,
                    detail=f"No page found with the exact title “{title}”"
                           + (f" (searched with {org}, then alone)" if org else "") + ".")  # fmt: skip
+
+
+async def _paper(fetch: Fetch, clue: dict[str, Any], names: list[str], at: str, profile: str) -> dict[str, Any]:
+    """A title among publications: OpenAlex's works with exactly this title, and them among the authors."""
+    title = clue["value"]
+    words = " ".join(re.findall(r"\w+", title))
+    if len(words) < 8:
+        return _result(clue, "not_found", at=at, requests=0, detail="Too short a title to look up among publications.")
+    query = urlencode({"filter": f"title.search:{words}", "per-page": "5",
+                       "select": "id,doi,title,publication_year,authorships,primary_location"})  # fmt: skip
+    _, body = await _json(fetch, f"{OPENALEX}/works?{query}")
+    works = [w for w in (body or {}).get("results") or [] if isinstance(w, dict)
+             and _norm_title(str(w.get("title") or "")) == _norm_title(title)] if isinstance(body, dict) else []  # fmt: skip
+    if not works:
+        return _result(clue, "not_found", at=at, requests=1, detail=f"No publication titled “{title}” at OpenAlex.")
+    for w in works:
+        a, initials = _authorship(w, names)
+        if a is None:
+            continue
+        url = str(w.get("doi") or w.get("id") or "")
+        year = w.get("publication_year")
+        line = "Authors: " + "; ".join(str((x.get("author") or {}).get("display_name") or "")
+                                       for x in w.get("authorships") or [] if isinstance(x, dict))[:600]  # fmt: skip
+        note, dated, same = _affiliation_note(a, year, str(w.get("id") or ""), profile)
+        out = _result(clue, "credited", at=at, requests=1, independent=True, reliability="C",
+                      record={"url": url, "title": str(w.get("title") or "")[:300], "date": str(year or ""),
+                              "source": "OpenAlex", "openalex": str(w.get("id") or "")},
+                      why="OpenAlex builds its author lists from publishers' and repositories' records; the profile "
+                          "doesn't write them.", passage=_passage(line, f"OpenAlex record of “{title}”", url),
+                      detail=f"A publication with this exact title credits {(a.get('author') or {}).get('display_name')}"
+                             f"{' (initials only, so a namesake is likelier)' if initials else ''}"
+                             f"{f' ({year})' if year else ''}." + note)  # fmt: skip
+        out.update(initials=initials, dated=dated, org_match=same)
+        return out
+    w = works[0]
+    return _result(clue, "not_credited", at=at, requests=1, independent=True, reliability="C",
+                   record={"url": str(w.get("doi") or w.get("id") or ""), "title": str(w.get("title") or "")[:300],
+                           "date": str(w.get("publication_year") or ""), "source": "OpenAlex"},
+                   why="OpenAlex builds its author lists from publishers' and repositories' records.",
+                   detail=f"{len(works)} publication{'s' if len(works) != 1 else ''} titled “{title}”, none crediting "
+                          f"{names[0] if names else 'them'}. The title may name something else they worked on.")  # fmt: skip
+
+
+# ---------------------------------------------------------------------------------------------- funding
+def _split(name: str) -> tuple[str, str]:
+    words = name.split()
+    return (words[0], words[-1]) if len(words) >= 2 else ("", "")
+
+
+def _same_org(a: str, b: str) -> bool:
+    """One organisation's name inside the other's ("Leeds" and "University of Leeds"), ignoring case."""
+    pa, pb = D.term_pattern(a), D.term_pattern(b)
+    return bool(a and b and ((pa and pa.search(b)) or (pb and pb.search(a))))
+
+
+def _ms_date(value: Any) -> str:
+    from datetime import datetime, timezone
+
+    try:
+        return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc).date().isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+async def _ukri(fetch: Fetch, first: str, last: str, org: str) -> tuple[int, dict[str, Any] | None]:
+    """UKRI's Gateway to Research: people with exactly this name, employed by this organisation, and a project."""
+    import json
+
+    requests = 1
+    status, body = await fetch(f"{GTR}/persons?{urlencode({'q': f'{first} {last}', 's': '10'})}", GTR_JSON)
+    try:
+        people = json.loads(body).get("person") or [] if status == 200 else []
+    except (ValueError, AttributeError):
+        people = []
+    same = [p for p in people if isinstance(p, dict) and str(p.get("surname") or "").casefold() == last.casefold()
+            and str(p.get("firstName") or "").casefold().split()[:1] == [first.casefold()]]  # fmt: skip
+    for person in same[:MAX_GRANT_PEOPLE]:
+        links = ((person.get("links") or {}).get("link")) or []
+        employer = next((x.get("href") for x in links if x.get("rel") == "EMPLOYED"), None)
+        if not employer:
+            continue
+        requests += 1
+        status, body = await fetch(str(employer).replace("http://", "https://"), GTR_JSON)
+        try:
+            name = str(json.loads(body).get("name") or "") if status == 200 else ""
+        except (ValueError, AttributeError):
+            name = ""
+        if not _same_org(name, org):
+            continue
+        project = next(
+            (x.get("href") for x in links if x.get("rel") in ("PI_PER", "COI_PER", "FELLOW_PER", "RESEARCH_PER")), None
+        )
+        found: dict[str, Any] = {"source": "UKRI Gateway to Research", "org": name, "person": f"{person.get('firstName')} {person.get('surname')}",
+                                 "url": f"https://gtr.ukri.org/person/{person.get('id')}", "title": "", "start": "", "end": ""}  # fmt: skip
+        if project:
+            requests += 1
+            status, body = await fetch(str(project).replace("http://", "https://"), GTR_JSON)
+            try:
+                pj = json.loads(body) if status == 200 else {}
+            except ValueError:
+                pj = {}
+            fund: dict[str, Any] = next(
+                (x for x in (pj.get("links") or {}).get("link") or [] if x.get("rel") == "FUND"), {}
+            )
+            found.update(title=str(pj.get("title") or "")[:300], start=_ms_date(fund.get("start")) or str(pj.get("start") or "")[:10],
+                         end=_ms_date(fund.get("end")) or str(pj.get("end") or "")[:10])  # fmt: skip
+        return requests, found
+    return requests, None
+
+
+async def _nih(fetch: Fetch, first: str, last: str, org: str) -> tuple[int, dict[str, Any] | None]:
+    """NIH RePORTER: projects whose principal investigator has this name, at this organisation."""
+    import json
+
+    query = json.dumps({"criteria": {"pi_names": [{"first_name": first, "last_name": last}], "org_names": [org]},
+                        "limit": 5, "include_fields": ["ApplId", "ProjectTitle", "PrincipalInvestigators", "Organization",
+                                                       "FiscalYear", "ProjectStartDate", "ProjectEndDate"]})  # fmt: skip
+    status, body = await fetch(NIH, {"Content-Type": "application/json", "Accept": "application/json"}, query)
+    try:
+        rows = json.loads(body).get("results") or [] if status == 200 else []
+    except (ValueError, AttributeError):
+        rows = []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        pis = [p for p in r.get("principal_investigators") or [] if isinstance(p, dict)
+               and str(p.get("last_name") or "").casefold() == last.casefold()
+               and str(p.get("first_name") or "").casefold() == first.casefold()]  # fmt: skip
+        name = str((r.get("organization") or {}).get("org_name") or "")
+        if pis and _same_org(name, org):
+            return 1, {"source": "NIH RePORTER", "org": name, "person": str(pis[0].get("full_name") or "").title(),
+                       "url": f"https://reporter.nih.gov/project-details/{r.get('appl_id')}",
+                       "title": str(r.get("project_title") or "")[:300],
+                       "start": str(r.get("project_start_date") or "")[:10] or str(r.get("fiscal_year") or ""),
+                       "end": str(r.get("project_end_date") or "")[:10]}  # fmt: skip
+    return 1, None
+
+
+async def _grant(fetch: Fetch, clue: dict[str, Any], names: list[str], at: str) -> dict[str, Any]:
+    """Public funding records: a grant held under their exact name at the organisation the profile names."""
+    org = clue["value"]
+    requests = 0
+    for n in names[:2]:
+        first, last = _split(n)
+        if not last:
+            continue
+        for look in (_ukri, _nih):
+            spent, found = await look(fetch, first, last, org)
+            requests += spent
+            if found:
+                span = " to ".join(x for x in (found["start"], found["end"]) if x)
+                detail = (f"{found['source']} lists {found['person']} at {found['org']}"
+                          + (f" on “{found['title']}”" if found["title"] else "") + (f" ({span})" if span else "") + ".")  # fmt: skip
+                year = (found["start"] or "")[:4]
+                out = _result(clue, "named", at=at, requests=requests, independent=True, reliability="B",
+                              record={"url": found["url"], "title": found["title"], "source": found["source"],
+                                      "date": found["start"]},
+                              why="The funder publishes who holds its grants, and where; the profile doesn't write it.",
+                              passage=_passage(detail, found["source"], found["url"]), detail=detail)  # fmt: skip
+                out["dated"] = [{"org": found["org"], "year": year, "start": found["start"], "end": found["end"],
+                                 "source": found["source"], "url": found["url"], "what": "grant"}]  # fmt: skip
+                out["org_match"] = True
+                return out
+    return _result(clue, "not_found", at=at, requests=requests,
+                   detail=f"No UKRI or NIH grant lists {names[0] if names else 'them'} at {org}. Most people never "
+                          "hold one, so this says nothing against them.")  # fmt: skip
 
 
 async def follow(fetch: Fetch, clue: dict[str, Any], *, names: list[str], data: dict[str, Any], profile: str,
@@ -566,7 +843,9 @@ async def follow(fetch: Fetch, clue: dict[str, Any], *, names: list[str], data: 
     if clue["kind"] == "work":
         return await _work(fetch, search, clue, names, at, data, profile)
     if clue["kind"] == "doi":
-        return await _doi(fetch, clue, names, at)
+        return await _doi(fetch, clue, names, at, profile)
+    if clue["kind"] == "grant":
+        return await _grant(fetch, clue, names, at)
     if clue["kind"] == "orcid":
         return await _orcid(fetch, clue, names, at)
     return await _site(fetch, clue, names, at, data, profile)
@@ -584,7 +863,7 @@ def strength(result: dict[str, Any]) -> str:
     someone else, is strong; repeated by their own pages, it is weak."""
     if not result["independent"]:
         return "weak"
-    return "moderate" if result.get("initials") else "strong"
+    return "moderate" if result.get("initials") and not result.get("org_match") else "strong"
 
 
 def as_note(person: str, profile_label: str, clue: dict[str, Any], result: dict[str, Any],

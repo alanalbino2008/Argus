@@ -167,3 +167,4 @@ designed that way, and how it was tested. Newest last.
 | 166 | [Leads from a profile: search for the work, not the name](166-leads.md) |
 | 167 | [Is it worth it? Comparing leads from profiles with the person search](167-compare-leads.md) |
 | 168 | [A profile Argus can't read: upload the copy you saved](168-saved-profile.md) |
+| 169 | [Leads from research records: OpenAlex and public funders](169-research-records.md) |
