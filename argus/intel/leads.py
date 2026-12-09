@@ -16,6 +16,9 @@ What each kind of clue is checked against:
   deposited them, so a credit there is **independent** of the profile;
 * **an ORCID iD**: the ORCID record. It is kept by its owner, so it is **self-reported**; its works' DOIs become
   new clues, each checked at Crossref;
+* **a title** in quotation marks (a project, a talk, an exhibition), or one the analyst gives: a web search for
+  the exact title with the organisation the profile names, then the pages found are read for the person. A
+  page naming them is a supported finding; a page naming only the organisation shows its part, not theirs;
 * **a website** the profile links to: their own site, so what it says is **self-reported**. Its links to other
   organisations become new clues: a page on another organisation's site that names them is independent, unless
   its text mostly repeats the profile's.
@@ -50,19 +53,25 @@ OUTCOMES = {
     "not_credited": "Doesn't credit them",
     "named": "Names them",
     "not_named": "Doesn't name them",
+    "org_only": "Names the organisation, not them",
     "unreadable": "Couldn't be read",
     "not_found": "Not found",
 }
-QUESTION = ("Do you know a publication (its DOI), their ORCID iD, or a website of theirs? One of these gives Argus "
-            "a record to check, instead of more accounts under the same name.")  # fmt: skip
+QUESTION = ("Do you know a project, publication or event they were involved in? Its title (or a DOI, an ORCID iD, "
+            "a website) gives Argus a record to check, instead of more accounts under the same name.")  # fmt: skip
+MAX_PAGES = 3  # pages read from one search
 OWN_FIELDS = ("website", "links", "external_url")  # where a profile gives the owner's own site
 SIGN_IN = re.compile(r"\b(sign in|log in|login|join now|create an account)\b", re.I)
 
 DOI = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>]+)", re.I)
 ORCID = re.compile(r"\b(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\b")
 URL = re.compile(r"https?://[^\s\"<>()]+", re.I)
+QUOTED = re.compile(r"[\u201c\"]([^\u201d\"\n]{3,120})[\u201d\"]")  # a title in quotation marks
+AT_ORG = re.compile(r"\bat\s+([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,4})")  # "Designer at Northline"
+PROGRAMME = re.compile(r"\b(programme|program|schedule|agenda|line-?up|speakers)\b", re.I)
 
 Fetch = Callable[[str, dict[str, str]], Awaitable[tuple[int, str]]]
+Search = Callable[[str], Awaitable[list[dict[str, Any]]]]  # a web search: [{url, title, description}]
 
 
 # ---------------------------------------------------------------------------------------------- clues
@@ -110,11 +119,27 @@ def _texts(facts: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
-def clues(cand: dict[str, Any], excerpt: str = "") -> list[dict[str, Any]]:
+def organisations(cand: dict[str, Any]) -> list[str]:
+    """The organisations a profile says they work or worked at ("Designer at Northline"), current first."""
+    facts = cand.get("facts") or {}
+    out: list[str] = []
+    for key in ("headline", "positions", "company", "employer"):
+        value = facts.get(key)
+        for v in value if isinstance(value, list) else [value]:
+            if not isinstance(v, str):
+                continue
+            found = [m.group(1) for m in AT_ORG.finditer(v)] if key in ("headline", "positions") else [v.strip()]
+            out += [o for o in found if o and o not in out]
+    return out[:5]
+
+
+def clues(cand: dict[str, Any], excerpt: str = "", answers: list[str] | None = None) -> list[dict[str, Any]]:
     """Every clue on a profile, each with the exact text it came from."""
     sources = _texts(cand.get("facts") or {})
     if excerpt:
         sources.append(("excerpt", excerpt[:MAX_EXCERPT]))
+    sources += [("answer", a[:MAX_EXCERPT]) for a in answers or [] if a.strip()]
+    orgs = organisations(cand)
     out: dict[str, dict[str, Any]] = {}
 
     def add(kind: str, value: str, field: str, text: str) -> None:
@@ -135,6 +160,13 @@ def clues(cand: dict[str, Any], excerpt: str = "") -> list[dict[str, Any]]:
                 continue  # already taken as a DOI or ORCID iD above
             if not _on(url, NOT_SITES):
                 add("site", url, field, text)
+        titles = [m.group(1).strip() for m in QUOTED.finditer(text)]
+        if field == "answer" and not titles and not DOI.search(text) and not URL.search(text) and len(text) <= 120:
+            titles = [text.strip()]  # the analyst's answer is the title
+        for title in titles:
+            if len(title.split()) >= 2 or field == "answer":
+                add("work", title, field, text)
+                out[clue_id("work", title)].setdefault("org", orgs[0] if orgs else "")
     return list(out.values())
 
 
@@ -373,9 +405,80 @@ async def _site(fetch: Fetch, clue: dict[str, Any], names: list[str], at: str, d
                            + (f". {len(nxt)} linked organisation{'s' if len(nxt) != 1 else ''} to check." if nxt else ".")))  # fmt: skip
 
 
+def work_query(clue: dict[str, Any], with_org: bool = True) -> str:
+    title = clue["value"].replace('"', "")
+    org = str(clue.get("org") or "").replace('"', "")
+    return f'"{title}" "{org}"' if with_org and org else f'"{title}"'
+
+
+async def _work(fetch: Fetch, search: Search | None, clue: dict[str, Any], names: list[str], at: str,
+                data: dict[str, Any], profile: str) -> dict[str, Any]:  # fmt: skip
+    """Search for the work before the person: the exact title, with the organisation, then read the pages
+    found for the person."""
+    if search is None:
+        return _result(clue, "unreadable", at=at, requests=0,
+                       detail="A title is looked up with a web search: add a Brave, Serper or SerpApi key "
+                              "(owner console → Data sources).")  # fmt: skip
+    title, org = clue["value"], str(clue.get("org") or "")
+    requests, queries = 0, [work_query(clue)] + ([work_query(clue, False)] if org else [])
+    results: list[dict[str, Any]] = []
+    used = queries[0]
+    for q in queries:
+        requests, used = requests + 1, q
+        results = [r for r in await search(q) if str(r.get("url") or "").startswith(("http://", "https://"))
+                   and not _on(str(r["url"]), NOT_SITES) and _host(str(r["url"])) not in own_hosts(data)]  # fmt: skip
+        if results:
+            break
+    title_p, org_p = D.term_pattern(title), D.term_pattern(org) if org else None
+    org_only: dict[str, Any] | None = None
+    for r in results[:MAX_PAGES]:
+        url = str(r["url"])
+        requests += 1
+        status, body = await fetch(url, {})
+        if status != 200:
+            continue
+        try:
+            doc = D.read_html(body, url)
+        except D.DocumentError:
+            continue
+        text = " ".join([doc.title] + [s.text for s in doc.segments])
+        if not (title_p and title_p.search(text)):
+            continue  # the search matched something else
+        host = _host(url)
+        record = {"url": url, "title": doc.title[:300], "publisher": host, "date": doc.dates.get("published", ""),
+                  "source": "web page", "query": used}  # fmt: skip
+        note = " A programme shows it was scheduled, not that it happened." if PROGRAMME.search(text) else ""
+        found = D.passages(doc, names)
+        if found:
+            p = found[0]
+            repeats = copied(p["quote"], profile)
+            independent = not repeats
+            why = ("Its wording mostly repeats their profile: it repeats the claim, it doesn't support it." if repeats
+                   else f"Published by {host}, which names them in its own words.")  # fmt: skip
+            return _result(clue, "named", at=at, requests=requests, record=record, independent=independent, why=why,
+                           reliability="C" if independent else "D", passage=_passage(p["quote"], p["where"], p["link"]),
+                           detail=f"{host} names {p['terms'][0]} in connection with “{title}”.{note}")  # fmt: skip
+        if org_only is None and org_p and org_p.search(text):
+            segs = [s for s in doc.segments if org_p.search(s.text)]
+            org_only = _result(clue, "org_only", at=at, requests=0, record=record, independent=True, reliability="C",
+                               why=f"Published by {host}.",
+                               passage=_passage(segs[0].text[:700], D.where(doc, segs[0]), D.link_to(doc, segs[0], segs[0].text[:200])) if segs else None,
+                               detail=f"{host} credits {org} with “{title}”, but doesn't name "
+                                      f"{names[0] if names else 'them'}: the organisation's part is shown, theirs "
+                                      f"isn't.{note}")  # fmt: skip
+    if org_only is not None:
+        org_only["requests"] = requests
+        return org_only
+    return _result(clue, "not_found", at=at, requests=requests,
+                   detail=f"No page found with the exact title “{title}”"
+                          + (f" (searched with {org}, then alone)" if org else "") + ".")  # fmt: skip
+
+
 async def follow(fetch: Fetch, clue: dict[str, Any], *, names: list[str], data: dict[str, Any], profile: str,
-                 at: str) -> dict[str, Any]:  # fmt: skip
+                 at: str, search: Search | None = None) -> dict[str, Any]:  # fmt: skip
     """Look one clue up where it was published, and look for the person in it."""
+    if clue["kind"] == "work":
+        return await _work(fetch, search, clue, names, at, data, profile)
     if clue["kind"] == "doi":
         return await _doi(fetch, clue, names, at)
     if clue["kind"] == "orcid":

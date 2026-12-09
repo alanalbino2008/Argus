@@ -25,6 +25,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from argus.accounts import web_search
+from argus.accounts.connect_client import SEARCH_ENGINES, available, own_key
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, audit, in_workspace, require_approval
 from argus.api.opsec_routes import route_for
@@ -2023,6 +2025,15 @@ class LeadFollow(BaseModel):
     clue: str = Field(min_length=1, max_length=64)
 
 
+class LeadAnswer(BaseModel):
+    candidate: str = Field(min_length=1, max_length=64)
+    text: str = Field(
+        min_length=3,
+        max_length=300,
+        description="A project, publication or event title, a DOI, an ORCID iD or a website",
+    )
+
+
 class LeadKeep(BaseModel):
     candidate: str = Field(min_length=1, max_length=64)
 
@@ -2038,7 +2049,8 @@ def _clues_of(data: dict[str, Any], cand: dict[str, Any]) -> list[dict[str, Any]
 
     store = data.get("leads") or {}
     excerpt = ((store.get("excerpts") or {}).get(cand["id"]) or {}).get("text") or ""
-    found = L.clues(cand, excerpt)
+    answers = [str(a.get("text") or "") for a in (store.get("answers") or {}).get(cand["id"]) or []]
+    found = L.clues(cand, excerpt, answers)
     seen = {c["id"] for c in found}
     return found + [c for c in (store.get("next") or {}).get(cand["id"]) or [] if c["id"] not in seen]
 
@@ -2102,6 +2114,31 @@ async def lead_excerpt(case_id: str, subject_id: str, body: LeadExcerpt, request
     return _leads_view(await request.app.state.subjects.data(subject_id) or {})
 
 
+@router.post("/cases/{case_id}/subjects/{subject_id}/leads/answer")
+async def lead_answer(case_id: str, subject_id: str, body: LeadAnswer, request: Request,
+                      ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Answer Argus's question: a project, publication or event they were involved in. It becomes a clue."""
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    text = " ".join(body.text.split())
+
+    def apply(row: SubjectRow, data: dict[str, Any]) -> bool:
+        if body.candidate not in data["candidates"]:
+            return False
+        answers = data.setdefault("leads", {}).setdefault("answers", {}).setdefault(body.candidate, [])
+        if all(a["text"] != text for a in answers):
+            answers.append({"text": text, "by": ws.principal.name, "at": _now()})
+            del answers[:-10]
+        return True
+
+    _, ok = await request.app.state.subjects.change(subject_id, apply)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    await audit(request, ws.principal, "subject.lead_answer", subject_id,
+                details={"case": case_id, "candidate": body.candidate})  # fmt: skip
+    return _leads_view(await request.app.state.subjects.data(subject_id) or {})
+
+
 @router.post("/cases/{case_id}/subjects/{subject_id}/leads/follow")
 async def follow_lead(case_id: str, subject_id: str, body: LeadFollow, request: Request,
                       ws: WorkspaceContext = ANALYST):  # fmt: skip
@@ -2140,8 +2177,20 @@ async def follow_lead(case_id: str, subject_id: str, body: LeadFollow, request: 
         own = " ".join(str((r.get("passage") or {}).get("quote") or "")
                        for k, r in ((data.get("leads") or {}).get("results") or {}).items()
                        if k.startswith(cand["id"] + ":") and r.get("independent") is False)  # fmt: skip
+        search = None
+        if clue["kind"] == "work" and available("web_search"):
+            keys = {p: own_key(p) for p in SEARCH_ENGINES}
+
+            async def search(query: str) -> list[dict[str, Any]]:
+                try:
+                    found = await web_search.search(http, query, keys, request.app.state.settings.serpapi_engines)
+                except Exception as exc:  # noqa: BLE001 - a failed search is reported as finding nothing
+                    logger.info("lead search failed: %s", type(exc).__name__)
+                    return []
+                return list((found.get("web") or {}).get("results") or [])
+
         result = await L.follow(fetch, clue, names=names, data=data, profile=L.profile_text(cand, excerpt) + " " + own,
-                                at=_now())  # fmt: skip
+                                at=_now(), search=search)  # fmt: skip
 
     def apply(row: SubjectRow, d: dict[str, Any]) -> None:
         store = d.setdefault("leads", {})
@@ -2174,7 +2223,7 @@ async def keep_lead(case_id: str, subject_id: str, clue_id: str, body: LeadKeep,
     clue = next((c for c in _clues_of(data, cand) if c["id"] == clue_id), None) if cand else None
     if cand is None or result is None or clue is None:
         raise HTTPException(status_code=404, detail="Lead not found: follow it first")
-    if not result.get("supported"):
+    if not result.get("supported") and result.get("outcome") != "org_only":
         raise HTTPException(status_code=409, detail="This lead doesn't support anything to keep")
     if result.get("kept"):
         raise HTTPException(status_code=409, detail="Already kept")
@@ -2185,7 +2234,7 @@ async def keep_lead(case_id: str, subject_id: str, clue_id: str, body: LeadKeep,
                        "independent": result["independent"], "passage": result.get("passage")}},
     )  # fmt: skip
     evidence_id = None
-    if not cand.get("confirmed_from_known"):
+    if not cand.get("confirmed_from_known") and result.get("supported"):  # the organisation alone says nothing of them
         ev = H.new_evidence(L.evidence_text(clue, result, str(cand.get("label"))), "same", L.strength(result),
                             str(result["record"].get("url") or ""), by=ws.principal.name, at=_now(),
                             eid=f"hx_{secrets.token_hex(6)}", reliability=result["reliability"],

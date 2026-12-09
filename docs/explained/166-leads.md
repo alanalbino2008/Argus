@@ -15,16 +15,23 @@ Each discovery is a short chain you can inspect:
 |---|---|---|---|
 | A DOI (a publication) | The publisher's record at Crossref | Whether they are credited as an author, and the credit's exact wording | Yes: the publisher deposited the author list |
 | An ORCID iD | The ORCID record | The name on it, the jobs and works it lists | No: its owner keeps it. Its works' DOIs become new clues, each checked at Crossref |
+| A title in quotation marks (a project, a talk, an exhibition), or one you give | A web search for the exact title with the organisation the profile names ("Designer at Northline"), then the title alone; the first 3 pages found are read | Whether a page with that title names them, and how. A page naming only the organisation shows its part, not theirs | Yes, unless its wording mostly repeats the profile's |
 | Their website (given on the profile) | The site | What they say about their work | No: it is their own. The organisations it links to become new clues |
 | A page on another organisation's site | The page | Whether it names them, and how | Yes, unless its wording mostly repeats the profile's |
 
-Clues are never inferred: a DOI, an ORCID iD (with its check digit verified) or a web address that is
-written on the profile. Social sites are not taken as websites.
+Clues are never inferred: a DOI, an ORCID iD (with its check digit verified), a web address or a title in
+quotation marks that is written on the profile, or a title you give. Social sites are not taken as websites.
+
+**Searching for the work before the person.** A search for the person's name returns namesakes; a search for
+the exact title of something they worked on, with the organisation, often finds the one page that credits
+everyone involved. A page found by the search but without the exact title is passed over. A programme or
+schedule shows that a talk or event was scheduled, not that it happened, and the result says so.
 
 **Outcomes.** *Credits them* or *names them* is a supported finding. Publishers often print authors by
 their initials: a credit to "J. Doe" is reported as such and counts for less, because a namesake is likelier. *Doesn't credit them* isn't evidence
-against: they may be credited under another name, or as part of a group. *Doesn't name them* on an
-organisation's page shows that the organisation was involved, but leaves their part unresolved. *Couldn't be
+against: they may be credited under another name, or as part of a group. *Names the organisation, not them*
+(or *doesn't name them* on an organisation's page) shows that the organisation was involved, but leaves their
+part unresolved. It can be kept as a case note, without evidence about the profile. *Couldn't be
 read* says why.
 
 ## Independent or self-reported
@@ -49,8 +56,9 @@ Pictures are often reused, stock or logos, so a matching picture alone can't est
 
 * **It asks visitors to sign in** (LinkedIn and Instagram often do): Argus says so. Paste an excerpt you are
   allowed to use, and its clues are taken from that.
-* **There are no clues:** Argus asks one question: *"Do you know a publication (its DOI), their ORCID iD, or a
-  website of theirs?"* One answer is often worth more than dozens of accounts under the same name.
+* **There are no clues:** Argus asks one question: *"Do you know a project, publication or event they were
+  involved in?"* Type the title (or a DOI, an ORCID iD, a website) under the profile. One answer is often worth
+  more than dozens of accounts under the same name.
 
 ## Keeping a finding
 
@@ -66,8 +74,9 @@ profile D).
 
 ## Cost
 
-Nothing is fetched until you choose a clue. Each lookup is one request through the case's route, and new
-clues are listed, not followed. The dialog shows how many requests have been made and how many supported
+Nothing is fetched until you choose a clue. A DOI, ORCID or website lookup is one request through the case's
+route; a title is one web search (two if the search with the organisation finds nothing), plus up to 3 pages
+read, stopping at the first that names them. New clues are listed, not followed. The dialog shows how many requests have been made and how many supported
 findings they gave. Up to 12 lookups a minute per analyst.
 
 ## API
@@ -79,8 +88,11 @@ findings they gave. Up to 12 lookups a minute per analyst.
   `record`, `independent`, `independence`, `reliability`, `passage` (`quote`, `where`, `link`, `sha256`),
   `requests` and `next` (new clues).
 * `POST .../leads/excerpt` (Analyst) with `candidate` and `text` (an empty `text` removes it).
+* `POST .../leads/answer` (Analyst) with `candidate` and `text`: a title (or a DOI, ORCID iD or website) you
+  know. Title results carry the `query` searched in `record`.
 * `POST .../leads/{clue_id}/keep` (Analyst) with `candidate`: keeps a supported lead.
 
-Audit actions: `subject.lead`, `subject.lead_excerpt`, `subject.lead_keep`.
+Audit actions: `subject.lead`, `subject.lead_excerpt`, `subject.lead_answer`, `subject.lead_keep`.
 
-The module is `argus/intel/leads.py`. Project and event titles, found through a web search, come next.
+The module is `argus/intel/leads.py`. Titles need a web search key (Brave, Serper or SerpApi, in the owner
+console → Data sources); the other clues need none.

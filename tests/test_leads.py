@@ -181,3 +181,84 @@ def test_leads_through_the_api(make_client, monkeypatch):
     assert not p2["limitation"] and [x["field"] for x in p2["clues"]] == ["excerpt"]
     r = c.post(f"{base}/follow", json={"candidate": "p2", "clue": p2["clues"][0]["id"]}, headers=p["bob"]).json()
     assert r["result"]["outcome"] == "named" and r["result"]["independent"]
+
+
+# ---------------------------------------------------------------- 1.171.0: titles, searched for before the person
+FESTIVAL = """<html><head><title>Harbour Lights 2023</title></head><body><h2>Credits</h2>
+<p>Harbour Lights was lit by Northline. Lighting assistant: Jane Doe.</p></body></html>"""
+ORG_ONLY = """<html><head><title>Northline projects</title></head><body>
+<p>Harbour Lights: a festival installation by Northline for the city of Hull, 2023.</p></body></html>"""
+OTHER = "<html><body><p>Harbour views and lights for sale.</p></body></html>"
+
+
+def searching(results_by_query):
+    asked = []
+
+    async def search(q):
+        asked.append(q)
+        return results_by_query.get(q, [])
+
+    return search, asked
+
+
+def work_result(results_by_query, pages, answers=None, facts=None):
+    PAGES.update(pages)
+    c = profile(**(facts or {"bio": "Lighting designer. Credits include “Harbour Lights” (2023)."}))
+    clue = next(x for x in L.clues(c, answers=answers) if x["kind"] == "work")
+    search, asked = searching(results_by_query)
+    r = asyncio.run(L.follow(fetch, clue, names=["Jane Doe"], data=data_for(c), profile=L.profile_text(c), at="t",
+                             search=search))  # fmt: skip
+    return clue, r, asked
+
+
+def test_a_title_is_searched_with_the_organisation_and_the_person_found_in_the_page():
+    c = profile(bio="Lighting designer. Credits include “Harbour Lights” (2023).")
+    assert L.organisations(c) == ["Northline"]
+    q = '"Harbour Lights" "Northline"'
+    clue, r, asked = work_result({q: [{"url": "https://other.example/x"}, {"url": "https://harbourfest.example/2023"},
+                                      {"url": "https://www.instagram.com/p/1"}]},
+                                 {"https://other.example/x": (200, OTHER), "https://harbourfest.example/2023": (200, FESTIVAL)})  # fmt: skip
+    assert clue["value"] == "Harbour Lights" and clue["org"] == "Northline" and "“Harbour Lights”" in clue["quote"]
+    assert asked == [q] and r["outcome"] == "named" and r["independent"]
+    assert "Lighting assistant: Jane Doe" in r["passage"]["quote"] and r["record"]["query"] == q
+    assert r["requests"] == 3  # one search, two pages read: the page without the title is passed over
+
+
+def test_only_the_organisation_named_and_nothing_found():
+    q = '"Harbour Lights" "Northline"'
+    _, r, _ = work_result({q: [{"url": "https://northline.example/projects"}]},
+                          {"https://northline.example/projects": (200, ORG_ONLY)})  # fmt: skip
+    assert r["outcome"] == "org_only" and not r["supported"] and "the organisation's part is shown" in r["detail"]
+    _, r, asked = work_result({}, {})
+    assert r["outcome"] == "not_found" and asked == [q, '"Harbour Lights"'] and r["requests"] == 2
+    _, r, asked = work_result({}, {}, answers=["Winter Lantern Parade"], facts={"bio": "Designer."})
+    assert asked == ['"Winter Lantern Parade" "Northline"', '"Winter Lantern Parade"']
+    c = profile()
+    clue = {"id": "x", "kind": "work", "value": "Harbour Lights", "field": "bio", "quote": "", "org": ""}
+    r = asyncio.run(L.follow(fetch, clue, names=["Jane Doe"], data=data_for(c), profile="", at="t"))
+    assert r["outcome"] == "unreadable" and "web search" in r["detail"]
+
+
+def test_answering_the_question_through_the_api(make_client, monkeypatch):
+    c = make_client(monitors_enabled="false")
+    p = team(c)
+    case_id = c.post("/api/cases", json={"title": "Fraud", "purpose": "Romance fraud report R-17", "confirmed": True},
+                     headers=p["alice"]).json()["id"]  # fmt: skip
+    sid = create(c, case_id, known={"names": ["Jane Doe"]}).json()["id"]
+    bare = {**cand("p1", "https://www.linkedin.com/in/janedoe", display_name="Jane Doe", headline="Designer at Northline"),
+            "status": "open", "platform": "LinkedIn"}  # fmt: skip
+    c.portal.call(c.app.state.subjects.change, sid, lambda row, d: d["candidates"].update({"p1": bare}))
+    c.post(f"/api/cases/{case_id}/subjects/{sid}/candidates/p1/confirm", json={"capture": False}, headers=p["alice"])
+    base = f"/api/cases/{case_id}/subjects/{sid}/leads"
+    assert c.get(base, headers=p["bob"]).json()["profiles"][0]["question"].startswith("Do you know a project")
+    r = c.post(f"{base}/answer", json={"candidate": "p1", "text": "Harbour Lights"}, headers=p["bob"]).json()
+    clue = r["profiles"][0]["clues"][0]
+    assert clue["kind"] == "work" and clue["field"] == "answer" and clue["org"] == "Northline"
+    PAGES["https://northline.example/projects"] = (200, ORG_ONLY)
+    search, _ = searching({'"Harbour Lights" "Northline"': [{"url": "https://northline.example/projects"}]})
+    real = L.follow
+    monkeypatch.setattr(L, "follow", lambda _fetch, clue, **kw: real(fetch, clue, **{**kw, "search": search}))
+    r = c.post(f"{base}/follow", json={"candidate": "p1", "clue": clue["id"]}, headers=p["bob"]).json()
+    assert r["result"]["outcome"] == "org_only"
+    kept = c.post(f"{base}/{clue['id']}/keep", json={"candidate": "p1"}, headers=p["bob"])
+    assert kept.status_code == 201 and kept.json()["evidence"] is None  # a note only: it says nothing of them

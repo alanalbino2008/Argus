@@ -780,7 +780,7 @@ export async function openReadiness(caseId, { closing = false, onClosed, onCaptu
 }
 
 // ------------------------------------------------------------------ leads from a profile
-const LEAD_KIND = { doi: "Publication (DOI)", orcid: "ORCID iD", site: "Website" };
+const LEAD_KIND = { doi: "Publication (DOI)", orcid: "ORCID iD", site: "Website", work: "Title" };
 
 export function openLeads(path, canEditLeads, onDone) {
   const lpath = `${path}/leads`;
@@ -791,6 +791,7 @@ export function openLeads(path, canEditLeads, onDone) {
   const chain = (p, c, r) => html`<ol class="small" style="margin:6px 0;padding-left:18px;display:grid;gap:2px">
       <li>Profile: <span style="word-break:break-all">${p.label}</span></li>
       <li>Clue (${c.field}): <q>${c.quote}</q></li>
+      ${r.record?.query ? html`<li>Searched: <span class="mono">${r.record.query}</span></li>` : ""}
       <li>Record: ${r.record?.url && safe(r.record.url) ? ext(r.record.url, r.record.source || r.record.url) : r.record?.source || "-"}${r.record?.title ? html` — ${r.record.title}` : ""}</li>
       <li>${r.detail}</li></ol>
     <div class="small"><span class="pill ${r.independent ? "ok" : ""}">${r.independent ? "Independent" : "Self-reported"}</span> <span class="pill">Source ${r.reliability}</span> <span class="muted">${r.independence}</span></div>
@@ -798,11 +799,11 @@ export function openLeads(path, canEditLeads, onDone) {
   const clueView = (p, c) => {
     const r = c.result;
     const tone = r ? (r.supported ? "ok" : r.outcome === "unreadable" ? "warn" : "") : "";
-    return html`<li style="display:grid;gap:4px"><div><span class="pill">${LEAD_KIND[c.kind] || c.kind}</span> <b style="word-break:break-all">${c.value}</b>${r ? html` <span class="pill ${tone}">${r.outcome_label}</span>` : ""}</div>
+    return html`<li style="display:grid;gap:4px"><div><span class="pill">${LEAD_KIND[c.kind] || c.kind}</span> <b style="word-break:break-all">${c.value}</b>${c.org ? html` <span class="muted small">with ${c.org}</span>` : ""}${r ? html` <span class="pill ${tone}">${r.outcome_label}</span>` : ""}</div>
       ${r ? chain(p, c, r) : html`<div class="muted small" style="word-break:break-word">From ${c.field}: <q>${c.quote}</q></div>`}
       ${canEditLeads ? html`<div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn sm ${r ? "ghost" : ""}" data-ld-follow="${c.id}" data-ld-cand="${p.candidate}">${ico("search")}${r ? "Look it up again" : "Look it up"}</button>
-        ${r?.supported && !r.kept ? html`<button class="btn sm primary" data-ld-keep="${c.id}" data-ld-cand="${p.candidate}">${ico("check")}Keep as a finding</button>` : ""}
+        ${(r?.supported || r?.outcome === "org_only") && !r.kept ? html`<button class="btn sm ${r.supported ? "primary" : "ghost"}" data-ld-keep="${c.id}" data-ld-cand="${p.candidate}">${ico("check")}${r.supported ? "Keep as a finding" : "Keep as a note"}</button>` : ""}
         ${r?.kept ? html`<span class="small muted">Kept by ${r.kept.by}, ${dmy(r.kept.at)}</span>` : ""}</div>` : ""}</li>`;
   };
   const draw = () => {
@@ -812,7 +813,10 @@ export function openLeads(path, canEditLeads, onDone) {
         ${p.limitation ? html`<div class="callout warn" role="note"><div class="small">${p.limitation}</div></div>` : ""}
         ${p.question ? html`<p class="small"><b>${p.question}</b></p>` : ""}
         ${p.clues.length ? html`<ul style="list-style:none;padding:0;display:grid;gap:10px">${p.clues.map((c) => clueView(p, c))}</ul>` : ""}
-        ${canEditLeads ? html`<details ${p.limitation || p.question ? "open" : ""}><summary class="small">${p.excerpt ? "The excerpt you pasted" : "Paste an excerpt or an answer"}</summary>
+        ${canEditLeads ? html`<form data-ld-answer="${p.candidate}" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin:6px 0">
+            <label class="small" style="flex:1;min-width:200px">A project, publication or event of theirs<input class="input" name="text" maxlength="300" minlength="3" required placeholder="Harbour Lights festival"></label>
+            <button class="btn sm" type="submit">${ico("plus")}Add</button></form>` : ""}
+        ${canEditLeads ? html`<details ${p.limitation ? "open" : ""}><summary class="small">${p.excerpt ? "The excerpt you pasted" : "Paste an excerpt of the profile"}</summary>
           <form data-ld-excerpt="${p.candidate}" style="display:grid;gap:6px;margin-top:6px">
             <label class="small">What the profile says, or what you know <span class="muted">(only what you are allowed to use)</span><textarea class="input" rows="3" maxlength="5000" name="text" placeholder="Paper: https://doi.org/10.… · ORCID 0000-… · https://their-site.example">${p.excerpt?.text || ""}</textarea></label>
             <div><button class="btn sm" type="submit">Use this</button></div></form></details>` : ""}
@@ -846,6 +850,16 @@ export function openLeads(path, canEditLeads, onDone) {
       toast(r.evidence ? "Kept: a case note, and evidence that the profile is theirs" : "Kept as a case note", "success");
       await load();
       onDone?.();
+    } catch (err) {
+      toast(err.message, "error", 6000);
+    }
+  });
+  on(root, "submit", "[data-ld-answer]", async (e, form) => {
+    e.preventDefault();
+    try {
+      view = await api.post(`${lpath}/answer`, { candidate: form.dataset.ldAnswer, text: form.elements.text.value.trim() });
+      draw();
+      toast("Added: look it up when you are ready", "success");
     } catch (err) {
       toast(err.message, "error", 6000);
     }
