@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.171.0] — Searching for the work before the person
+
+### Added
+- **Titles as leads.** A title in quotation marks on a profile (a project, a talk, an exhibition), or one the
+  analyst gives, is searched for exactly, with the organisation the profile names ("Designer at Northline").
+  - The first 3 pages with that exact title are read for the person, stopping at the first that names them.
+  - **A page naming them** is a supported finding, with the passage. It is independent unless its wording
+    repeats their profile.
+  - **A page naming only the organisation** shows the organisation's part, not theirs. It can be kept as a case
+    note without evidence about the profile.
+  - **A programme or schedule** is flagged: it shows the event was scheduled, not that it happened.
+- **Argus's question when a profile gives no clues** now asks for a project, publication or event. The answer
+  (a title, a DOI, an ORCID iD or a website) becomes a clue. API: `POST .../leads/answer`; audit action
+  `subject.lead_answer`.
+- Each title lookup records the exact query searched. A title costs one web search (two if the search with the
+  organisation finds nothing) plus up to 3 pages read, and needs a Brave, Serper or SerpApi key.
+
 ## [1.170.0] — Leads from a profile
 
 ### Added

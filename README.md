@@ -618,9 +618,10 @@ the addresses published on a website) and it follows the money.
   Argus suggests both from the source and the competing hypotheses; an analyst can set their own with a reason,
   and the report shows it. Evidence from a D or E source counts for less
   ([`docs/explained/165-grading.md`](docs/explained/165-grading.md)).
-- **Leads from profiles**: each profile marked theirs is a starting document. The DOIs, ORCID iDs and websites
-  written on it are looked up where they were published (Crossref, ORCID, the site and the organisations it
-  links to), and the person is looked for in the record. Each finding is shown as a chain with the exact
+- **Leads from profiles**: each profile marked theirs is a starting document. The DOIs, ORCID iDs, websites and
+  quoted titles written on it (or a project, publication or event the analyst names) are looked up where they
+  were published: Crossref, ORCID, the site and the organisations it links to, or a web search for the exact
+  title with their organisation. Then the person is looked for in the record. Each finding is shown as a chain with the exact
   passage, marked independent or self-reported. Grade 1 now needs two independent sources
   ([`docs/explained/166-leads.md`](docs/explained/166-leads.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
