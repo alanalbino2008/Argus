@@ -97,6 +97,14 @@ def test_a_publication_is_checked_against_the_publishers_record():
                                  at="t"))  # fmt: skip
     assert other["outcome"] == "not_credited" and not other["supported"] and "another name" in other["detail"]
     assert run(clue_of("doi", "10.1000/missing"))["outcome"] == "not_found"
+    initials = json.loads(json.dumps(CROSSREF))
+    initials["message"]["author"][1] = {"given": "J. M.", "family": "Doe"}
+    PAGES["https://api.crossref.org/works/10.1000/initials"] = (200, json.dumps(initials))
+    r = run(clue_of("doi", "10.1000/initials"))
+    assert r["outcome"] == "credited" and "initials only" in r["detail"] and L.strength(r) == "moderate"
+    PAGES["https://api.crossref.org/works/10.1000/other"] = (200, json.dumps({"message": {**initials["message"],
+        "author": [{"given": "K.", "family": "Doe"}]}}))  # fmt: skip
+    assert run(clue_of("doi", "10.1000/other"))["outcome"] == "not_credited"
 
 
 def test_an_orcid_record_is_self_reported_and_its_works_are_new_clues():

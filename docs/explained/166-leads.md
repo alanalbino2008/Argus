@@ -21,7 +21,8 @@ Each discovery is a short chain you can inspect:
 Clues are never inferred: a DOI, an ORCID iD (with its check digit verified) or a web address that is
 written on the profile. Social sites are not taken as websites.
 
-**Outcomes.** *Credits them* or *names them* is a supported finding. *Doesn't credit them* isn't evidence
+**Outcomes.** *Credits them* or *names them* is a supported finding. Publishers often print authors by
+their initials: a credit to "J. Doe" is reported as such and counts for less, because a namesake is likelier. *Doesn't credit them* isn't evidence
 against: they may be credited under another name, or as part of a group. *Doesn't name them* on an
 organisation's page shows that the organisation was involved, but leaves their part unresolved. *Couldn't be
 read* says why.
@@ -57,7 +58,7 @@ Pictures are often reused, stock or logos, so a matching picture alone can't est
 passage's SHA-256. For a profile that was found rather than given, it also adds evidence that the profile is
 theirs under **Same person?**, recorded as independent or self-reported:
 
-* an independent credit counts as strong evidence;
+* an independent credit counts as strong evidence (moderate if it gives only the initials);
 * a self-reported one counts as weak.
 
 The source's suggested reliability goes with it (Crossref B, ORCID C, web pages C, a page that repeats the

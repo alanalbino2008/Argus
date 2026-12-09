@@ -186,6 +186,18 @@ def _named(text: str, names: list[str]) -> str | None:
     return None
 
 
+def _initials(names: list[str]) -> list[tuple[str, re.Pattern[str]]]:
+    """Each name as publishers often print it: the first name's initial (and any others), then the surname."""
+    out = []
+    for n in names:
+        words = n.split()
+        if len(words) >= 2 and words[0][:1].isalpha():
+            first, last = re.escape(words[0][0]), re.escape(words[-1])
+            out.append((f"{words[0][0]}. {words[-1]}",
+                        re.compile(rf"(?<!\w){first}\.?(?:\s*[A-Z]\.?)*\s+{last}(?!\w)", re.I)))  # fmt: skip
+    return out
+
+
 def _result(clue: dict[str, Any], outcome: str, *, at: str, requests: int, detail: str, record: dict[str, Any] | None = None,
             independent: bool = False, why: str = "", reliability: str = "F", passage: dict[str, Any] | None = None,
             nxt: list[dict[str, Any]] | None = None) -> dict[str, Any]:  # fmt: skip
@@ -228,7 +240,20 @@ async def _doi(fetch: Fetch, clue: dict[str, Any], names: list[str], at: str) ->
               "venue": venue, "date": year, "source": "Crossref"}  # fmt: skip
     line = "Authors: " + "; ".join(credits[:40]) if credits else "No authors listed"
     who = _named("; ".join(credits), names)
+    initials = (
+        None
+        if who
+        else next((form for form, p in _initials(names) if any(p.fullmatch(c.strip()) for c in credits)), None)
+    )
     where = f"Crossref record of {doi}"
+    if initials:  # "J. Doe": the same initial and surname, a weaker match than the full name
+        found = _result(clue, "credited", at=at, requests=1, record=record, independent=True, reliability="B",
+                       why="The publisher deposited the author list; the profile doesn't write it.",
+                       passage=_passage(line, where, record["url"]),
+                       detail=f"Credits {initials} (initials only, so a namesake is likelier) as an author of “{title}”"
+                              f"{f' ({venue}, {year})' if venue or year else ''}.")  # fmt: skip
+        found["initials"] = True
+        return found
     if who:
         role = next((a.get("sequence") for a, c in zip(authors, credits, strict=False) if _named(c, [who])), "")
         return _result(clue, "credited", at=at, requests=1, record=record, independent=True, reliability="B",
@@ -368,7 +393,9 @@ def evidence_text(clue: dict[str, Any], result: dict[str, Any], profile_label: s
 def strength(result: dict[str, Any]) -> str:
     """How strongly a supported lead ties the profile to the person: the work it claims, credited to them by
     someone else, is strong; repeated by their own pages, it is weak."""
-    return "strong" if result["independent"] else "weak"
+    if not result["independent"]:
+        return "weak"
+    return "moderate" if result.get("initials") else "strong"
 
 
 def as_note(person: str, profile_label: str, clue: dict[str, Any], result: dict[str, Any]) -> tuple[str, str]:
