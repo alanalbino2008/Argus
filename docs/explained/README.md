@@ -165,3 +165,4 @@ designed that way, and how it was tested. Newest last.
 | 164 | [Re-checking findings: are they still what was confirmed?](164-recheck.md) |
 | 165 | [Grading findings: how reliable the source, how credible the finding](165-grading.md) |
 | 166 | [Leads from a profile: search for the work, not the name](166-leads.md) |
+| 167 | [Is it worth it? Comparing leads from profiles with the person search](167-compare-leads.md) |

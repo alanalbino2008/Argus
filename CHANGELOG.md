@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.172.0] — Comparing leads with the person search
+
+### Added
+- **`argus --compare-leads CASES.json`**: measures leads from profiles against the person search on the same
+  consented test cases.
+  - **The person search** is read from the case as it was run and decided, with each scan's own request count.
+  - **Leads** are run from the same profiles, cheapest clues first, up to a budget (`--budget`, 20 requests
+    per case).
+  - **Per case and in total:** findings, independently supported, verified, wrong person, ruled out, requests,
+    requests per verified finding, and new independently supported findings per case.
+  - **Theirs or not:** from the truth file, else the analyst's decision in the case. Anything else is counted
+    as unknown, never as verified.
+  - **Cassette:** every request and answer is recorded (`--cassette`), and `--replay` measures later changes on
+    the same pages. Each case goes through its own route.
+  - **Report:** Markdown with the full JSON beside it (`--compare-out`).
+  - **Consent:** a case without a consent note is refused.
+
 ## [1.171.0] — Searching for the work before the person
 
 ### Added

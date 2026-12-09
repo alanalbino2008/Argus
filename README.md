@@ -624,6 +624,10 @@ the addresses published on a website) and it follows the money.
   title with their organisation. Then the person is looked for in the record. Each finding is shown as a chain with the exact
   passage, marked independent or self-reported. Grade 1 now needs two independent sources
   ([`docs/explained/166-leads.md`](docs/explained/166-leads.md)).
+- **Comparing search methods** (`argus --compare-leads`): leads from profiles against the person search on the
+  same consented test cases. It counts independently supported findings, wrong-person findings and requests
+  per verified finding. The pages read are recorded in a cassette and can be replayed, so later runs measure the
+  same web ([`docs/explained/167-compare-leads.md`](docs/explained/167-compare-leads.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
