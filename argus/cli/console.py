@@ -9,6 +9,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
@@ -436,6 +437,116 @@ def verify_report_cli(path: str, trusted_key: str | None) -> int:
     return 0
 
 
+def compare_leads_cli(cases_path: str, cassette_path: str, *, replay: bool, budget: int, out: str | None) -> int:
+    """Compare leads from profiles with the person search on consented test cases (docs/explained/167)."""
+    import json as _json
+    from pathlib import Path
+
+    from argus.intel import compare
+
+    try:
+        cases = compare.load_cases(Path(cases_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        return 2
+    path = Path(cassette_path)
+    if replay and not path.exists():
+        console.print(f"[red]No cassette at {path}: record one first (without --replay)[/red]")
+        return 2
+    cassette = compare.Cassette(_json.loads(path.read_text(encoding="utf-8")) if path.exists() else None, replay=replay)
+    try:
+        report = asyncio.run(_compare_leads(cases, cassette, budget))
+    except compare.CompareError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return 2
+    if not replay:
+        path.write_text(cassette.dump(), encoding="utf-8")
+    text = compare.as_markdown(report)
+    if out:
+        Path(out).write_text(text, encoding="utf-8")
+        Path(out).with_suffix(".json").write_text(_json.dumps(report, indent=1, default=str), encoding="utf-8")
+    console.print(text, soft_wrap=True, markup=False, highlight=False)
+    return 0
+
+
+async def _compare_leads(cases: list[dict[str, Any]], cassette: Any, budget: int) -> dict[str, Any]:
+    from datetime import datetime, timezone
+
+    from fastapi import HTTPException
+
+    from argus.accounts import web_search
+    from argus.accounts.connect_client import SEARCH_ENGINES, available, own_key
+    from argus.api.opsec_routes import route_for
+    from argus.core.settings import get_settings
+    from argus.intel import account_watch, compare
+    from argus.storage.db import CaseRow, Database
+    from argus.storage.repository import InvestigationRepository
+    from argus.storage.subject_repo import SubjectRepository
+    from argus.storage.subscriber_repo import AppStateRepository
+    from argus.storage.vault_store import VaultService
+
+    settings = get_settings()
+    keys = {p: own_key(p) for p in SEARCH_ENGINES}
+    searching = available("web_search")
+    db = Database(settings.database_url)
+    try:
+        await VaultService(db, AppStateRepository(db)).load()
+        subjects, investigations = SubjectRepository(db), InvestigationRepository(db)
+
+        async def load(case: dict[str, Any]) -> tuple[dict[str, Any], list[str], int]:
+            subject = await subjects.get(case["subject_id"], case["case_id"])
+            if subject is None:
+                raise compare.CompareError(f"{case['label']}: no such person in case {case['case_id']}")
+            data = await subjects.data(case["subject_id"]) or {}
+            names = list((data.get("known") or {}).get("names") or []) or [subject["name"]]
+            requests = 0
+            for step in (data.get("run") or {}).get("steps") or []:
+                inv = (
+                    await investigations.get_investigation(step["investigation_id"])
+                    if step.get("investigation_id")
+                    else None
+                )
+                requests += int(((inv.http_stats if inv else {}) or {}).get("requests") or 0)
+            return data, names, requests
+
+        now = datetime.now(timezone.utc).isoformat()
+        if cassette.replay:
+            return await compare.run(cases, load, cassette, None, None, budget=budget, at=now)
+        per_case: list[dict[str, Any]] = []
+        for case in cases:  # each case through its own route, as Argus would
+            async with db.session() as session:
+                row = await session.get(CaseRow, case["case_id"])
+            try:
+                route = route_for(settings, {"egress": row.egress, "opsec_mode": row.opsec_mode} if row else None, None)
+            except HTTPException as exc:
+                raise compare.CompareError(f"{case['label']}: {exc.detail}") from exc
+            async with account_watch.client(settings, route) as http:
+
+                async def fetch(url: str, headers: dict[str, str], http: Any = http) -> tuple[int, str]:
+                    try:
+                        async with http.get(url, headers=headers, allow_redirects=True) as resp:
+                            return resp.status, (await resp.text(errors="replace"))[
+                                :3_000_000
+                            ] if resp.status == 200 else ""
+                    except Exception:  # noqa: BLE001 - recorded as unreadable
+                        return 0, ""
+
+                async def search(query: str, http: Any = http) -> list[dict[str, Any]]:
+                    try:
+                        found = await web_search.search(http, query, keys, settings.serpapi_engines)
+                    except Exception:  # noqa: BLE001 - recorded as finding nothing
+                        return []
+                    return list((found.get("web") or {}).get("results") or [])
+
+                one = await compare.run([case], load, cassette, fetch, search if searching else None, budget=budget,
+                                        at=now)  # fmt: skip
+            per_case += one["cases"]
+        return {"at": now, "budget": budget, "replay": False, "missing": cassette.missing, "cases": per_case,
+                "totals": {"search": compare.total(per_case, "search"), "leads": compare.total(per_case, "leads")}}  # fmt: skip
+    finally:
+        await db.dispose()
+
+
 async def integrity_cli() -> int:
     """0: everything is whole; 1: problems found (each listed)."""
     from types import SimpleNamespace
@@ -582,6 +693,26 @@ def cli_entrypoint():
     parser.add_argument(
         "--backup-restore", metavar="FILE", help="Prepare a restore from a backup (it takes over at the next start)"
     )
+    parser.add_argument(
+        "--compare-leads",
+        metavar="CASES",
+        help="Compare leads from profiles with the person search on consented test cases (a JSON file), then exit",
+    )
+    parser.add_argument(
+        "--cassette",
+        metavar="FILE",
+        default="leads-cassette.json",
+        help="With --compare-leads: where requests and answers are kept",
+    )
+    parser.add_argument(
+        "--replay", action="store_true", help="With --compare-leads: replay the cassette instead of the live web"
+    )
+    parser.add_argument(
+        "--budget", type=int, default=20, help="With --compare-leads: requests per case for the leads pass"
+    )
+    parser.add_argument(
+        "--compare-out", metavar="FILE", help="With --compare-leads: write the report (Markdown, and JSON beside it)"
+    )
     parser.add_argument("--verify-report", metavar="FILE", help="Check a signed case report, then exit")
     parser.add_argument("--verify-audit", metavar="FILE", help="Check an audit log export (JSON Lines), then exit")
     parser.add_argument("--preflight", action="store_true",
@@ -601,6 +732,9 @@ def cli_entrypoint():
 
     args = parser.parse_args()
 
+    if args.compare_leads:
+        raise SystemExit(compare_leads_cli(args.compare_leads, args.cassette, replay=args.replay, budget=args.budget,
+                                           out=args.compare_out))  # fmt: skip
     if args.verify_report:
         raise SystemExit(verify_report_cli(args.verify_report, args.report_key))
     if args.verify_audit:
