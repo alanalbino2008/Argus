@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.175.0] — Lead dates in the challenge
+
+### Added
+- **Challenging a finding uses the records found from leads.** Each supported lead with a dated record (a
+  publication's institution and year, a grant's organisation and dates) is compared with the finding.
+  - **Dated positions:** the dated positions the profile states ("Designer at Northline (2015 to present)") are
+    compared with each record. A record placing them at another organisation then conflicts. The challenge
+    names the record, its source, and whether the credit was by initials only.
+  - **Year of birth:** a publication or grant from this profile's own leads dated before they were 16
+    conflicts: a namesake's work, or the wrong year of birth.
+  - Each comparison is listed under "Checked", whether it found anything or not.
+
 ## [1.174.0] — Leads from research records
 
 ### Added

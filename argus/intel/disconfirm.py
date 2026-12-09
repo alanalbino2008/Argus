@@ -10,6 +10,9 @@ fits. A challenge does the opposite. For one finding it asks:
   what is known and against every *other* confirmed finding.
 * **Is its timeline possible?** An account dated before the platform existed is bad data. One opened when the
   person would have been a child is doubtful.
+* **Do the records found from leads fit it?** A publication or grant a lead found is dated, and names where
+  they were. Against a profile's own dated positions ("at Northline, 2015 to 2019"), a record placing them
+  elsewhere then conflicts; and a publication from before they were old enough to write one is a namesake's.
 * **How many others could it be?** Optionally, a web search counts other accounts on the same site under
   the same name ("namesakes"): the more there are, the less a name match means.
 * **Was the same evidence judged not enough before?** A rejected finding with the same reasons is a sign the
@@ -50,6 +53,8 @@ LAUNCHED = {
     "snapchat.com": 2011, "flickr.com": 2004, "tumblr.com": 2007, "soundcloud.com": 2008, "patreon.com": 2013,
 }  # fmt: skip
 MIN_ACCOUNT_AGE = 13  # most platforms' minimum age
+MIN_WORK_AGE = 16  # younger than this on a publication or grant: a namesake, or the wrong year of birth
+SPAN = re.compile(r"((?:19|20)\d{2})\s*(?:[-\u2013\u2014]|to|until)\s*((?:19|20)\d{2}|present|now|current|today)", re.I)
 NAMESAKES_MANY = 3
 KNOWN_FIELD = {"profile": "profiles", "username": "usernames", "email": "emails", "phone": "phones"}
 NAME_ONLY = re.compile(r"^(the same name|showed the same name in an archived copy)\b")
@@ -184,6 +189,80 @@ def _timeline(cand: dict[str, Any], known: dict[str, Any]) -> tuple[list[dict[st
     return found, checked
 
 
+def _spans(cand: dict[str, Any]) -> list[tuple[str, int, int]]:
+    """The dated positions a profile states: (organisation, from, to), "present" as this year."""
+    from argus.intel.leads import AT_ORG
+
+    facts = cand.get("facts") or {}
+    out: list[tuple[str, int, int]] = []
+    for key in ("positions", "headline", "experience"):
+        value = facts.get(key)
+        for text in value if isinstance(value, list) else [value]:
+            if not isinstance(text, str):
+                continue
+            span = SPAN.search(text)
+            if not span:
+                continue
+            at = AT_ORG.search(text)
+            org = at.group(1) if at else re.split(r"[,(\u2013\u2014-]", text)[0].strip()
+            end = span.group(2)
+            out.append((org, int(span.group(1)), date.today().year if not end[0].isdigit() else int(end)))
+    return [o for o in out if o[0]]
+
+
+def _lead_records(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Dated records the leads found and that support them: where they were, and when."""
+    out = []
+    for key, r in ((data.get("leads") or {}).get("results") or {}).items():
+        if not r.get("supported"):
+            continue
+        for d in r.get("dated") or []:
+            year = _year(d.get("start") or d.get("year"))
+            if year and d.get("org"):
+                out.append({**d, "year": year, "from": key.split(":")[0], "initials": bool(r.get("initials"))})
+    return out
+
+
+def _against_leads(
+    cand: dict[str, Any], data: dict[str, Any], known: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Records found from leads, against the finding: its dated positions, and the known year of birth."""
+    from argus.intel.leads import _same_org
+
+    records = _lead_records(data)
+    if not records:
+        return [], []
+    found: list[dict[str, Any]] = []
+    checked: list[str] = []
+    labels = {k: _label(c) for k, c in (data.get("candidates") or {}).items()}
+    born = known.get("birth_year")
+    if born:
+        mine = [r for r in records if r["from"] == cand["id"]]
+        if mine:
+            checked.append("the dates of records found from its leads, against the known year of birth")
+        found.extend({"check": "record too early", "detail": f"its lead found {r['source']} placing them at "
+                       f"{r['org']} in {r['year']}, when someone born in {born} was about {r['year'] - int(born)}: "
+                       "a namesake's work, claimed on this profile, or the wrong year of birth"}
+                      for r in mine if r["year"] - int(born) < MIN_WORK_AGE)  # fmt: skip
+    spans = _spans(cand)
+    if spans:
+        checked.append(f"its dated positions against {len(records)} dated record{'s' if len(records) != 1 else ''} "
+                       "found from leads")  # fmt: skip
+        for r in records:
+            during = [s for s in spans if s[1] <= r["year"] <= s[2]]
+            if during and not any(_same_org(org, r["org"]) for org, _, _ in during):
+                there = "; ".join(f"{org} ({a} to {b})" for org, a, b in during)
+                whose = (
+                    "its own lead"
+                    if r["from"] == cand["id"]
+                    else f"a lead from {labels.get(r['from'], 'another finding')}"
+                )
+                found.append({"check": "where they were", "detail": f"{whose} found {r['source']} placing them at "
+                              f"{r['org']} in {r['year']}{' (initials only)' if r['initials'] else ''}; the profile "
+                              f"says {there}. A second post, a namesake, or a wrong date: check which"})  # fmt: skip
+    return found, checked
+
+
 def _same_basis_rejected(cand: dict[str, Any], candidates: dict[str, dict[str, Any]], reasons: list[str]) -> list[str]:
     mine = {r.split(" (")[0] for r in reasons}
     if not mine:
@@ -209,6 +288,9 @@ def challenge(cand: dict[str, Any], data: dict[str, Any], namesakes: dict[str, A
     against += found
     checked += compared
     found, compared = _timeline(cand, data.get("known") or {})
+    against += found
+    checked += compared
+    found, compared = _against_leads(cand, data, data.get("known") or {})
     against += found
     checked += compared
     names = known.get("names") or []

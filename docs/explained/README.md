@@ -168,3 +168,4 @@ designed that way, and how it was tested. Newest last.
 | 167 | [Is it worth it? Comparing leads from profiles with the person search](167-compare-leads.md) |
 | 168 | [A profile Argus can't read: upload the copy you saved](168-saved-profile.md) |
 | 169 | [Leads from research records: OpenAlex and public funders](169-research-records.md) |
+| 170 | [Challenging a finding with the dates leads found](170-challenge-lead-dates.md) |

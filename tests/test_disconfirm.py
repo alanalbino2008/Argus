@@ -124,3 +124,41 @@ def test_challenging_a_finding_from_a_case(make_client, monkeypatch):
     finally:
         engines.shutdown()
     assert "subject.challenge" in [e["action"] for e in c.get("/api/audit?limit=20").json()]
+
+
+# ---------------------------------------------------------------- 1.175.0: records found from leads
+def _lead(org, year, *, supported=True, initials=False, source="OpenAlex"):
+    return {"supported": supported, "initials": initials, "detail": "…",
+            "dated": [{"org": org, "year": str(year), "source": source, "url": "https://openalex.org/W1"}]}  # fmt: skip
+
+
+def test_a_record_from_a_lead_against_the_profiles_dated_positions():
+    li = cand("c1", "https://www.linkedin.com/in/janedoe", display_name="Jane Doe", location="Leeds",
+              positions=["Designer at Northline (2015 to present)", "Assistant at Southgate Studio, 2010\u20132014"])  # fmt: skip
+    gh = cand("c2", "https://github.com/jdoe", display_name="Jane Doe", location="Leeds")
+    assert X._spans(li)[1] == ("Southgate Studio", 2010, 2014) and X._spans(li)[0][1:] == (2015, date.today().year)
+    d = data(li, gh)
+    d["leads"] = {"results": {"c1:a": _lead("Northline", 2019), "c1:b": _lead("Southgate Studio Ltd", 2012),
+                              "c2:c": _lead("University of Hull", 2017, initials=True),
+                              "c1:d": _lead("Elsewhere", 2018, supported=False)}}  # fmt: skip
+    r = X.challenge(li, d)
+    assert r["verdict"] == "contradicted" and [a["check"] for a in r["against"]] == ["where they were"]
+    detail = r["against"][0]["detail"]
+    assert (
+        "a lead from https://github.com/jdoe found OpenAlex placing them at University of Hull in 2017 (initials only)"
+        in detail
+    )
+    assert "the profile says Northline (2015 to" in detail
+    assert any("dated positions against 3 dated records" in c for c in r["checked"])
+    # no dated positions: nothing to compare, and nothing said
+    plain = cand("c1", "https://www.linkedin.com/in/janedoe", display_name="Jane Doe", location="Leeds")
+    assert not any("dated positions" in c for c in X.challenge(plain, d)["checked"])
+
+
+def test_work_from_before_they_could_have_written_it_is_a_namesakes():
+    li = cand("c1", "https://www.linkedin.com/in/janedoe", display_name="Jane Doe", location="Leeds")
+    d = data(li)
+    d["leads"] = {"results": {"c1:a": _lead("Northline", 1992), "c1:b": _lead("Northline", 2012)}}
+    r = X.challenge(li, d)
+    assert [a["check"] for a in r["against"]] == ["record too early"]
+    assert "in 1992, when someone born in 1984 was about 8" in r["against"][0]["detail"]

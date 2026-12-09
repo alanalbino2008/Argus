@@ -636,6 +636,10 @@ the addresses published on a website) and it follows the money.
   Titles are checked among publications before any web search, so they work without a search key. The employer
   on a profile is checked against public grant registers (UKRI Gateway to Research, NIH RePORTER). None of these
   needs a key ([`docs/explained/169-research-records.md`](docs/explained/169-research-records.md)).
+- **Lead dates in the challenge**: challenging a finding compares the dated records found from leads with the
+  profile's own dated positions. A publication or grant placing them elsewhere at the time conflicts, and so
+  does work from before they were 16
+  ([`docs/explained/170-challenge-lead-dates.md`](docs/explained/170-challenge-lead-dates.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
