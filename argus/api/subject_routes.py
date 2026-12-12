@@ -281,6 +281,49 @@ async def remove_export(case_id: str, subject_id: str, export_id: str, request: 
     return subject
 
 
+class Answer(BaseModel):
+    field: str = Field(max_length=40)
+    value: str = Field(max_length=300)
+
+
+class Answers(BaseModel):
+    answers: list[Answer] = Field(min_length=1, max_length=30)
+
+
+@router.get("/cases/{case_id}/subjects/{subject_id}/coverage")
+async def subject_coverage(case_id: str, subject_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """For each known detail: whether it has been searched with the sources set up here, and what it found. For
+    each kind of detail not known: what knowing it would add. And questions that help remember forgotten ones."""
+    from argus.intel.search_coverage import coverage
+
+    await _subject(request, ws, case_id, subject_id)
+    data = await request.app.state.subjects.data(subject_id)
+    return coverage(data or {}, _available())
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/coverage/answers")
+async def add_answers(case_id: str, subject_id: str, body: Answers, request: Request,
+                      ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Add what the person or the client remembered to the known details. Nothing is searched until you search."""
+    from argus.intel.search_coverage import add_answers as merge
+
+    case, subject = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    merged, added = merge(subject["known"], [a.model_dump() for a in body.answers])
+    if not added:
+        raise HTTPException(status_code=409, detail="Nothing new: every answer is already known")
+    known = _clean(merged, subject["known"].get("photo_hash"))
+
+    def apply(row: SubjectRow, data: dict[str, Any]) -> None:
+        data["known"] = known
+        _settle(data)
+
+    updated, _ = await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.answers", subject_id,
+                details={"case": case_id, "fields": sorted({a["field"] for a in added}), "count": len(added)})  # fmt: skip
+    return {"added": added, "subject": updated}
+
+
 @router.post("/cases/{case_id}/subjects/{subject_id}/photo")
 async def add_photo(case_id: str, subject_id: str, request: Request, file: UploadFile = File(...),
                     ws: WorkspaceContext = ANALYST):  # fmt: skip

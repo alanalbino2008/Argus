@@ -649,6 +649,11 @@ the addresses published on a website) and it follows the money.
   usernames, jobs and schools it holds about its owner become suggestions to tick; connected apps and login
   places are listed. Contacts and messages are never read
   ([`docs/explained/172-data-exports.md`](docs/explained/172-data-exports.md)).
+- **What has been searched, and what is missing**: for each known detail, whether it has been searched with
+  the sources set up here and what it turned up; for each kind not known, what it would add. Questions help the
+  person or client remember forgotten details (first email, gaming handles, earlier names, old numbers), and
+  the answers go straight into the known details
+  ([`docs/explained/173-search-coverage.md`](docs/explained/173-search-coverage.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.178.0] — What has been searched, and what is missing
+
+### Added
+- **What has been searched, and what is missing** (People tab, on a person).
+  - **Each known detail:** searched, search again (a source or a detail it depends on changed), or not
+    searched yet. It shows how many of its sources are set up here, and the candidates it turned up (theirs,
+    and still to review).
+  - **What isn't known yet:** each missing kind of detail, with the number of sources it would add and what
+    they look for.
+  - **Background:** the town, employer, schools, year of birth and known photo, and how each is used. Sources
+    not set up are named.
+  - **Details people forget they have:** questions for the person or the client, such as the first email
+    address, a school address, gaming and forum names, old handles, earlier names, old phone numbers, an old
+    website, past jobs and schools. Answers are checked and added to the known details (audited). Only the
+    new ones are searched next time.
+- API: `GET …/subjects/{id}/coverage`, `POST …/subjects/{id}/coverage/answers`.
+
 ## [1.177.0] — Their own data export
 
 ### Added

@@ -251,7 +251,8 @@ function learnedView(s) {
 
 const DOSSIER_SECTIONS = [["established", "Established"], ["likely", "Likely, not confirmed"], ["conflicts", "Conflicts"], ["review", "Needs source review"]];
 
-const DEEPER = [["graph", "graph", "Graph", "Everything known and found, and how it connects", ""],
+const DEEPER = [["coverage", "search", "What has been searched, and what is missing", "Each detail's searches and results; what more details would add", ""],
+  ["graph", "graph", "Graph", "Everything known and found, and how it connects", ""],
   ["groups", "persona", "Groups", "Accounts that seem to share an owner", ""],
   ["timeline", "history", "Timeline of their online life", "Dated accounts, records and when they are active", ""],
   ["associates", "person", "Other people connected", "Co-authors, fellow officers, people their accounts mention", ""],
@@ -289,6 +290,28 @@ function activityPanel(a) {
       : html`<p class="muted small">Not enough dated posts yet (a public Telegram channel or account creation times give them).</p>`}
     ${a.gaps.length ? html`<b class="small">Gaps of a year or more with nothing found</b>${a.gaps.map((g) => html`<div class="small">${g.from} → ${g.to} (${Math.round(g.days / 365)} year${g.days >= 730 ? "s" : ""}): after “${g.after}”</div>`)}` : ""}
     <p class="muted small">${a.note}</p></div>`;
+}
+
+const COV_STATE = { current: ["ok", "Searched"], stale: ["warn", "Search again: sources or details changed"], never: ["", "Not searched yet"] };
+
+function coveragePanel(v) {
+  const m = v.summary;
+  return html`<p class="small">${m.details} detail${m.details === 1 ? "" : "s"} to search from; ${m.with_results} turned something up${m.to_search ? html`; <b>${m.to_search} still to search</b> (Search from what is known)` : ""}.</p>
+    ${v.details.length ? html`<div class="list">${v.details.map((d) => html`<div class="list-row" style="align-items:flex-start"><div class="list-main">
+      <div class="list-title"><span class="muted">${d.label}:</span> <span style="word-break:break-all">${d.value}</span></div>
+      <div class="list-sub"><span class="pill ${COV_STATE[d.state][0]}" style="text-transform:none">${COV_STATE[d.state][1]}</span> ${d.sources} of ${d.sources_total} source${d.sources_total === 1 ? "" : "s"} set up · ${d.found ? `${d.found} found from it (${d.theirs} theirs, ${d.open} to review)` : d.state === "never" ? "nothing yet" : "nothing found"}${d.origin !== "known" ? ` · ${d.origin}` : ""}</div></div></div>`)}</div>` : ""}
+    ${v.missing.length ? html`<h4 class="small" style="margin:12px 0 4px">Not known yet</h4><div class="list">${v.missing.map((x) => html`<div class="list-row"><div class="list-main">
+      <div class="list-title">${x.label}</div><div class="list-sub">Would add ${x.sources} source${x.sources === 1 ? "" : "s"}: ${x.adds}</div></div></div>`)}</div>` : ""}
+    <h4 class="small" style="margin:12px 0 4px">Background</h4>
+    <ul class="small" style="padding-left:18px;margin:0">${v.background.map((b) => html`<li><b>${b.label}</b>: ${b.known ? b.values.join(", ") : html`<span class="muted">not known</span>`} <span class="muted">· ${b.use}</span></li>`)}</ul>
+    ${v.unavailable.length ? html`<p class="muted small">Not set up here, so not searched: ${v.unavailable.join(", ")}. An administrator can add their keys in Settings.</p>` : ""}
+    ${canEdit() && v.prompts.length ? html`<form id="sj-prompts" style="margin-top:12px;display:grid;gap:8px">
+      <h4 class="small" style="margin:0">Details people forget they have</h4>
+      <p class="muted small" style="margin:0">Ask the person, or the client who knows them. Each answer is added to the known details; search afterwards.</p>
+      ${v.prompts.map((p) => html`<label class="small"><b>${p.question}</b><span class="muted" style="display:block">${p.hint}</span>
+        <input class="input" name="${p.id}" data-field="${p.field}" maxlength="300" placeholder="${p.placeholder}" autocomplete="off" inputmode="${p.field === "birth_year" ? "numeric" : "text"}"></label>`)}
+      <div><button class="btn sm primary" type="submit">${ico("plus")}Add to the known details</button></div>
+      <p class="error-text small" id="sj-prompts-error" role="alert"></p></form>` : ""}`;
 }
 
 function associatesPanel(a) {
@@ -367,6 +390,7 @@ function breachesPanel(b) {
 async function loadPanel(kind, target) {
   const path = `${base()}/${enc(current.id)}`;
   try {
+    if (kind === "coverage") return setHTML(target, coveragePanel(await api.get(`${path}/coverage`)));
     if (kind === "graph") return drawGraph(target, await api.get(`${path}/graph`));
     if (kind === "breaches") return setHTML(target, breachesPanel(await api.get(`${path}/breaches`)));
     if (kind === "groups") setHTML(target, groupsPanel(await api.get(`${path}/clusters`)));
@@ -601,6 +625,19 @@ export function initSubjects(root, changed) {
     } catch (err) { toast(err.message, "error", 8000); }
   });
   root.addEventListener("submit", async (e) => {
+    if (e.target.id === "sj-prompts" && current) {
+      e.preventDefault();
+      const answers = [...e.target.querySelectorAll("input[data-field]")].filter((i) => i.value.trim())
+        .flatMap((i) => i.value.split(/[;\n]/).map((v) => ({ field: i.dataset.field, value: v.trim() })).filter((a) => a.value));
+      if (!answers.length) return toast("Fill in at least one answer", "error");
+      try {
+        const r = await api.post(`${base()}/${enc(current.id)}/coverage/answers`, { answers });
+        current = r.subject;
+        toast(`${r.added.length} detail${r.added.length === 1 ? "" : "s"} added. Search from what is known to use them.`, "success", 7000);
+        draw();
+      } catch (err) { $("#sj-prompts-error").textContent = err.message; }
+      return;
+    }
     if (e.target.id !== "sj-form") return;
     e.preventDefault();
     const body = readForm();
