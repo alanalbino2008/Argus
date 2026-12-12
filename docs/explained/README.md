@@ -170,3 +170,4 @@ designed that way, and how it was tested. Newest last.
 | 169 | [Leads from research records: OpenAlex and public funders](169-research-records.md) |
 | 170 | [Challenging a finding with the dates leads found](170-challenge-lead-dates.md) |
 | 171 | [Re-checking what kept leads rest on](171-recheck-leads.md) |
+| 172 | [Importing a person's own data export](172-data-exports.md) |

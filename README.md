@@ -644,6 +644,11 @@ the addresses published on a website) and it follows the money.
   on: a publisher's author list, a funder's register, the page a title was found on. One that no longer credits
   them reopens the finding's second review and alerts the case
   ([`docs/explained/171-recheck-leads.md`](docs/explained/171-recheck-leads.md)).
+- **Their own data export**: upload a person's Google Takeout or the download of their Facebook, Instagram,
+  LinkedIn, X, TikTok or Snapchat account (theirs, or given with consent). The names, addresses, phone numbers,
+  usernames, jobs and schools it holds about its owner become suggestions to tick; connected apps and login
+  places are listed. Contacts and messages are never read
+  ([`docs/explained/172-data-exports.md`](docs/explained/172-data-exports.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

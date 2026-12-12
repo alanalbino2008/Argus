@@ -917,3 +917,79 @@ export function openLeads(path, canEditLeads, onDone) {
   });
   load();
 }
+
+const EXPORT_HOWTO = [
+  ["Google", "takeout.google.com: choose Profile, Google Account and YouTube, then Export once as a .zip."],
+  ["Facebook", "Settings, Accounts Centre, Your information and permissions, Download your information: choose JSON, Personal information, Apps and websites, Security and login information."],
+  ["Instagram", "Accounts Centre, Download your information: choose JSON and Personal information."],
+  ["LinkedIn", "Settings, Data privacy, Get a copy of your data: the larger archive includes profile, positions and education."],
+  ["X", "Settings, Your account, Download an archive of your data."],
+  ["TikTok", "Settings, Account, Download your data: choose JSON."],
+  ["Snapchat", "accounts.snapchat.com, My Data: choose JSON."],
+];
+
+// Their own data export (Takeout, or the download of a social account): what the account holds about its owner.
+export function openExports(path, subject, canEditExports, onDone) {
+  const epath = `${path}/exports`;
+  const root = modal("Import their data export", "Every major platform lets people download what it holds about them. Upload the .zip and Argus reads the owner's own details (names, addresses, phone numbers, usernames, jobs, schools, the town given) as suggestions to tick. Contacts, friends, followers and messages are never read.",
+    html`<div id="ex-out" aria-live="polite"></div>`);
+  const out = $("#ex-out", root);
+  let list = subject.exports || [];
+  let last = null;
+  const summary = (x) => html`<div class="small" style="display:grid;gap:4px">
+      <div><b>${x.platforms.join(", ")}</b> · <span style="word-break:break-all">${x.filename || "export"}</span> · ${x.details} detail${x.details === 1 ? "" : "s"} found, ${x.suggested} new to review · ${x.files_read} file${x.files_read === 1 ? "" : "s"} read</div>
+      <div class="muted">${x.whose === "own" ? "Their own export" : html`Given with consent: <q>${x.consent}</q>`} · imported by ${x.by}, ${dmy(x.at)} · SHA-256 <span class="mono">${x.sha256.slice(0, 16)}…</span></div>
+      ${x.positions?.length ? html`<div>Jobs and studies: ${x.positions.slice(0, 8).map((p) => `${p.title ? `${p.title}, ` : ""}${p.org}${p.from ? ` (${p.from}${p.to ? `–${p.to}` : ""})` : ""}`).join("; ")}</div>` : ""}
+      ${x.places?.length ? html`<div>Places the account was used from: ${x.places.slice(0, 8).map((p) => `${p.place} (${p.count})`).join("; ")}</div>` : ""}
+      ${x.apps?.length ? html`<div>Apps and sites it was connected to (${x.apps.length}): ${x.apps.slice(0, 15).map((a) => a.name).join(", ")}${x.apps.length > 15 ? "…" : ""}</div>` : ""}
+    </div>`;
+  const draw = () => {
+    setHTML(out, html`
+      ${last ? html`<div class="callout ok" role="status"><div>${summary(last)}<p class="small" style="margin:6px 0 0">${last.suggested ? "The new details are under Suggested details: tick what is theirs." : "Nothing new: everything in it is already known."}</p></div></div>` : ""}
+      ${canEditExports ? html`<form id="ex-form" style="display:grid;gap:8px;margin:8px 0">
+        <fieldset style="border:0;padding:0;margin:0;display:grid;gap:4px"><legend class="small"><b>Whose export is it?</b></legend>
+          <label class="check-row"><input type="radio" name="whose" value="own" required><span>Their own, and they gave it to you for this case (or it's yours)</span></label>
+          <label class="check-row"><input type="radio" name="whose" value="consent"><span>The account owner consented to you using it</span></label></fieldset>
+        <label class="small">How they consented <span class="muted">(needed when consented; recorded in the audit log)</span><input class="input" name="consent" maxlength="500" placeholder="Signed consent form, 12/03/2026"></label>
+        <label class="small">The export (.zip, up to 100 MB: leave out photos and videos)<input class="input" type="file" name="file" accept=".zip,application/zip" required></label>
+        <p class="small muted" style="margin:0">Only upload an export of an account that is theirs and that you are allowed to use. Argus keeps a record of the file (name, size, SHA-256, files read) and the details it found, not the file itself.</p>
+        <div><button class="btn sm primary" type="submit">${ico("plus")}Read the export</button></div></form>
+        <details><summary class="small">How to download each platform's export</summary>
+          <ul class="small" style="padding-left:18px;display:grid;gap:4px">${EXPORT_HOWTO.map(([p, how]) => html`<li><b>${p}</b>: ${how}</li>`)}</ul></details>` : ""}
+      <h3 class="small" style="margin-top:12px">Exports imported (${list.length})</h3>
+      ${list.length ? html`<ul style="list-style:none;padding:0;display:grid;gap:10px">${[...list].reverse().map((x) => html`<li style="border-top:1px solid var(--border, #ddd);padding-top:8px">${summary(x)}
+        ${canEditExports ? html`<button class="btn sm ghost" data-ex-remove="${x.id}" style="margin-top:4px">Remove it and its suggestions</button>` : ""}</li>`)}</ul>`
+        : html`<p class="muted small">None yet.</p>`}`);
+  };
+  draw();
+  root.addEventListener("submit", async (e) => {
+    if (e.target.id !== "ex-form") return;
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const btn = e.target.querySelector("button[type=submit]");
+    btn.disabled = true;
+    btn.textContent = "Reading…";
+    try {
+      const r = await request(epath, { method: "POST", body: form });
+      last = r.export;
+      list = r.subject.exports || [];
+      toast(r.suggested ? `${r.suggested} new detail${r.suggested === 1 ? "" : "s"} to review` : "Nothing new in it", "success", 6000);
+      draw();
+      onDone?.();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = "Read the export";
+      toast(err.message, "error", 8000);
+    }
+  });
+  on(root, "click", "[data-ex-remove]", async (_e, btn) => {
+    try {
+      const s = await api.del(`${epath}/${enc(btn.dataset.exRemove)}`);
+      list = s.exports || [];
+      last = null;
+      toast("Removed, with its suggestions not yet accepted", "success");
+      draw();
+      onDone?.();
+    } catch (err) { toast(err.message, "error", 6000); }
+  });
+}

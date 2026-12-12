@@ -44,6 +44,7 @@ LISTS = ("names", "usernames", "emails", "phones", "profiles", "websites")
 # Background known about the person: used to score what is found, never searched on its own.
 CONTEXT_LISTS = ("schools", "past_employers")
 MAX_EACH = 20
+MAX_SUGGESTIONS = 250  # pending suggestions kept (an export can bring many at once)
 ADULT_AGE = 18
 AUTO_FOLLOW = 80  # candidates this good are searched in turn
 LIKELY, POSSIBLE = 70, 40
@@ -960,7 +961,7 @@ def from_known_accounts(data: dict[str, Any], found: list[dict[str, Any]]) -> in
                 pending.add(s["id"])
                 added.append(s)
     if added:
-        data["suggestions"] = [*(data.get("suggestions") or []), *added][-50:]
+        data["suggestions"] = [*(data.get("suggestions") or []), *added][-MAX_SUGGESTIONS:]
     return len(added)
 
 

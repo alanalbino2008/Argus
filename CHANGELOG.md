@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.177.0] — Their own data export
+
+### Added
+- **Data export on a person** (People tab). Upload the archive a platform gives its users: Google Takeout, or
+  the download of a Facebook, Instagram, LinkedIn, X, TikTok or Snapchat account.
+  - **Read:** only what the account says about its owner. That covers names and earlier names, email
+    addresses (recovery and earlier ones too), phone numbers, usernames and earlier usernames, the account
+    itself, websites, the town, jobs and schools.
+  - **Never read:** contacts, friends, followers, connections and messages.
+  - **Suggestions:** each detail becomes a suggestion marked "Their data export", with the file it came from.
+    Tick what is theirs to add it to the known details and search it.
+  - **Also listed:** connected apps, places the account was used from, and dated jobs.
+  - **Safeguards:** you must say whose export it is (their own, or given with consent, and how). The import
+    is audited. The archive isn't kept, only its name, size, SHA-256 and the files read. Removing it takes
+    away its pending suggestions.
+- Meta's garbled accents ("JosÃ©") are repaired.
+
+### Changed
+- Up to 250 pending suggestions are kept (was 50).
+
 ## [1.176.0] — Re-checking kept leads
 
 ### Added

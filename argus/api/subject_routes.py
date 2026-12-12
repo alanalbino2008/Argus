@@ -193,6 +193,94 @@ async def delete_subject(case_id: str, subject_id: str, request: Request, ws: Wo
     await audit(request, ws.principal, "subject.delete", subject_id, details={"case": case_id})
 
 
+# ---------------------------------------------------------------------------- their own data exports
+_export_limiter = SlidingWindowLimiter(limit=6, window=300, name="subject_export")
+WHOSE = {"own": "the analyst's own account", "consent": "given by the account's owner, with their consent"}
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/exports", status_code=201)
+async def import_export(case_id: str, subject_id: str, request: Request, file: UploadFile = File(...),
+                        whose: str = Form(..., max_length=10), consent: str = Form("", max_length=500),
+                        ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """The person's own data export (Google Takeout, or the download of their Facebook, Instagram, LinkedIn, X,
+    TikTok or Snapchat account): what the account holds about its owner becomes suggestions to accept, each with
+    the file it came from. Only for your own account, or one whose owner gave you the export."""
+    from argus.intel import exports as E
+
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    if whose not in WHOSE:
+        raise HTTPException(
+            status_code=422, detail="Say whose export it is: your own, or given with the owner's consent"
+        )
+    if whose == "consent" and len(consent.strip()) < 10:
+        raise HTTPException(status_code=422, detail="Say how the owner consented (at least 10 characters)")
+    if not await _export_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many exports at once; try again in a few minutes")
+    raw = await file.read(E.MAX_UPLOAD + 1)
+    try:
+        found = await asyncio.to_thread(E.read, raw, file.filename or "")
+    except E.ExportError as exc:
+        raise HTTPException(status_code=422 if len(raw) <= E.MAX_UPLOAD else 413, detail=str(exc)) from exc
+    export_id = "ex_" + found["sha256"][:12]
+    record = {
+        "id": export_id, **{k: v for k, v in found.items() if k not in ("found", "files_read")},
+        "files_read": len(found["files_read"]), "files": found["files_read"][:60], "details": len(found["found"]),
+        "whose": whose, "consent": consent.strip()[:500], "by": ws.principal.name, "at": _now(),
+    }  # fmt: skip
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> int:
+        if any(x.get("id") == export_id for x in d.get("exports") or []):
+            raise HTTPException(status_code=409, detail="This export was already imported")
+        known = d.get("known") or {}
+        dismissed = set(d.get("dismissed_suggestions") or [])
+        pending = {x["id"] for x in d.get("suggestions") or []}
+        new: list[dict[str, Any]] = []
+        for item in found["found"]:
+            if item["field"] == "employer" and known.get("employer"):
+                item = {**item, "field": "past_employers", "note": "a job on the account (another employer is known)"}
+            if S._known_has(known, item["field"], item["value"]) or not S._usable(item["field"], item["value"]):
+                continue
+            sug = E.suggestion(export_id, item)
+            if sug["id"] not in dismissed and sug["id"] not in pending and all(
+                    (x["field"], x["value"].casefold()) != (sug["field"], sug["value"].casefold()) for x in new):  # fmt: skip
+                new.append(sug)
+        record["suggested"] = len(new)
+        d["exports"] = [*(d.get("exports") or []), record][-20:]
+        d["suggestions"] = [*(d.get("suggestions") or []), *new][-S.MAX_SUGGESTIONS :]
+        return len(new)
+
+    subject, suggested = await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.export_import", subject_id,
+                details={"case": case_id, "export": export_id, "platforms": found["platforms"], "sha256": found["sha256"],
+                         "whose": whose, "details": len(found["found"]), "suggested": suggested,
+                         "files_read": len(found["files_read"])})  # fmt: skip
+    return {"export": record, "suggested": suggested, "subject": subject}
+
+
+@router.delete("/cases/{case_id}/subjects/{subject_id}/exports/{export_id}")
+async def remove_export(case_id: str, subject_id: str, export_id: str, request: Request,
+                        ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Forget an export: its record, and its suggestions not yet accepted. Details already accepted stay known
+    (remove them from the known details if they shouldn't)."""
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> bool:
+        before = len(d.get("exports") or [])
+        d["exports"] = [x for x in d.get("exports") or [] if x.get("id") != export_id]
+        d["suggestions"] = [x for x in d.get("suggestions") or [] if x.get("export") != export_id]
+        return len(d["exports"]) < before
+
+    subject, ok = await request.app.state.subjects.change(subject_id, apply)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Export not found")
+    await audit(
+        request, ws.principal, "subject.export_remove", subject_id, details={"case": case_id, "export": export_id}
+    )
+    return subject
+
+
 @router.post("/cases/{case_id}/subjects/{subject_id}/photo")
 async def add_photo(case_id: str, subject_id: str, request: Request, file: UploadFile = File(...),
                     ws: WorkspaceContext = ANALYST):  # fmt: skip
@@ -642,7 +730,7 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
                 taken = {x["id"] for x in auto}
                 new = [x for x in new if x["id"] not in taken]
                 cand = {**cand, "auto_added": len(auto)}
-        data["suggestions"] = [*(data.get("suggestions") or []), *new][-50:]
+        data["suggestions"] = [*(data.get("suggestions") or []), *new][-S.MAX_SUGGESTIONS :]
         return dict(cand)
 
     async def record(session, row, decision):
@@ -943,7 +1031,7 @@ async def read_candidate(case_id: str, subject_id: str, candidate_id: str, body:
         dismissed = set(d.get("dismissed_suggestions") or [])
         pending = {x["id"] for x in d.get("suggestions") or []}
         new = [x for x in found if x["id"] not in dismissed and x["id"] not in pending]
-        d["suggestions"] = [*(d.get("suggestions") or []), *new][-50:]
+        d["suggestions"] = [*(d.get("suggestions") or []), *new][-S.MAX_SUGGESTIONS :]
         d["candidates"][candidate_id]["read"] = {"at": _now(), "by": ws.principal.name, "found": len(new),
                                                  "dropped": dropped}  # fmt: skip
         return {"found": len(new), "dropped": dropped}
