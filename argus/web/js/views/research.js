@@ -993,3 +993,93 @@ export function openExports(path, subject, canEditExports, onDone) {
     } catch (err) { toast(err.message, "error", 6000); }
   });
 }
+
+const EV_KIND = { ip: "IP address", domain: "Domain", software: "Software", utc_offset: "Time zone", wallet: "Wallet", payment: "Payment detail",
+  gps: "GPS position", camera: "Camera or phone", taken: "Date", telegram_id: "Telegram user number", activity: "When they write" };
+
+// Evidence the client holds: an email from the person, a chat export, a file they sent.
+export function openClientEvidence(path, subject, canEditEvidence, onDone) {
+  const epath = `${path}/evidence`;
+  const root = modal("Evidence from the client", "An email the person sent (.eml), the export of a chat with them (WhatsApp, Telegram, Instagram, Messenger), or a file they sent (photo, PDF, Office document). The file is kept in the case as evidence. What it says about them becomes suggestions to tick; the rest is listed below. Only their side of a chat is read.",
+    html`<div id="ev-out" aria-live="polite"></div>`);
+  const out = $("#ev-out", root);
+  let list = subject.client_evidence || [];
+  let last = null;
+  let participants = null;
+  const facts = (x) => {
+    const f = x.facts || {};
+    const bits = [];
+    if (f.their_messages != null) bits.push(`${f.their_messages} of ${f.messages} messages are theirs${f.first ? `, ${f.first} to ${f.last}` : ""}`);
+    if (f.subject) bits.push(`subject “${f.subject}”`);
+    if (f.spf || f.dkim || f.dmarc || f.signed_by) bits.push(`checks: ${["spf", "dmarc"].filter((k) => f[k]).map((k) => `${k.toUpperCase()} ${f[k]}`).join(", ")}${f.dkim ? `, DKIM ${f.dkim}` : ""}${f.signed_by ? `, signed by ${f.signed_by.join(", ")}` : ""}`);
+    if (f.attachments?.length) bits.push(`attachments: ${f.attachments.join(", ")}`);
+    if (f.size) bits.push(`${f.size} ${f.format || ""}`.trim());
+    return bits.join(" · ");
+  };
+  const summary = (x) => html`<div class="small" style="display:grid;gap:4px">
+      <div><b>${x.label}</b>${x.other ? html` with <b>${x.other}</b>` : ""} · <span style="word-break:break-all">${x.filename}</span> · ${x.details} detail${x.details === 1 ? "" : "s"}, ${x.suggested} new to review</div>
+      <div class="muted">From: <q>${x.source}</q> · added by ${x.by}, ${dmy(x.at)} · kept as case evidence, SHA-256 <span class="mono">${x.sha256.slice(0, 16)}…</span></div>
+      ${facts(x) ? html`<div class="muted">${facts(x)}</div>` : ""}
+      ${x.warnings.map((w) => html`<div class="callout warn" role="note"><div class="small">${w}</div></div>`)}
+      ${x.indicators.length ? html`<table class="table small" style="width:100%"><caption class="muted" style="text-align:left">Also in it</caption><thead><tr><th scope="col">What</th><th scope="col">Value</th><th scope="col">Where</th></tr></thead>
+        <tbody>${x.indicators.map((i) => html`<tr><td>${EV_KIND[i.kind] || i.kind}</td><td class="mono" style="word-break:break-all">${i.value}</td><td>${i.where}${i.note ? html`<div class="muted">${i.note}</div>` : ""}</td></tr>`)}</tbody></table>` : ""}
+      ${x.facts?.hours?.some((n) => n) ? html`<div class="muted">Their messages by hour: ${x.facts.hours.map((n, h) => (n ? `${String(h).padStart(2, "0")}h ${n}` : "")).filter(Boolean).join(" · ")}</div>` : ""}
+    </div>`;
+  const draw = () => {
+    setHTML(out, html`
+      ${last ? html`<div class="callout ok" role="status"><div>${summary(last)}<p class="small" style="margin:6px 0 0">${last.suggested ? "The new details are under Suggested details: tick what is theirs." : "No new details to suggest."}</p></div></div>` : ""}
+      ${canEditEvidence ? html`<form id="ev-form" style="display:grid;gap:8px;margin:8px 0">
+        <label class="small">Where it comes from <span class="muted">(recorded with the evidence and in the audit log)</span><input class="input" name="source" required minlength="10" maxlength="500" placeholder="Email the client received on 03/11/2026, forwarded as .eml"></label>
+        <label class="small">The file (.eml, chat export .txt/.zip/.json, photo, PDF or Office document)<input class="input" type="file" name="file" required></label>
+        ${participants ? html`<fieldset style="border:0;padding:0;margin:0;display:grid;gap:4px"><legend class="small"><b>Which of these is the person?</b> <span class="muted">Only their messages are read.</span></legend>
+          ${participants.map((p, i) => html`<label class="check-row"><input type="radio" name="other" value="${p}" ${i === 0 ? "required" : ""}><span>${p}</span></label>`)}</fieldset>` : ""}
+        <p class="small muted" style="margin:0">Add only what the client may share with you. From WhatsApp: open the chat, More, Export chat. From Telegram Desktop: Export chat history, format JSON. From Gmail: the message's menu, Download message.</p>
+        <div><button class="btn sm primary" type="submit">${ico("plus")}${participants ? "Read their messages" : "Add and read"}</button></div></form>` : ""}
+      <h3 class="small" style="margin-top:12px">Files added (${list.length})</h3>
+      ${list.length ? html`<ul style="list-style:none;padding:0;display:grid;gap:12px">${[...list].reverse().map((x) => html`<li style="border-top:1px solid var(--border, #ddd);padding-top:8px">${summary(x)}
+        ${canEditEvidence ? html`<button class="btn sm ghost" data-ev-remove="${x.id}" style="margin-top:4px">Stop using it</button>` : ""}</li>`)}</ul>`
+        : html`<p class="muted small">None yet.</p>`}`);
+  };
+  draw();
+  root.addEventListener("submit", async (e) => {
+    if (e.target.id !== "ev-form") return;
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const btn = e.target.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      const r = await request(epath, { method: "POST", body: form });
+      if (r.needs_participant) {
+        participants = r.needs_participant;
+        const keep = { source: form.get("source"), file: form.get("file") };
+        draw();
+        const f = $("#ev-form", root);
+        f.source.value = keep.source;
+        const dt = new DataTransfer();
+        dt.items.add(keep.file);
+        f.file.files = dt.files;
+        toast("Choose which participant is the person", "info");
+        return;
+      }
+      participants = null;
+      last = r.evidence;
+      list = r.subject.client_evidence || [];
+      toast(r.suggested ? `${r.suggested} new detail${r.suggested === 1 ? "" : "s"} to review` : "Read: nothing new to suggest", "success", 6000);
+      draw();
+      onDone?.();
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, "error", 8000);
+    }
+  });
+  on(root, "click", "[data-ev-remove]", async (_e, btn) => {
+    try {
+      const s = await api.del(`${epath}/${enc(btn.dataset.evRemove)}`);
+      list = s.client_evidence || [];
+      last = null;
+      toast("No longer used; the file stays in the case's evidence", "success");
+      draw();
+      onDone?.();
+    } catch (err) { toast(err.message, "error", 6000); }
+  });
+}

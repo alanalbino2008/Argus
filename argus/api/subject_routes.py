@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -278,6 +279,109 @@ async def remove_export(case_id: str, subject_id: str, export_id: str, request: 
     await audit(
         request, ws.principal, "subject.export_remove", subject_id, details={"case": case_id, "export": export_id}
     )
+    return subject
+
+
+_evidence_limiter = SlidingWindowLimiter(limit=20, window=300, name="subject_client_evidence")
+EVIDENCE_MEDIA = {"email": "message/rfc822", "whatsapp": "text/plain", "telegram": "application/json",
+                  "messenger": "application/json", "image": "application/octet-stream",
+                  "document": "application/octet-stream"}  # fmt: skip
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/evidence", status_code=201)
+async def add_client_evidence(case_id: str, subject_id: str, request: Request, file: UploadFile = File(...),
+                              source: str = Form(..., max_length=500), other: str = Form("", max_length=120),
+                              ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Evidence the client holds: an email the person sent (.eml), the export of a chat with them (WhatsApp,
+    Telegram, Instagram or Messenger), or a file they sent (photo, PDF, Office document). The file is kept in the
+    case as evidence; what it says about the person becomes suggestions, and the rest (IP addresses, the mail
+    program, time zone, wallets, payment details, GPS, when they write) is listed. For a chat, ``other`` is the
+    person's name as the chat shows it; without it, the participants are returned to choose from."""
+    from argus.intel import client_evidence as CE
+
+    case, person = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+    if len(source.strip()) < 10:
+        raise HTTPException(status_code=422, detail="Say where the file comes from and how you were given it "
+                                                    "(at least 10 characters)")  # fmt: skip
+    limit = min(request.app.state.settings.evidence_max_upload_mb, 50) * 1024 * 1024
+    raw = await file.read(limit + 1)
+    if len(raw) > limit:
+        raise HTTPException(status_code=413, detail=f"Files up to {limit // (1024 * 1024)} MB can be added")
+    if not raw:
+        raise HTTPException(status_code=422, detail="The file is empty")
+    try:
+        found = await asyncio.to_thread(CE.read, raw, file.filename or "", other)
+    except CE.EvidenceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if "needs_participant" in found:
+        return JSONResponse(status_code=200, content={"needs_participant": found["needs_participant"]})
+    digest = hashlib.sha256(raw).hexdigest()
+    record_id = "ev_" + digest[:12]
+    data = await request.app.state.subjects.data(subject_id) or {}
+    if any(x.get("id") == record_id for x in data.get("client_evidence") or []):
+        raise HTTPException(status_code=409, detail="This file was already added")
+    if not await _evidence_limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many files at once; try again in a few minutes")
+    note = f"Client evidence ({found['label']}) about {person['name']}: {source.strip()[:300]}"
+    capture = await capture_upload(file.filename or f"evidence.{found['kind']}",
+                                   EVIDENCE_MEDIA.get(found["kind"], "application/octet-stream"), raw,
+                                   request.app.state.settings, note=note)  # fmt: skip
+    saved = await request.app.state.cases.add_capture(case_id, ws.id, capture, by=ws.principal.name, note=note)
+    record = {"id": record_id, "kind": found["kind"], "label": found["label"],
+              "filename": capture.manifest["original_filename"], "size": len(raw), "sha256": digest,
+              "capture": saved["id"], "source": source.strip()[:500], "other": found.get("facts", {}).get("other", ""),
+              "facts": found["facts"], "indicators": found["indicators"], "warnings": found["warnings"],
+              "details": len(found["found"]), "by": ws.principal.name, "at": _now()}  # fmt: skip
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> int:
+        if any(x.get("id") == record_id for x in d.get("client_evidence") or []):
+            raise HTTPException(status_code=409, detail="This file was already added")
+        known = d.get("known") or {}
+        dismissed = set(d.get("dismissed_suggestions") or [])
+        pending = {x["id"] for x in d.get("suggestions") or []}
+        new: list[dict[str, Any]] = []
+        for item in found["found"]:
+            if item["field"] == "employer" and known.get("employer"):
+                item = {**item, "field": "past_employers"}
+            if S._known_has(known, item["field"], item["value"]) or not S._usable(item["field"], item["value"]):
+                continue
+            sug = CE.suggestion(record_id, item)
+            if sug["id"] not in dismissed and sug["id"] not in pending and all(
+                    (x["field"], x["value"].casefold()) != (sug["field"], sug["value"].casefold()) for x in new):  # fmt: skip
+                new.append(sug)
+        record["suggested"] = len(new)
+        d["client_evidence"] = [*(d.get("client_evidence") or []), record][-50:]
+        d["suggestions"] = [*(d.get("suggestions") or []), *new][-S.MAX_SUGGESTIONS :]
+        return len(new)
+
+    subject, suggested = await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.client_evidence", subject_id,
+                details={"case": case_id, "evidence": record_id, "kind": found["kind"], "sha256": digest,
+                         "capture": saved["id"], "details": len(found["found"]),
+                         "indicators": len(found["indicators"]), "suggested": suggested})  # fmt: skip
+    return {"evidence": record, "suggested": suggested, "subject": subject}
+
+
+@router.delete("/cases/{case_id}/subjects/{subject_id}/evidence/{evidence_id}")
+async def remove_client_evidence(case_id: str, subject_id: str, evidence_id: str, request: Request,
+                                 ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Stop using a file: its record and its suggestions not yet accepted. The file stays in the case's evidence,
+    which is never deleted."""
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> bool:
+        before = len(d.get("client_evidence") or [])
+        d["client_evidence"] = [x for x in d.get("client_evidence") or [] if x.get("id") != evidence_id]
+        d["suggestions"] = [x for x in d.get("suggestions") or [] if x.get("evidence") != evidence_id]
+        return len(d["client_evidence"]) < before
+
+    subject, ok = await request.app.state.subjects.change(subject_id, apply)
+    if not ok:
+        raise HTTPException(status_code=404, detail="File not found")
+    await audit(request, ws.principal, "subject.client_evidence_remove", subject_id,
+                details={"case": case_id, "evidence": evidence_id})  # fmt: skip
     return subject
 
 

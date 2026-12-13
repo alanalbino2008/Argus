@@ -6,7 +6,7 @@ import { api, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, confirmDialog, dmy, formatDate, html, on, setHTML, timeAgo, toast } from "../dom.js";
 import { state } from "../state.js";
-import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openGrading, openHypotheses, openExports, openLeads, openNextChecks, openReview, reviewPill } from "./research.js";
+import { challengePill, hypothesesPill, openChallenge, openDocumentReader, openGrading, openHypotheses, openClientEvidence, openExports, openLeads, openNextChecks, openReview, reviewPill } from "./research.js";
 
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
 const safeUrl = (u) => /^https?:\/\//.test(u || "");
@@ -17,7 +17,7 @@ const KIND = { name: "Name", username: "Username", email: "Email", phone: "Phone
 const LISTS = [["names", "Full names", "Jane Doe, J. Doe"], ["usernames", "Usernames", "jdoe, jane_d"], ["emails", "Email addresses", "jane@example.org"],
   ["phones", "Phone numbers (with country code)", "+44 7700 900123"], ["profiles", "Links to their accounts", "https://github.com/jdoe"], ["websites", "Websites", "janedoe.dev"],
   ["schools", "Schools and universities (used to score what is found, not searched)", "University of Leeds"], ["past_employers", "Past employers (used to score what is found, not searched)", "Acme Ltd"]];
-const VIA = { rules: "Found by Argus", claude: "Read by Claude", confirm: "On confirming", auto: "Added automatically", export: "Their data export" };
+const VIA = { rules: "Found by Argus", claude: "Read by Claude", confirm: "On confirming", auto: "Added automatically", export: "Their data export", evidence: "Client evidence" };
 let el = null;
 let caseRef = null;
 let people = [];
@@ -220,7 +220,7 @@ function suggestionsView(s) {
     ${list.map((x) => html`<label class="list-row" style="cursor:pointer;align-items:flex-start">
       ${canEdit() ? html`<input type="checkbox" value="${x.id}" data-sugg ${x.via === "variants" && x.confidence !== "standard" ? "" : "checked"} style="margin-top:3px">` : ""}
       <div class="list-main"><div class="list-title"><span class="muted">${x.label}:</span> <span style="word-break:break-all">${x.value}</span></div>
-      <div class="list-sub">${x.via === "claude" ? html`<span class="pill accent" style="text-transform:none">${ico("sparkle")}Read by Claude</span> ` : ""}${x.via === "export" ? html`<span class="pill ok" style="text-transform:none">Their data export</span> ` : ""}${x.via === "variants" ? html`<span class="pill ${VARIANT[x.confidence]?.[0] || ""}" style="text-transform:none">${VARIANT[x.confidence]?.[1] || x.confidence}</span> ${x.why}, from ${x.from.replace("the known name ", "")}` : html`${x.why}, ${x.via === "export" ? "from" : "on"} ${x.from}`}</div></div></label>`)}
+      <div class="list-sub">${x.via === "claude" ? html`<span class="pill accent" style="text-transform:none">${ico("sparkle")}Read by Claude</span> ` : ""}${x.via === "export" ? html`<span class="pill ok" style="text-transform:none">Their data export</span> ` : ""}${x.via === "evidence" ? html`<span class="pill ok" style="text-transform:none">Client evidence</span> ` : ""}${x.via === "variants" ? html`<span class="pill ${VARIANT[x.confidence]?.[0] || ""}" style="text-transform:none">${VARIANT[x.confidence]?.[1] || x.confidence}</span> ${x.why}, from ${x.from.replace("the known name ", "")}` : html`${x.why}, ${x.via === "export" || x.via === "evidence" ? "from" : "on"} ${x.from}`}</div></div></label>`)}
     ${canEdit() ? html`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       <button class="btn sm primary" data-sj="accept-sugg">${ico("check")}Add ticked and search</button>
       <button class="btn sm ghost" data-sj="dismiss-sugg">Dismiss ticked</button></div>` : ""}
@@ -412,6 +412,7 @@ function subjectCard(s) {
         ${s.kept_leads || (s.candidates || []).some((c) => c.status === "confirmed" && /^https?:/.test(c.url || "") && !c.confirmed_from_known) ? html`<button class="btn sm ghost" data-sj="recheck" title="Read every finding marked theirs again (gone, renamed, a new picture, other links or different text since it was confirmed), and the records kept leads rest on">${ico("history")}Re-check findings</button>` : ""}
         ${(s.candidates || []).some((c) => c.status === "confirmed" && /^https?:/.test(c.url || "")) ? html`<button class="btn sm ghost" data-sj="leads" title="Use their profiles as starting documents: a publication, an ORCID iD or their website, looked up where it was published">${ico("search")}Leads from profiles</button>` : ""}
         ${(s.candidates || []).some((c) => c.status !== "rejected") ? html`<button class="btn sm ghost" data-sj="next-checks" title="The findings still in question, and the checks that could settle them, ranked">${ico("compare")}Next checks</button>` : ""}
+        <button class="btn sm ghost" data-sj="client-evidence" title="An email from them, a chat with them, or a file they sent: what it says about them, and its hidden details">${ico("plus")}Client evidence${(s.client_evidence || []).length ? ` (${s.client_evidence.length})` : ""}</button>
         <button class="btn sm ghost" data-sj="exports" title="Their own data export (Google Takeout, Facebook, Instagram, LinkedIn, X, TikTok, Snapchat): the details the account holds about its owner">${ico("plus")}Data export${(s.exports || []).length ? ` (${s.exports.length})` : ""}</button>
         <label class="btn sm ghost" style="cursor:pointer">${ico("plus")}Photo<input type="file" accept="image/*" data-sj-photo hidden></label>
         <button class="btn sm ghost" data-sj="watch" title="Search again every week and raise an alert when new candidates turn up">${ico("eye")}${s.watch ? "Stop watching" : "Watch weekly"}</button>
@@ -574,6 +575,7 @@ export function initSubjects(root, changed) {
         return draw();
       }
       if (sj === "next-checks") return openNextChecks(path, current.candidates, () => reload(current.id));
+      if (sj === "client-evidence") return openClientEvidence(path, current, canEdit(), () => reload(current.id));
       if (sj === "exports") return openExports(path, current, canEdit(), () => reload(current.id));
       if (sj === "leads") return openLeads(path, canEdit(), () => reload(current.id));
       if (sj === "recheck") {

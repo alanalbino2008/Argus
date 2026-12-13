@@ -654,6 +654,11 @@ the addresses published on a website) and it follows the money.
   person or client remember forgotten details (first email, gaming handles, earlier names, old numbers), and
   the answers go straight into the known details
   ([`docs/explained/173-search-coverage.md`](docs/explained/173-search-coverage.md)).
+- **Evidence from the client**: an email the person sent (.eml), a WhatsApp, Telegram, Instagram or Messenger
+  chat with them, or a photo or document they sent. The file is kept as case evidence. Their addresses, numbers,
+  handles and links become suggestions; IP addresses, signing domain, mail program, time zone, wallets, payment
+  details, GPS and when they write are listed. Only their side of a chat is read
+  ([`docs/explained/174-client-evidence.md`](docs/explained/174-client-evidence.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

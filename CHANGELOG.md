@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.179.0] — Evidence from the client
+
+### Added
+- **Client evidence on a person** (People tab). Upload an email the person sent, a chat with them, or a file
+  they sent. The file is kept in the case's evidence, with where it comes from.
+  - **Emails (.eml):** From, Reply-To, Return-Path and Sender addresses, and the display name. Also read: the
+    sender's IP (X-Originating-IP, and the earliest public Received hop), the signing domain, SPF, DKIM and
+    DMARC results (a From address that may be forged is flagged), the mail program, the UTC offset, and
+    identifiers in the text.
+  - **Chats:** WhatsApp (.txt or .zip), Telegram Desktop (result.json), Instagram and Messenger (message_1.json).
+    Argus asks which participant is the person and reads only their messages.
+    - **Read:** their number, Telegram's permanent user number, and the email addresses, phones, links,
+      handles, wallets and payment details (IBAN, PayPal.me, Cash App, Revolut) they sent.
+    - **Also shown:** when they write, by hour.
+  - **Files:** a photo's camera, date, time zone, GPS position and artist; a PDF's or Office document's
+    author, last editor, company, software and dates.
+  - **Suggestions:** details become suggestions marked "Client evidence", with where in the file each was found.
+    The rest is listed.
+
 ## [1.178.0] — What has been searched, and what is missing
 
 ### Added
