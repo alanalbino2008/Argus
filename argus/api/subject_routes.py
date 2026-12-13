@@ -164,6 +164,9 @@ async def update_subject(case_id: str, subject_id: str, body: SubjectUpdate, req
             row.name = body.name.strip()
         if known is not None:
             data["known"] = known
+            names = {S.norm_username(u) for u in known.get("usernames") or []}
+            if data.get("guessed_usernames"):  # a guess removed (or no longer known) is forgotten
+                data["guessed_usernames"] = [u for u in data["guessed_usernames"] if u in names]
             _settle(data)
 
     updated, _ = await request.app.state.subjects.change(subject_id, apply)
@@ -397,6 +400,37 @@ async def subject_wallets(case_id: str, subject_id: str, request: Request, ws: W
             "available": sorted(m for m in S.SEARCHES["wallet"]["modules"] if m in _available())}  # fmt: skip
 
 
+def _guessed(data: dict[str, Any]) -> set[str]:
+    """Known usernames that were accepted from a guess (searched, but what they find is graded possible)."""
+    return {str(u) for u in data.get("guessed_usernames") or []}
+
+
+@router.post("/cases/{case_id}/subjects/{subject_id}/usernames/guess")
+async def guess_usernames(case_id: str, subject_id: str, request: Request, ws: WorkspaceContext = ANALYST):
+    """Offer the usernames the person probably uses and that are not searched yet, as suggestions: handles shared
+    by accounts found but not confirmed, the name of their website, and handles built from a name and the year of
+    birth. Nothing is searched until a suggestion is accepted."""
+    from argus.intel import likely_usernames as LU
+
+    case, _ = await _subject(request, ws, case_id, subject_id)
+    _open(case)
+
+    def apply(row: SubjectRow, d: dict[str, Any]) -> list[dict[str, Any]]:
+        dismissed = set(d.get("dismissed_suggestions") or [])
+        pending = {x["id"] for x in d.get("suggestions") or []}
+        pending_values = {x["value"].casefold() for x in d.get("suggestions") or [] if x.get("field") == "usernames"}
+        new = [sug for sug in map(LU.suggestion, LU.guesses(d)) if sug["id"] not in dismissed
+               and sug["id"] not in pending and sug["value"].casefold() not in pending_values
+               and S._usable("usernames", sug["value"])]  # fmt: skip
+        d["suggestions"] = [*(d.get("suggestions") or []), *new][-S.MAX_SUGGESTIONS :]
+        return new
+
+    subject, new = await request.app.state.subjects.change(subject_id, apply)
+    await audit(request, ws.principal, "subject.guess_usernames", subject_id,
+                details={"case": case_id, "suggested": len(new)})  # fmt: skip
+    return {**(subject or {}), "usernames_guessed": len(new)}
+
+
 class Answer(BaseModel):
     field: str = Field(max_length=40)
     value: str = Field(max_length=300)
@@ -517,7 +551,7 @@ async def start(app: Any, case: dict[str, Any], subject: dict[str, Any], princip
     settings = app.state.settings
     route = route_for(settings, case, None)  # 409 if it would expose an anonymous case
     data = await app.state.subjects.data(subject["id"]) or {}
-    first = S.searches(data.get("known") or {}, set() if fresh else S.searched_keys(data), _available())
+    first = S.searches(data.get("known") or {}, set() if fresh else S.searched_keys(data), _available(), _guessed(data))
     if not first:
         raise HTTPException(status_code=409, detail="Everything known about this person has already been searched with "
                                                     "every source set up. Add a detail, confirm a candidate, or search "
@@ -709,7 +743,7 @@ class SubjectRun:
             searched = S.searched_keys(data) | {s["key"] for s in run["steps"]}
             added = 0
             # Details that became known while this ran (a confirmation, an accepted suggestion): search them too.
-            for search in S.searches(data.get("known") or {}, searched, self.available):
+            for search in S.searches(data.get("known") or {}, searched, self.available, _guessed(data)):
                 if len(run["steps"]) >= MAX_SEARCHES:
                     break
                 searched.add(search["key"])
@@ -769,6 +803,8 @@ class SubjectRun:
             occurred_at=None,
         )  # fmt: skip
         found = S.from_graph(graph, step, investigation_id)
+        if step.get("guessed"):
+            S.mark_guessed(found)
         if step["kind"] == "wallet":
             await self._wallet(graph, step["value"])
         return "done", f"Found {graph.node_count} items", found
@@ -1093,6 +1129,9 @@ async def accept_suggestions(case_id: str, subject_id: str, body: SuggestionDeci
         if not picked:
             return []
         data["known"] = S.accept_suggestions(data.get("known") or {}, picked)
+        guessed = [S.norm_username(x["value"]) for x in picked if x.get("via") == "guess"]
+        if guessed:  # searched like any username, but what they find is graded possible
+            data["guessed_usernames"] = list(dict.fromkeys([*(data.get("guessed_usernames") or []), *guessed]))[-200:]
         data["suggestions"] = [x for x in data.get("suggestions") or [] if x["id"] not in wanted]
         S.record_learned(data, picked, by=ws.principal.name, at=_now())
         _settle(data)

@@ -302,16 +302,20 @@ def searched_keys(data: dict[str, Any]) -> set[str]:
     return {k for k in data.get("searched") or [] if "#" in k}
 
 
-def searches(known: dict[str, Any], searched: set[str], available: set[str] | None = None) -> list[dict[str, Any]]:
+def searches(known: dict[str, Any], searched: set[str], available: set[str] | None = None,
+             guessed: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:  # fmt: skip
     """What a run searches: every known identifier not searched before with the same sources and details
     (profile links by their handle). ``searched`` holds done keys (``key#signature``) and, within a run, the
-    plain keys of the searches already queued."""
+    plain keys of the searches already queued. Usernames in ``guessed`` were accepted from a guess: their
+    searches are marked, and what they find is graded *possible* (see :func:`mark_guessed`)."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
 
     def add(kind: str, value: str, origin: str) -> None:
         key = key_of(kind, value)
-        search = {"kind": kind, "value": value, "key": key, "origin": origin}
+        search: dict[str, Any] = {"kind": kind, "value": value, "key": key, "origin": origin}
+        if origin == "a guessed username":
+            search["guessed"] = True
         done = done_key(search, known, available)
         if key in searched or done in searched or key in seen:
             return
@@ -321,7 +325,7 @@ def searches(known: dict[str, Any], searched: set[str], available: set[str] | No
     for name in known.get("names") or []:
         add("name", name, "known")
     for value in known.get("usernames") or []:
-        add("username", value, "known")
+        add("username", value, "a guessed username" if norm_username(value) in guessed else "known")
     for url in known.get("profiles") or []:
         add("profile", url, "known")
         handle = handle_from_url(url)
@@ -655,6 +659,15 @@ def _domain_candidate(entity: Entity, search: dict[str, Any], investigation_id: 
                         "registered": {k: reg.get(k) for k in ("created", "updated", "expires", "found_by")}}),
         "found_from": [{"kind": search["kind"], "value": search["value"], "investigation_id": investigation_id}],
     }  # fmt: skip
+
+
+def mark_guessed(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a guessed username found: at most *possible* (unless an account proves itself), marked as guessed."""
+    for cand in found:
+        if cand.get("grade") != "verified":
+            cand["grade"] = "possible"
+        cand.setdefault("facts", {})["guessed"] = True
+    return found
 
 
 def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id: str) -> list[dict[str, Any]]:

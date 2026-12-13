@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.183.0] — Likely usernames
+
+### Added
+- **Likely usernames** (a button on the person, `POST /cases/{id}/subjects/{id}/usernames/guess`): handles
+  the person probably uses and that are not searched yet, offered as suggestions:
+  - a handle shared by two or more accounts found but not confirmed yet;
+  - the name of their website (`janeroe.dev`, `jroe.github.io`);
+  - their name with the year of birth.
+- Each suggestion says where it came from. None is ticked by default.
+
+### Changed
+- Accounts found from an accepted guess are graded possible at most (unless the account proves itself) and
+  marked as found from a guess.
+- Removing the username from the known details forgets that it was a guess.
+
 ## [1.182.0] — More public registers in the person search
 
 ### Added

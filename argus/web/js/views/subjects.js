@@ -18,7 +18,7 @@ const LISTS = [["names", "Full names", "Jane Doe, J. Doe"], ["usernames", "Usern
   ["phones", "Phone numbers (with country code)", "+44 7700 900123"], ["profiles", "Links to their accounts", "https://github.com/jdoe"], ["websites", "Websites", "janedoe.dev"],
   ["wallets", "Cryptocurrency addresses (Bitcoin, Ethereum and others)", "bc1q…, 0x…"],
   ["schools", "Schools and universities (used to score what is found, not searched)", "University of Leeds"], ["past_employers", "Past employers (used to score what is found, not searched)", "Acme Ltd"]];
-const VIA = { rules: "Found by Argus", claude: "Read by Claude", confirm: "On confirming", auto: "Added automatically", export: "Their data export", evidence: "Client evidence" };
+const VIA = { rules: "Found by Argus", claude: "Read by Claude", confirm: "On confirming", auto: "Added automatically", export: "Their data export", evidence: "Client evidence", guess: "Likely username" };
 let el = null;
 let caseRef = null;
 let people = [];
@@ -217,11 +217,11 @@ function suggestionsView(s) {
   if (!list.length) return "";
   return html`<div class="note" style="margin:12px 0" id="sj-suggestions">
     <b>${ico("sparkle")}${list.every((x) => x.via === "variants") ? "Their name in other scripts and spellings" : "Suggested details"} (${list.length})</b>
-    <p class="muted small" style="margin:4px 0 8px">Not added yet: a bio can mention a friend's account or an old job, and a name variant can belong to other people too. Tick what is theirs; Argus adds it to the known details and searches from it.</p>
+    <p class="muted small" style="margin:4px 0 8px">Not added yet: a bio can mention a friend's account or an old job, and a name variant can belong to other people too. Tick what is theirs; Argus adds it to the known details and searches from it.${list.some((x) => x.via === "guess") ? " A likely username is a guess, so none is ticked: what one finds is graded possible." : ""}</p>
     ${list.map((x) => html`<label class="list-row" style="cursor:pointer;align-items:flex-start">
-      ${canEdit() ? html`<input type="checkbox" value="${x.id}" data-sugg ${x.via === "variants" && x.confidence !== "standard" ? "" : "checked"} style="margin-top:3px">` : ""}
+      ${canEdit() ? html`<input type="checkbox" value="${x.id}" data-sugg ${(x.via === "variants" && x.confidence !== "standard") || x.via === "guess" ? "" : "checked"} style="margin-top:3px">` : ""}
       <div class="list-main"><div class="list-title"><span class="muted">${x.label}:</span> <span style="word-break:break-all">${x.value}</span></div>
-      <div class="list-sub">${x.via === "claude" ? html`<span class="pill accent" style="text-transform:none">${ico("sparkle")}Read by Claude</span> ` : ""}${x.via === "export" ? html`<span class="pill ok" style="text-transform:none">Their data export</span> ` : ""}${x.via === "evidence" ? html`<span class="pill ok" style="text-transform:none">Client evidence</span> ` : ""}${x.via === "variants" ? html`<span class="pill ${VARIANT[x.confidence]?.[0] || ""}" style="text-transform:none">${VARIANT[x.confidence]?.[1] || x.confidence}</span> ${x.why}, from ${x.from.replace("the known name ", "")}` : html`${x.why}, ${x.via === "export" || x.via === "evidence" ? "from" : "on"} ${x.from}`}</div></div></label>`)}
+      <div class="list-sub">${x.via === "claude" ? html`<span class="pill accent" style="text-transform:none">${ico("sparkle")}Read by Claude</span> ` : ""}${x.via === "export" ? html`<span class="pill ok" style="text-transform:none">Their data export</span> ` : ""}${x.via === "evidence" ? html`<span class="pill ok" style="text-transform:none">Client evidence</span> ` : ""}${x.via === "guess" ? html`<span class="pill warn" style="text-transform:none">Likely username</span> ` : ""}${x.via === "variants" ? html`<span class="pill ${VARIANT[x.confidence]?.[0] || ""}" style="text-transform:none">${VARIANT[x.confidence]?.[1] || x.confidence}</span> ${x.why}, from ${x.from.replace("the known name ", "")}` : x.via === "guess" ? html`${x.why}` : html`${x.why}, ${x.via === "export" || x.via === "evidence" ? "from" : "on"} ${x.from}`}</div></div></label>`)}
     ${canEdit() ? html`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       <button class="btn sm primary" data-sj="accept-sugg">${ico("check")}Add ticked and search</button>
       <button class="btn sm ghost" data-sj="dismiss-sugg">Dismiss ticked</button></div>` : ""}
@@ -430,6 +430,7 @@ function subjectCard(s) {
         ${running ? html`<button class="btn sm ghost" data-sj="stop">Stop</button>` : html`<button class="btn sm primary" data-sj="run">${ico("search")}Search from what is known</button>`}
         <button class="btn sm ghost" data-sj="edit">Edit known details</button>
         ${(s.known.names || []).length ? html`<button class="btn sm ghost" data-sj="variants" title="Their name in other scripts and spellings: Cyrillic, Greek, Arabic, passport spellings, other orders">${ico("search")}Name in other languages</button>` : ""}
+        <button class="btn sm ghost" data-sj="guess-usernames" title="Handles they probably use and that are not searched yet: one handle on several accounts found, the name of their website, their name with the year of birth. Offered to accept, never searched by themselves">${ico("search")}Likely usernames</button>
         ${s.kept_leads || (s.candidates || []).some((c) => c.status === "confirmed" && /^https?:/.test(c.url || "") && !c.confirmed_from_known) ? html`<button class="btn sm ghost" data-sj="recheck" title="Read every finding marked theirs again (gone, renamed, a new picture, other links or different text since it was confirmed), and the records kept leads rest on">${ico("history")}Re-check findings</button>` : ""}
         ${(s.candidates || []).some((c) => c.status === "confirmed" && /^https?:/.test(c.url || "")) ? html`<button class="btn sm ghost" data-sj="leads" title="Use their profiles as starting documents: a publication, an ORCID iD or their website, looked up where it was published">${ico("search")}Leads from profiles</button>` : ""}
         ${(s.candidates || []).some((c) => c.status !== "rejected") ? html`<button class="btn sm ghost" data-sj="next-checks" title="The findings still in question, and the checks that could settle them, ranked">${ico("compare")}Next checks</button>` : ""}
@@ -593,6 +594,11 @@ export function initSubjects(root, changed) {
       if (sj === "variants") {
         current = await api.post(`${path}/name-variants`);
         toast(current.variants_added ? `${current.variants_added} variant${current.variants_added === 1 ? "" : "s"} of their name to review, at the top` : "No new variants: every one is already known or dismissed", current.variants_added ? "success" : "info", 6000);
+        return draw();
+      }
+      if (sj === "guess-usernames") {
+        current = await api.post(`${path}/usernames/guess`);
+        toast(current.usernames_guessed ? `${current.usernames_guessed} likely username${current.usernames_guessed === 1 ? "" : "s"} to review, at the top. Accepted ones are searched, and what they find is graded possible` : "No new likely usernames: every one is already known, searched or dismissed", current.usernames_guessed ? "success" : "info", 7000);
         return draw();
       }
       if (sj === "next-checks") return openNextChecks(path, current.candidates, () => reload(current.id));

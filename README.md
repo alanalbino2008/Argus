@@ -671,6 +671,10 @@ the addresses published on a website) and it follows the money.
   the French register and the SEC's insider filings (Forms 3, 4 and 5: US-listed companies where someone of the
   name is an officer, director or 10% owner, with when they filed)
   ([`docs/explained/177-more-registers.md`](docs/explained/177-more-registers.md)).
+- **Likely usernames**: handles the person probably uses and that are not searched yet (one handle on several
+  accounts found, the name of their website, their name with the year of birth), offered as unticked
+  suggestions. Accounts found from an accepted guess are graded possible
+  ([`docs/explained/178-likely-usernames.md`](docs/explained/178-likely-usernames.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
