@@ -113,6 +113,11 @@ TECHNIQUES: dict[str, Technique] = {
             "Know what company registers and filings reveal about your owners, directors and suppliers.",
         ),
         _T(
+            "T1591.004",
+            "Identify Roles",
+            "Know what public filings, registers and donation records reveal about who holds which role.",
+        ),
+        _T(
             "T1592",
             "Gather Victim Host Information",
             "Patch exposed hosts promptly; reduce information leaked in banners and headers.",
