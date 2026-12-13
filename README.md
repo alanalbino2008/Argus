@@ -675,6 +675,10 @@ the addresses published on a website) and it follows the money.
   accounts found, the name of their website, their name with the year of birth), offered as unticked
   suggestions. Accounts found from an accepted guess are graded possible
   ([`docs/explained/178-likely-usernames.md`](docs/explained/178-likely-usernames.md)).
+- **Political donations**: a person's name is looked up in the US FEC (with the donor's town, employer and
+  occupation; free key) and the UK Electoral Commission. Donations are grouped by donor and shown as records to
+  check, compared with the known town and employer
+  ([`docs/explained/179-political-donations.md`](docs/explained/179-political-donations.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
@@ -861,6 +865,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`opencorporates`** | `ORGANIZATION, PERSON` | OpenCorporates: company registers of ~140 countries and their officers (own key, or Argus credits) |
 | **`sec_edgar`** *(key: ARGUS_SEC_USER_AGENT)* | `ORGANIZATION` | SEC EDGAR: US-listed companies' filing ID, incorporation, addresses, former names, filings (free) |
 | **`sec_insiders`** *(key: ARGUS_SEC_USER_AGENT)* | `PERSON` | SEC insider filings (Forms 3, 4, 5): US-listed companies where someone of this name is an officer, director or 10% owner (free) |
+| **`political_donations`** *(FEC key optional: ARGUS_FEC_API_KEY)* | `PERSON` | Political donations by name: US FEC (town, employer, occupation) and UK Electoral Commission (free) |
 | **`offshore_leaks`** | `PERSON, ORGANIZATION` | ICIJ Offshore Leaks Database (Panama, Paradise, Pandora Papers...): people and companies named |
 | **`sanctions_screen`** | `PERSON, ORGANIZATION` | Screens people and companies against the US (OFAC), UK and UN sanctions lists by name |
 

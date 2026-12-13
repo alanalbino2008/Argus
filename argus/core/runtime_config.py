@@ -387,6 +387,14 @@ FIELDS: list[Setting] = [
         pattern=r"^\S{8,256}$",
     ),
     Setting(
+        "fec_api_key",
+        "sources",
+        "FEC API key",
+        "US political donations by name, with the donor's town, employer and occupation. Free from api.data.gov.",
+        "secret",
+        pattern=r"^\S{8,256}$",
+    ),
+    Setting(
         "opencellid_api_key",
         "sources",
         "OpenCelliD API key",

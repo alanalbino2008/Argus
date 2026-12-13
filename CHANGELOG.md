@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.184.0] — Political donations
+
+### Added
+- **A new source, political_donations**, run for the person's name:
+  - **US, the FEC** (`ARGUS_FEC_API_KEY`, free from api.data.gov; also in the owner console): contributions
+    over $200 with the donor's town, state, ZIP, employer and occupation, the recipients, amounts and dates.
+  - **UK, the Electoral Commission** (free, no key): donations from individuals to parties and MPs, with the
+    recipients, amounts and dates.
+- Donations are grouped by donor as each register describes them, so many donations from one donor are one
+  record.
+- Each group becomes a register record on the person. Its employer and town are compared with the known
+  details; groups in the known town are listed first.
+
 ## [1.183.0] — Likely usernames
 
 ### Added

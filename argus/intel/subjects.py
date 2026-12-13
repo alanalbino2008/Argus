@@ -70,7 +70,7 @@ SEARCHES: dict[str, dict[str, Any]] = {
                                                     "profile_history", "profile_viewer", "profile_snippets", "person_documents",
                                                     "gazette_insolvency", "court_records", "site_trackers", "page_archive",
                                                     "domain_registrations", "professional_registers", "account_activity",
-                                                    "opencorporates", "france_registry", "sec_insiders"), "depth": 1},
+                                                    "opencorporates", "france_registry", "sec_insiders", "political_donations"), "depth": 1},
     "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "ownership_proofs", "profile_history", "social_pages",
                                                                "profile_viewer", "profile_snippets", "account_activity"),
                 "depth": 1},
@@ -678,6 +678,8 @@ def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id:
     items += [("Court case", c) for c in md.get("court_cases") or []]
     items += [(str(r.get("register") or "Professional register"), r) for r in md.get("professional_records") or []
               if isinstance(r, dict)]  # fmt: skip
+    items += [(str(r.get("register") or "Political donation"), r) for r in md.get("donations") or []
+              if isinstance(r, dict)]  # fmt: skip
     for label, item in items[:15]:
         if not isinstance(item, dict):
             continue
@@ -694,7 +696,7 @@ def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id:
                             "date": when, "record": label,
                             "court": item.get("court"), "type": item.get("type"),
                             "location": ", ".join(x for x in (item.get("town"), item.get("state")) if x),
-                            "public_phone": item.get("phone")}),
+                            "public_phone": item.get("phone"), "company": item.get("employer")}),
             "found_from": [{"kind": search["kind"], "value": search["value"], "investigation_id": investigation_id}],
         })  # fmt: skip
     return out

@@ -177,3 +177,4 @@ designed that way, and how it was tested. Newest last.
 | 176 | [Accounts that prove they belong together](176-ownership-proofs.md) |
 | 177 | [More public registers in the person search](177-more-registers.md) |
 | 178 | [Likely usernames](178-likely-usernames.md) |
+| 179 | [Political donations](179-political-donations.md) |

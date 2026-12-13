@@ -40,6 +40,7 @@ from argus.modules.identity.page_archive import PageArchiveModule
 from argus.modules.identity.person_dorks import PersonDorksModule
 from argus.modules.identity.pgp_keyserver import PgpKeyserverModule
 from argus.modules.identity.phone_recon import PhoneReconModule
+from argus.modules.identity.political_donations import PoliticalDonationsModule
 from argus.modules.identity.professional_registers import ProfessionalRegistersModule
 from argus.modules.identity.profile_enricher import ProfileEnricherModule
 from argus.modules.identity.profile_history import ProfileHistoryModule
@@ -134,6 +135,7 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     NewsMentionsModule,
     DomainRegistrationsModule,
     AccountActivityModule,
+    PoliticalDonationsModule,
     ProfessionalRegistersModule,
     PageArchiveModule,
     NetworkRangesModule,

@@ -307,6 +307,9 @@ class Settings(BaseSettings):
         description="SocialFetch API key: public profiles behind sign-in walls (LinkedIn, X, Facebook, Instagram), "
         "read by SocialFetch as a logged-out visitor. Optional; your own key, paid in SocialFetch credits",
     )
+    fec_api_key: SecretStr | None = Field(
+        default=None, description="FEC API key (free, api.data.gov): US political donations with donors' employers"
+    )
     opencellid_api_key: SecretStr | None = Field(
         default=None, description="OpenCellID API key: the approximate area of mobile cells in imported call records"
     )

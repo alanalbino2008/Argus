@@ -239,6 +239,8 @@ Free sources, no keys:
   stops the others.
 * SEC EDGAR: set your organisation and a contact email (`"Your Organisation contact@example.com"`), as
   the SEC requires, in the owner console (Data sources → *SEC EDGAR contact*) or `ARGUS_SEC_USER_AGENT`.
+* FEC (US political donations, with donors' employers): a free api.data.gov key in the owner console
+  (Data sources → *FEC API key*) or `ARGUS_FEC_API_KEY`. The UK Electoral Commission needs nothing.
 
 **UK Companies House** needs a free key (from developer.company-information.service.gov.uk):
 * `ARGUS_COMPANIES_HOUSE_API_KEY` (or the owner console, Data sources): without it the source is off;
