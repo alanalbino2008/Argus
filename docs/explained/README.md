@@ -175,3 +175,4 @@ designed that way, and how it was tested. Newest last.
 | 174 | [Evidence from the client](174-client-evidence.md) |
 | 175 | [Wallet addresses in the person search](175-person-wallets.md) |
 | 176 | [Accounts that prove they belong together](176-ownership-proofs.md) |
+| 177 | [More public registers in the person search](177-more-registers.md) |

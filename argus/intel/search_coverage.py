@@ -17,7 +17,12 @@ from argus.intel import subjects as S
 
 # Every kind of detail, how it is used, and what is said when it is missing.
 SEARCHED = {
-    "name": ("names", "Full name", "Company officers, court and insolvency records, news, documents, social pages"),
+    "name": (
+        "names",
+        "Full name",
+        "Company officers in the UK, France and ~140 registers, US insider filings, court and "
+        "insolvency records, news, documents, social pages",
+    ),
     "username": ("usernames", "Username", "Accounts on hundreds of sites, code, developer profiles, old accounts"),
     "email": ("emails", "Email address", "Accounts it opened, breaches, PGP keys, domains it registered, mentions"),
     "phone": ("phones", "Phone number", "The carrier and country, and pages that mention the number"),

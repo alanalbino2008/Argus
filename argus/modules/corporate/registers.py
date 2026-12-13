@@ -31,7 +31,7 @@ from argus.core.settings import get_settings
 from argus.intel import watchlists
 from argus.intel.names import similarity
 from argus.modules.base import BaseModule
-from argus.modules.corporate import company_name
+from argus.modules.corporate import company_name, person_name
 
 MATCH = 0.92
 
@@ -145,6 +145,103 @@ class SecEdgarModule(BaseModule):
         }.items() if v})  # fmt: skip
         return
         yield  # pragma: no cover - this module only enriches the company
+
+
+# ---------------------------------------------------------------------------- SEC insiders (a person)
+FILER = re.compile(r"^(.*?)\s*(?:\(([A-Z0-9.\-, ]{1,20})\)\s*)?\(CIK (\d{10})\)\s*$")
+INSIDER_FORMS = {"3": "first holding report", "4": "change in holdings", "5": "annual holdings report"}
+
+
+def _edgar_person(raw: str) -> str:
+    """EDGAR writes people "Surname Given Middle": return "Given Middle Surname"."""
+    words = raw.split()
+    return person_name(" ".join([*words[1:], words[0]]) if len(words) > 1 else raw)
+
+
+def insider_filings(name: str, hits: list[dict[str, Any]]) -> dict[str, Any]:
+    """Who filed insider reports under this name, and about which companies.
+
+    Each SEC Form 3, 4 or 5 names the reporting person (an officer, director or 10% owner)
+    and the company. EDGAR writes people "Surname Given", which matching tolerates. Returns
+    ``{"filers": {cik: name}, "companies": {cik: {...}}}``; more than one filer CIK means
+    more than one person of this name has filed.
+    """
+    filers: dict[str, str] = {}
+    companies: dict[str, dict[str, Any]] = {}
+    for hit in hits:
+        src = hit.get("_source") or {}
+        parsed = [m.groups() for n in src.get("display_names") or [] if (m := FILER.match(str(n)))]
+        mine = [p for p in parsed if similarity(name, p[0], kind="person") >= MATCH]
+        if not mine:
+            continue
+        for p in mine:
+            filers.setdefault(p[2], _edgar_person(p[0]))
+        when = str(src.get("file_date") or "")[:10]
+        form = str(src.get("form") or (src.get("root_forms") or [""])[0])
+        for title, ticker, cik in parsed:
+            if any(cik == p[2] for p in mine) or not title:
+                continue
+            c = companies.setdefault(cik, {"name": company_name(title), "cik": cik, "ticker": None, "filings": 0,
+                                           "first": when, "last": when, "forms": [], "filer_ciks": [],
+                                           "states": []})  # fmt: skip
+            c["ticker"] = c["ticker"] or (ticker.split(",")[0].strip() if ticker else None)
+            c["filings"] += 1
+            c["first"] = min(c["first"] or when, when or c["first"])
+            c["last"] = max(c["last"], when)
+            if form and form not in c["forms"]:
+                c["forms"].append(form)
+            for p in mine:
+                if p[2] not in c["filer_ciks"]:
+                    c["filer_ciks"].append(p[2])
+            for st in src.get("biz_states") or []:
+                if st and st not in c["states"]:
+                    c["states"].append(st)
+    return {"filers": filers, "companies": companies}
+
+
+class SecInsidersModule(BaseModule):
+    name = "sec_insiders"
+    description = "SEC EDGAR insider filings: US-listed companies where someone of this name is an officer, director or 10% owner (free)"
+    supported_entity_types: ClassVar[list[EntityType]] = [EntityType.PERSON]
+    requires_settings = ("sec_user_agent",)
+    third_party_safe = True
+    attack_techniques = ("T1591.004", "T1589.003")
+
+    def can_handle(self, entity: Entity) -> bool:
+        return entity.type == EntityType.PERSON and entity.depth == 0 and len(entity.value.split()) >= 2
+
+    async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
+        headers = {"User-Agent": get_settings().sec_user_agent, "Accept": "application/json"}
+        params = {"q": f'"{entity.value.strip()}"', "forms": ",".join(INSIDER_FORMS)}
+        async with session.get("https://efts.sec.gov/LATEST/search-index", params=params, headers=headers) as resp:
+            if resp.status != 200:
+                return
+            hits = ((await resp.json(content_type=None)).get("hits") or {}).get("hits") or []
+        found = insider_filings(entity.value, hits)
+        if not found["filers"]:
+            return
+        several = len(found["filers"]) > 1
+        entity.metadata["sec_insider"] = {
+            "filers": [{"cik": cik, "name": n, "url": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik}"}
+                       for cik, n in found["filers"].items()],
+            "note": "more than one SEC filer has this name" if several else "",
+        }  # fmt: skip
+        how = "same name only: check it is the same person" + (
+            " (more than one SEC filer has this name)" if several else ""
+        )
+        for c in sorted(found["companies"].values(), key=lambda c: c["last"], reverse=True)[:15]:
+            meta = {k: v for k, v in {
+                "sec_cik": c["cik"], "ticker": c["ticker"], "country": "US", "state": ", ".join(c["states"]) or None,
+                "sec_url": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={c['cik']}",
+                "insider_filings": {"count": c["filings"], "first": c["first"], "last": c["last"], "forms": c["forms"]},
+                "matched_person": {"name": found["filers"][c["filer_ciks"][0]], "filer_cik": c["filer_ciks"][0], "how": how},
+            }.items() if v}  # fmt: skip
+            org = Entity.create(EntityType.ORGANIZATION, c["name"], label=c["name"], metadata=meta,
+                                source_module=self.name, confidence=0.6, depth=entity.depth + 1)  # fmt: skip
+            yield org
+            span = c["first"][:4] if c["first"][:4] == c["last"][:4] else f"{c['first'][:4]}-{c['last'][:4]}"
+            yield Relation.create(entity.id, org.id, RelationType.OFFICER_OF, confidence=0.6,
+                                  label=f"SEC insider filer ({span})")  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- ICIJ Offshore Leaks

@@ -667,6 +667,10 @@ the addresses published on a website) and it follows the money.
   user proved it, and lists every other account that user proved (verified, with their PGP key fingerprint).
   A known website used as a Bluesky handle verifies that Bluesky account
   ([`docs/explained/176-ownership-proofs.md`](docs/explained/176-ownership-proofs.md)).
+- **More registers for a name**: the person search also asks OpenCorporates (about 140 company registers),
+  the French register and the SEC's insider filings (Forms 3, 4 and 5: US-listed companies where someone of the
+  name is an officer, director or 10% owner, with when they filed)
+  ([`docs/explained/177-more-registers.md`](docs/explained/177-more-registers.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
@@ -852,6 +856,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`finland_registry`** | `ORGANIZATION` | Finland's company register: details, former names, line of business, bankruptcy or liquidation (free) |
 | **`opencorporates`** | `ORGANIZATION, PERSON` | OpenCorporates: company registers of ~140 countries and their officers (own key, or Argus credits) |
 | **`sec_edgar`** *(key: ARGUS_SEC_USER_AGENT)* | `ORGANIZATION` | SEC EDGAR: US-listed companies' filing ID, incorporation, addresses, former names, filings (free) |
+| **`sec_insiders`** *(key: ARGUS_SEC_USER_AGENT)* | `PERSON` | SEC insider filings (Forms 3, 4, 5): US-listed companies where someone of this name is an officer, director or 10% owner (free) |
 | **`offshore_leaks`** | `PERSON, ORGANIZATION` | ICIJ Offshore Leaks Database (Panama, Paradise, Pandora Papers...): people and companies named |
 | **`sanctions_screen`** | `PERSON, ORGANIZATION` | Screens people and companies against the US (OFAC), UK and UN sanctions lists by name |
 

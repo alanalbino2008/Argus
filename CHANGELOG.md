@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.182.0] — More public registers in the person search
+
+### Added
+- **A new source, sec_insiders**: from a person's name, the US-listed companies where someone of that name
+  filed SEC insider reports (Forms 3, 4 and 5) as an officer, director or 10% owner. It shows each company's
+  CIK and ticker, how many filings, the first and last, and the person's SEC filer number. It needs
+  `ARGUS_SEC_USER_AGENT`, as the company lookup already did.
+- **OpenCorporates and the French register** now run in the person search for the name, not only for
+  companies.
+
+### Changed
+- The coverage view says which registers a name is searched in.
+- If more than one SEC filer has the name, the person and each company say so.
+
 ## [1.181.0] — Accounts that prove they belong together
 
 ### Added

@@ -4,7 +4,13 @@ from argus.modules.base import BaseModule
 from argus.modules.corporate.companies_house import CompaniesHouseModule
 from argus.modules.corporate.europe import FinlandRegistryModule, FranceRegistryModule, NorwayRegistryModule
 from argus.modules.corporate.opencorporates import OpenCorporatesModule
-from argus.modules.corporate.registers import GleifModule, OffshoreLeaksModule, SanctionsScreenModule, SecEdgarModule
+from argus.modules.corporate.registers import (
+    GleifModule,
+    OffshoreLeaksModule,
+    SanctionsScreenModule,
+    SecEdgarModule,
+    SecInsidersModule,
+)
 from argus.modules.crypto.bitcoin import BitcoinWalletModule
 from argus.modules.crypto.evm import EvmWalletModule
 from argus.modules.discovery.cloud_storage import CloudStorageModule
@@ -73,6 +79,7 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     GazetteInsolvencyModule,
     CourtRecordsModule,
     SecEdgarModule,
+    SecInsidersModule,
     OffshoreLeaksModule,
     SanctionsScreenModule,
     BitcoinWalletModule,
