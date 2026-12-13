@@ -246,6 +246,8 @@ Free sources, no keys:
 * FAA aircraft register (US aircraft owners): `ARGUS_FAA_REGISTRY_URL` set to
   `https://registry.faa.gov/database/ReleasableAircraft.zip` (downloaded weekly, about 60 MB, to the temp
   folder), or `ARGUS_FAA_REGISTRY_FILE` pointing at a saved copy of the zip or of `MASTER.txt`.
+* People Data Labs (commercial people data, under your own contract): `ARGUS_PDL_API_KEY` or the owner
+  console (Data sources). It is used only for people whose investigator recorded a lawful basis.
 
 **UK Companies House** needs a free key (from developer.company-information.service.gov.uk):
 * `ARGUS_COMPANIES_HOUSE_API_KEY` (or the owner console, Data sources): without it the source is off;

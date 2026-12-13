@@ -179,6 +179,11 @@ TECHNIQUES: dict[str, Technique] = {
             "Investigate and remediate anything vendors flag as malicious; it may indicate compromise.",
         ),
         _T(
+            "T1597.002",
+            "Purchase Technical Data",
+            "Know what commercial data brokers sell about your people, and opt them out where the law allows.",
+        ),
+        _T(
             "T1596.005",
             "Scan Databases",
             "Close unneeded ports and patch the CVEs that scan databases already report for your IPs.",

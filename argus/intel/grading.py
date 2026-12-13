@@ -65,6 +65,8 @@ def source_reliability(cand: dict[str, Any]) -> tuple[str, str]:
         return "D", "A data breach: records are often stale, mixed up between people or made up."
     if record == "Domain registration" or source == "domain_registrations":
         return "C", "A domain registration: the registrant's details are given by the registrant and seldom checked."
+    if source == "people_data" or record.startswith("Commercial people data"):
+        return "D", "A commercial data broker: compiled from many sources, often stale or mixed up between people."
     if source in REGISTERS or (cand.get("kind") == "record" and record and record != "document"):
         return "B", "An official register or public record: kept by an authority and usually right."
     if source in ARCHIVES:

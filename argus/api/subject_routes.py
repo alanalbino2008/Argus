@@ -65,6 +65,12 @@ class Known(BaseModel):
     employer: str = Field(default="", max_length=200)
     birth_year: int | None = Field(default=None, description="Only used to rule matches out")
     utc_offset: str | None = Field(default=None, max_length=6, description="Their usual time zone, e.g. +01:00")
+    people_data_basis: str | None = Field(
+        default=None,
+        max_length=40,
+        description="The lawful basis for commercial people data (fraud, legal_claim, due_diligence, debt_recovery, "
+        "safeguarding, consent); without one it is not used",
+    )
     schools: list[str] = Field(default_factory=list, description="Schools and universities (used for scoring only)")
     past_employers: list[str] = Field(default_factory=list, description="Past employers (used for scoring only)")
 
@@ -137,7 +143,7 @@ async def create_subject(case_id: str, body: SubjectCreate, request: Request, ws
         await _place_item(request.app, case_id, subject, known["city"], "known town", ws.principal.name)
     await audit(request, ws.principal, "subject.create", subject["id"],
                 details={"case": case_id, "known": {k: len(v) for k, v in known.items() if isinstance(v, list)},
-                         "purpose": case["purpose"]})  # fmt: skip
+                         "purpose": case["purpose"], "people_data_basis": known.get("people_data_basis")})  # fmt: skip
     return subject
 
 
@@ -170,7 +176,10 @@ async def update_subject(case_id: str, subject_id: str, body: SubjectUpdate, req
             _settle(data)
 
     updated, _ = await request.app.state.subjects.change(subject_id, apply)
-    await audit(request, ws.principal, "subject.update", subject_id, details={"case": case_id})
+    details: dict[str, Any] = {"case": case_id}
+    if known is not None and known.get("people_data_basis") != subject["known"].get("people_data_basis"):
+        details["people_data_basis"] = known.get("people_data_basis")  # who recorded which basis, and when
+    await audit(request, ws.principal, "subject.update", subject_id, details=details)
     return updated
 
 

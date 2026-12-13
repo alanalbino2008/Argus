@@ -310,6 +310,11 @@ class Settings(BaseSettings):
     fec_api_key: SecretStr | None = Field(
         default=None, description="FEC API key (free, api.data.gov): US political donations with donors' employers"
     )
+    pdl_api_key: SecretStr | None = Field(
+        default=None,
+        description="People Data Labs API key (your own contract): commercial person data, only for people whose "
+        "investigator recorded a lawful basis",
+    )
     patentsview_api_key: SecretStr | None = Field(
         default=None, description="PatentsView API key (free, USPTO): US patents by inventor name"
     )

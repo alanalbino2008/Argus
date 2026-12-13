@@ -697,6 +697,9 @@ the addresses published on a website) and it follows the money.
 - **Podcasts and Flickr**: from a name, the podcasts the person hosts, with each show's website and the
   feed owner's email; Flickr profiles are now read for the real name, places, occupation and linked accounts
   ([`docs/explained/185-podcasts-flickr.md`](docs/explained/185-podcasts-flickr.md)).
+- **Commercial people data**: People Data Labs, under your own key, asked about a person only when the
+  investigator has recorded a lawful basis (audited); one record to check, graded as a data broker
+  ([`docs/explained/186-people-data.md`](docs/explained/186-people-data.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
@@ -856,6 +859,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`aircraft_owners`** | `PERSON` | The FAA's US aircraft register: aircraft the person owns or co-owns, with the registered address |
 | **`app_publishers`** | `PERSON` | Apps published under the name on the App Store and Google Play, with the developer contact details Google Play lists |
 | **`podcasts`** | `PERSON` | Podcasts the person hosts (Apple's directory), with each show's website and the feed owner's email |
+| **`people_data`** | `PERSON` | People Data Labs (your own key), only for people with a recorded lawful basis: contact details, jobs and linked accounts to check |
 | **`profile_history`** | `SOCIAL_PROFILE` | Archived copies of a profile: how long it has existed, earlier names and bios, and accounts it once linked to |
 | **`social_pages`** | `USERNAME, SOCIAL_PROFILE` | Public profile pages on Instagram, Facebook, Threads, TikTok, Snapchat, YouTube, Telegram and Pinterest: the name, bio and picture they show without signing in |
 | **`profile_viewer`** | `SOCIAL_PROFILE, USERNAME` | Public LinkedIn, X, Facebook and Instagram profiles that show automated visitors a sign-in page, read by SocialFetch as a logged-out visitor (your own key; costs its credits) |

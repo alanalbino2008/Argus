@@ -40,6 +40,14 @@ from argus.intel.names import similarity
 from argus.intel.profiles import GENERIC_HOSTS, _host, _norm_url, _urls, compare
 from argus.intel.transliterate import script_of
 
+PEOPLE_DATA_BASES = {
+    "fraud": "Preventing or detecting fraud",
+    "legal_claim": "Establishing, exercising or defending a legal claim",
+    "due_diligence": "Regulated due diligence (KYC, anti-money laundering)",
+    "debt_recovery": "Tracing a debtor",
+    "safeguarding": "Safeguarding or protecting someone from harm",
+    "consent": "The person has consented",
+}
 LISTS = ("names", "usernames", "emails", "phones", "profiles", "websites", "wallets")
 # Background known about the person: used to score what is found, never searched on its own.
 CONTEXT_LISTS = ("schools", "past_employers")
@@ -71,7 +79,7 @@ SEARCHES: dict[str, dict[str, Any]] = {
                                                     "gazette_insolvency", "court_records", "site_trackers", "page_archive",
                                                     "domain_registrations", "professional_registers", "account_activity",
                                                     "opencorporates", "france_registry", "sec_insiders", "political_donations",
-                                                    "patents_trademarks", "aircraft_owners", "app_publishers", "podcasts"), "depth": 1},
+                                                    "patents_trademarks", "aircraft_owners", "app_publishers", "podcasts", "people_data"), "depth": 1},
     "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "ownership_proofs", "wikidata_accounts", "profile_history", "social_pages",
                                                                "profile_viewer", "profile_snippets", "account_activity"),
                 "depth": 1},
@@ -239,6 +247,10 @@ def clean_known(data: dict[str, Any]) -> dict[str, Any]:
     if offset and not re.fullmatch(r"[+-](0\d|1[0-4]):(00|30|45)", offset):
         raise KnownDetailsError("The time zone must be a UTC offset such as +01:00 or -05:00")
     out["utc_offset"] = offset or None
+    basis = str(data.get("people_data_basis") or "").strip()
+    if basis and basis not in PEOPLE_DATA_BASES:
+        raise KnownDetailsError("Choose a lawful basis from the list, or none")
+    out["people_data_basis"] = basis or None
     out["photo_urls"] = [str(u) for u in (data.get("photo_urls") or []) if str(u).startswith("https://")
                          and len(str(u)) <= 2000][:5]  # fmt: skip
     out["photo_hash"] = data.get("photo_hash") if re.fullmatch(r"[0-9a-f]{16}", str(data.get("photo_hash") or "")) \
@@ -280,6 +292,8 @@ def hints(known: dict[str, Any]) -> dict[str, Any]:
         out["usernames"] = list(dict.fromkeys(str(h) for h in handles))[:5]
     if known.get("birth_year"):
         out["birth_year"] = int(known["birth_year"])
+    if known.get("people_data_basis") in PEOPLE_DATA_BASES:  # commercial people data only with a recorded basis
+        out["people_data_basis"] = known["people_data_basis"]
     return out
 
 
@@ -291,6 +305,8 @@ def search_signature(kind: str, known: dict[str, Any], available: set[str] | Non
     if kind in ("name", "username"):
         parts += [str(known.get("city") or "").lower(), str(known.get("employer") or "").lower()]
         parts += sorted(str(v).lower() for v in [*(known.get("schools") or []), *(known.get("past_employers") or [])])
+    if kind == "name" and known.get("people_data_basis") and (available is None or "people_data" in available):
+        parts.append("people-data-basis")  # a basis recorded later: the name is searched again with it
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
 
 
@@ -685,6 +701,7 @@ def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id:
     items += [(str(r.get("register") or "Aircraft"), r) for r in md.get("aircraft") or [] if isinstance(r, dict)]
     items += [(str(r.get("register") or "App developer"), r) for r in md.get("apps") or [] if isinstance(r, dict)]
     items += [(str(r.get("register") or "Podcast"), r) for r in md.get("podcasts") or [] if isinstance(r, dict)]
+    items += [(str(r.get("register") or "People data"), r) for r in md.get("people_data") or [] if isinstance(r, dict)]
     for label, item in items[:30]:
         if not isinstance(item, dict):
             continue

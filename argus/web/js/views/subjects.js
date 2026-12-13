@@ -58,6 +58,10 @@ function poll() {
   }, 2500);
 }
 
+const BASES = [["", "None: don't use commercial people data"], ["fraud", "Preventing or detecting fraud"],
+  ["legal_claim", "Establishing, exercising or defending a legal claim"], ["due_diligence", "Regulated due diligence (KYC, anti-money laundering)"],
+  ["debt_recovery", "Tracing a debtor"], ["safeguarding", "Safeguarding or protecting someone from harm"], ["consent", "The person has consented"]];
+
 function knownForm(s) {
   const k = s?.known || {};
   return html`<form id="sj-form" class="form-stack" style="max-width:640px">
@@ -71,6 +75,9 @@ function knownForm(s) {
       <div class="field"><label class="label" for="sj-born">Year of birth</label><input class="input" id="sj-born" inputmode="numeric" maxlength="4" value="${k.birth_year || ""}" placeholder="Only used to rule matches out"></div>
       <div class="field"><label class="label" for="sj-tz">Usual time zone</label><input class="input" id="sj-tz" maxlength="6" value="${k.utc_offset || ""}" placeholder="UTC offset, e.g. +01:00"></div>
     </div>
+    <div class="field"><label class="label" for="sj-basis">Lawful basis for commercial people data</label>
+      <select class="select" id="sj-basis" aria-describedby="sj-basis-help">${BASES.map(([v, t]) => html`<option value="${v}" ${(k.people_data_basis || "") === v ? "selected" : ""}>${t}</option>`)}</select>
+      <div class="small muted" id="sj-basis-help">Data brokers (People Data Labs, if your administrator has set it up) are only asked about this person when you record why. Your choice is recorded in the audit log.</div></div>
     ${s ? "" : html`<label class="check-row"><input type="checkbox" id="sj-confirm" required><span>There is a legitimate purpose for researching this person (the case's: ${caseRef.purpose}). They are not a child.</span></label>`}
     <p class="error-text" id="sj-error"></p>
     <div><button class="btn primary" type="submit">${s ? "Save known details" : html`${ico("plus")}Add person`}</button>
@@ -84,7 +91,7 @@ function readForm() {
   return { name: $("#sj-name").value.trim(),
     known: { ...Object.fromEntries(LISTS.map(([key]) => [key, lines(key)])), city: $("#sj-city").value.trim(),
       employer: $("#sj-employer").value.trim(), birth_year: born ? Number(born) : null,
-      utc_offset: $("#sj-tz").value.trim() || null } };
+      utc_offset: $("#sj-tz").value.trim() || null, people_data_basis: $("#sj-basis").value || null } };
 }
 
 const CHIP = { names: ["person", "Name"], usernames: ["username", "Username"], emails: ["email", "Email"], phones: ["phone", "Phone"],
@@ -107,7 +114,8 @@ export function accountName(url) {
 function knownSummary(s) {
   const k = s.known;
   const chips = [...LISTS.flatMap(([key]) => (k[key] || []).map((v) => [key, v])),
-    ...(k.city ? [["city", k.city]] : []), ...(k.employer ? [["employer", k.employer]] : []), ...(k.birth_year ? [["born", String(k.birth_year)]] : []), ...(k.utc_offset ? [["time zone", `UTC${k.utc_offset}`]] : [])];
+    ...(k.city ? [["city", k.city]] : []), ...(k.employer ? [["employer", k.employer]] : []), ...(k.birth_year ? [["born", String(k.birth_year)]] : []), ...(k.utc_offset ? [["time zone", `UTC${k.utc_offset}`]] : []),
+    ...(k.people_data_basis ? [["people data basis", (BASES.find(([v]) => v === k.people_data_basis) || [, k.people_data_basis])[1]]] : [])];
   const chip = ([key, v]) => {
     const [icon, label] = CHIP[key] || ["generic", key];
     if ((key === "profiles" || key === "websites") && safeUrl(v)) {

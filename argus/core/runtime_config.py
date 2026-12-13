@@ -395,6 +395,15 @@ FIELDS: list[Setting] = [
         pattern=r"^\S{8,256}$",
     ),
     Setting(
+        "pdl_api_key",
+        "sources",
+        "People Data Labs API key",
+        "Commercial person data (contact details, jobs, linked accounts) under your own contract with People Data "
+        "Labs. Used only for people whose investigator recorded a lawful basis for it.",
+        "secret",
+        pattern=r"^\S{16,256}$",
+    ),
+    Setting(
         "patentsview_api_key",
         "sources",
         "PatentsView API key",

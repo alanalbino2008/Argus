@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.191.0] — Commercial people data, with a recorded lawful basis
+
+### Added
+- **A new source, people_data**: People Data Labs' person enrichment, under your own key
+  (`ARGUS_PDL_API_KEY` or the owner console). It gives one record to check: jobs, education, town, emails,
+  phone numbers and linked accounts. It is graded D, as a commercial data broker, and only matches of 6/10
+  or more are kept.
+- **A lawful basis for commercial people data** on each person's known details: fraud, a legal claim, due
+  diligence, debt recovery, safeguarding or consent.
+  - Without a basis, the broker is never asked.
+  - Recording or changing the basis is audited, and the name is searched again with it.
+
 ## [1.190.0] — Podcasts and Flickr profiles
 
 ### Added
