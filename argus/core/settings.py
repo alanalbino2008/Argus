@@ -441,6 +441,14 @@ class Settings(BaseSettings):
         default="https://scsanctions.un.org/resources/xml/en/consolidated.xml",
         description="UN Security Council Consolidated List (XML); '' = off",
     )
+    faa_registry_url: str = Field(
+        default="",
+        description="The FAA aircraft register download (https://registry.faa.gov/database/ReleasableAircraft.zip, "
+        "about 60 MB, refreshed weekly); '' = off",
+    )
+    faa_registry_file: str | None = Field(
+        default=None, description="A saved copy of the FAA aircraft register: the zip, or a folder holding MASTER.txt"
+    )
     sanctions_file: str | None = Field(
         default=None,
         description="A folder of saved sanctions files for offline use: sdn.csv, sdn_comments.csv, alt.csv, "

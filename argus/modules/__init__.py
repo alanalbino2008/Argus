@@ -21,6 +21,7 @@ from argus.modules.discovery.site_crawler import SiteCrawlerModule
 from argus.modules.discovery.wayback import WaybackModule
 from argus.modules.discovery.web_recon import WebReconModule
 from argus.modules.identity.account_activity import AccountActivityModule
+from argus.modules.identity.aircraft_owners import AircraftOwnersModule
 from argus.modules.identity.code_hosts import CodeHostsModule
 from argus.modules.identity.deep_person import (
     ArchivedAccountsModule,
@@ -140,6 +141,7 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     NewsMentionsModule,
     DomainRegistrationsModule,
     AccountActivityModule,
+    AircraftOwnersModule,
     PatentsTrademarksModule,
     PoliticalDonationsModule,
     ProfessionalRegistersModule,

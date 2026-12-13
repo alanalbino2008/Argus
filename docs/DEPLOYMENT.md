@@ -243,6 +243,9 @@ Free sources, no keys:
   (Data sources → *FEC API key*) or `ARGUS_FEC_API_KEY`. The UK Electoral Commission needs nothing.
 * Patents: a free PatentsView key (US patents, `ARGUS_PATENTSVIEW_API_KEY`) and a Lens token (patents
   worldwide, `ARGUS_LENS_API_KEY`), or both in the owner console (Data sources).
+* FAA aircraft register (US aircraft owners): `ARGUS_FAA_REGISTRY_URL` set to
+  `https://registry.faa.gov/database/ReleasableAircraft.zip` (downloaded weekly, about 60 MB, to the temp
+  folder), or `ARGUS_FAA_REGISTRY_FILE` pointing at a saved copy of the zip or of `MASTER.txt`.
 
 **UK Companies House** needs a free key (from developer.company-information.service.gov.uk):
 * `ARGUS_COMPANIES_HOUSE_API_KEY` (or the owner console, Data sources): without it the source is off;

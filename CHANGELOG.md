@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.188.0] — Aircraft registered to a person
+
+### Added
+- **A new source, aircraft_owners**, run from every name. It reads the FAA's US civil aircraft register for
+  aircraft the person owns or co-owns: the registration mark, make, model and year, the registered address,
+  and when the registration was issued and expires. Each is a record to check, the known town first.
+- The register is read from a downloaded copy (`ARGUS_FAA_REGISTRY_URL`, refreshed weekly) or a saved one
+  (`ARGUS_FAA_REGISTRY_FILE`), so no name is sent anywhere. Off unless one is set.
+- Ships are not covered: no public ship register searches by owner name.
+
 ## [1.187.0] — Code hosts beyond GitHub
 
 ### Added

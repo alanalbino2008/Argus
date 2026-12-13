@@ -481,6 +481,16 @@ FIELDS: list[Setting] = [
         pattern=r"^\S{8,256}$",
     ),
     Setting(
+        "faa_registry_url",
+        "sources",
+        "FAA aircraft register",
+        "Aircraft registered to a person, with the registered address. Set to the FAA's download "
+        "(https://registry.faa.gov/database/ReleasableAircraft.zip, about 60 MB, refreshed weekly). Empty: off.",
+        "url",
+        pattern=r"^https?://[^\s/$.?#][^\s]*$",
+        placeholder="https://registry.faa.gov/database/ReleasableAircraft.zip",
+    ),
+    Setting(
         "sec_user_agent",
         "sources",
         "SEC EDGAR contact",
