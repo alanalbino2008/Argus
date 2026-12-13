@@ -323,9 +323,15 @@ def test_the_weekly_watch_searches_again_and_alerts_without_naming_anyone(sj):
     assert c.portal.call(subject_routes.watch_tick, c.app) == []  # claimed: runs once
     done = wait(c, case_id, sid)
     assert done["run"]["reason"] == "watch" and done["last_watch"]["outcome"] == "started"
-    alerts = c.get("/api/alerts").json()
-    alerts = alerts.get("alerts", alerts) if isinstance(alerts, dict) else alerts
-    alert = next(a for a in alerts if a["headline"].startswith("Known-details watch"))
+    alert = None
+    deadline = time.monotonic() + 10  # the alert is raised just after the run is marked finished
+    while alert is None and time.monotonic() < deadline:
+        alerts = c.get("/api/alerts").json()
+        alerts = alerts.get("alerts", alerts) if isinstance(alerts, dict) else alerts
+        alert = next((a for a in alerts if a["headline"].startswith("Known-details watch")), None)
+        if alert is None:
+            time.sleep(0.1)
+    assert alert is not None
     text = str(alert)
     assert "Jane" not in text and "jdoe" not in text and "github" not in text  # alerts travel to chat and email
     # A closed case stops its watches.
