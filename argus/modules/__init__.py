@@ -37,6 +37,7 @@ from argus.modules.identity.name_guesser import NameGuesserModule
 from argus.modules.identity.news_mentions import NewsMentionsModule
 from argus.modules.identity.ownership_proofs import OwnershipProofsModule
 from argus.modules.identity.page_archive import PageArchiveModule
+from argus.modules.identity.patents_trademarks import PatentsTrademarksModule
 from argus.modules.identity.person_dorks import PersonDorksModule
 from argus.modules.identity.pgp_keyserver import PgpKeyserverModule
 from argus.modules.identity.phone_recon import PhoneReconModule
@@ -135,6 +136,7 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     NewsMentionsModule,
     DomainRegistrationsModule,
     AccountActivityModule,
+    PatentsTrademarksModule,
     PoliticalDonationsModule,
     ProfessionalRegistersModule,
     PageArchiveModule,

@@ -310,6 +310,12 @@ class Settings(BaseSettings):
     fec_api_key: SecretStr | None = Field(
         default=None, description="FEC API key (free, api.data.gov): US political donations with donors' employers"
     )
+    patentsview_api_key: SecretStr | None = Field(
+        default=None, description="PatentsView API key (free, USPTO): US patents by inventor name"
+    )
+    lens_api_key: SecretStr | None = Field(
+        default=None, description="The Lens API token: patents worldwide by inventor name (free for non-commercial use)"
+    )
     opencellid_api_key: SecretStr | None = Field(
         default=None, description="OpenCellID API key: the approximate area of mobile cells in imported call records"
     )

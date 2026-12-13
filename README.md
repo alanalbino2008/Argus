@@ -679,6 +679,9 @@ the addresses published on a website) and it follows the money.
   occupation; free key) and the UK Electoral Commission. Donations are grouped by donor and shown as records to
   check, compared with the known town and employer
   ([`docs/explained/179-political-donations.md`](docs/explained/179-political-donations.md)).
+- **Patents and trademarks**: a person's name is looked up as an inventor in US patents (PatentsView key) and
+  patents worldwide (The Lens key), grouped by town and assignee, and on Google Patents and trademark registers
+  through web search ([`docs/explained/180-patents-trademarks.md`](docs/explained/180-patents-trademarks.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
@@ -866,6 +869,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`sec_edgar`** *(key: ARGUS_SEC_USER_AGENT)* | `ORGANIZATION` | SEC EDGAR: US-listed companies' filing ID, incorporation, addresses, former names, filings (free) |
 | **`sec_insiders`** *(key: ARGUS_SEC_USER_AGENT)* | `PERSON` | SEC insider filings (Forms 3, 4, 5): US-listed companies where someone of this name is an officer, director or 10% owner (free) |
 | **`political_donations`** *(FEC key optional: ARGUS_FEC_API_KEY)* | `PERSON` | Political donations by name: US FEC (town, employer, occupation) and UK Electoral Commission (free) |
+| **`patents_trademarks`** *(keys optional: ARGUS_PATENTSVIEW_API_KEY, ARGUS_LENS_API_KEY)* | `PERSON` | Patents by inventor name (town, assignee, co-inventors), and patents and trademarks through web search |
 | **`offshore_leaks`** | `PERSON, ORGANIZATION` | ICIJ Offshore Leaks Database (Panama, Paradise, Pandora Papers...): people and companies named |
 | **`sanctions_screen`** | `PERSON, ORGANIZATION` | Screens people and companies against the US (OFAC), UK and UN sanctions lists by name |
 
