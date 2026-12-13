@@ -56,7 +56,7 @@ PAGE_CATEGORIES = {"mention", "image_match"}  # pages about the person; not ever
 # What each kind of known detail is searched with: the same sources as the matching playbook.
 SEARCHES: dict[str, dict[str, Any]] = {
     "username": {"type": EntityType.USERNAME, "modules": ("username_hunter", "github_hunter", "profile_enricher",
-                                                          "git_identity", "developer_footprint", "web_mentions", "person_dorks",
+                                                          "git_identity", "developer_footprint", "ownership_proofs", "web_mentions", "person_dorks",
                                                           "profile_history", "social_pages", "profile_viewer",
                                                           "profile_snippets", "archived_accounts", "person_documents", "site_trackers", "page_archive", "account_activity"), "depth": 1,
                  "variants": True},
@@ -70,11 +70,11 @@ SEARCHES: dict[str, dict[str, Any]] = {
                                                     "profile_history", "profile_viewer", "profile_snippets", "person_documents",
                                                     "gazette_insolvency", "court_records", "site_trackers", "page_archive",
                                                     "domain_registrations", "professional_registers", "account_activity"), "depth": 1},
-    "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "profile_history", "social_pages",
+    "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "ownership_proofs", "profile_history", "social_pages",
                                                                "profile_viewer", "profile_snippets", "account_activity"),
                 "depth": 1},
     "website": {"type": EntityType.DOMAIN, "modules": ("whois_lookup", "site_crawler", "profile_enricher",
-                                                       "infrastructure_pivot", "site_history"), "depth": 1},
+                                                       "infrastructure_pivot", "site_history", "ownership_proofs"), "depth": 1},
     "photo": {"type": EntityType.URL, "modules": ("reverse_image", "page_archive"), "depth": 1, "hints": {"image_search": True}},
     "wallet": {"type": EntityType.CRYPTO_WALLET, "modules": ("bitcoin_wallet", "evm_wallet"), "depth": 1},
 }  # fmt: skip

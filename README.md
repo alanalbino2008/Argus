@@ -663,6 +663,10 @@ the addresses published on a website) and it follows the money.
   with the wallet sources. Balance, history, largest counterparties with exchange labels, and sanctions are
   shown; addresses spent together with it are suggested as theirs; a sanctions link raises an alert
   ([`docs/explained/175-person-wallets.md`](docs/explained/175-person-wallets.md)).
+- **Accounts that prove they belong together**: from a known account or website, Argus asks Keybase which
+  user proved it, and lists every other account that user proved (verified, with their PGP key fingerprint).
+  A known website used as a Bluesky handle verifies that Bluesky account
+  ([`docs/explained/176-ownership-proofs.md`](docs/explained/176-ownership-proofs.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

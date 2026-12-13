@@ -174,3 +174,4 @@ designed that way, and how it was tested. Newest last.
 | 173 | [What has been searched, and what is missing](173-search-coverage.md) |
 | 174 | [Evidence from the client](174-client-evidence.md) |
 | 175 | [Wallet addresses in the person search](175-person-wallets.md) |
+| 176 | [Accounts that prove they belong together](176-ownership-proofs.md) |

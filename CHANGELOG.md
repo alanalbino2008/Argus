@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.181.0] — Accounts that prove they belong together
+
+### Added
+- **A new source, ownership_proofs**, run from known usernames, account links and websites.
+  - **Keybase, looked up backwards:** from a known GitHub, X, Reddit or Hacker News account, or a website,
+    Argus finds the Keybase user who proved it. It lists every other account that user proved, with their PGP
+    key fingerprint.
+  - **How strong:** proofs found from a known account or website are graded verified. Proofs found from a bare
+    username are graded like any other account found from a username.
+  - **Bluesky:** a known website that is a Bluesky handle (which Bluesky checks) verifies the Bluesky account.
+
 ## [1.180.0] — Wallet addresses in the person search
 
 ### Added

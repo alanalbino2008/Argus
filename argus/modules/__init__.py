@@ -29,6 +29,7 @@ from argus.modules.identity.github_hunter import GitHubHunterModule
 from argus.modules.identity.github_org import GitHubOrgModule
 from argus.modules.identity.name_guesser import NameGuesserModule
 from argus.modules.identity.news_mentions import NewsMentionsModule
+from argus.modules.identity.ownership_proofs import OwnershipProofsModule
 from argus.modules.identity.page_archive import PageArchiveModule
 from argus.modules.identity.person_dorks import PersonDorksModule
 from argus.modules.identity.pgp_keyserver import PgpKeyserverModule
@@ -84,6 +85,7 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     NameGuesserModule,
     PublicRecordsModule,
     DeveloperFootprintModule,
+    OwnershipProofsModule,
     ProfileHistoryModule,
     SocialPagesModule,
     ProfileViewerModule,
