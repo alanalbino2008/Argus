@@ -395,6 +395,23 @@ FIELDS: list[Setting] = [
         pattern=r"^\S{8,256}$",
     ),
     Setting(
+        "patentsview_api_key",
+        "sources",
+        "PatentsView API key",
+        "US patents by inventor name: the inventor's town, the company it was assigned to, the date. Free from the "
+        "USPTO.",
+        "secret",
+        pattern=r"^\S{8,256}$",
+    ),
+    Setting(
+        "lens_api_key",
+        "sources",
+        "The Lens API token",
+        "Patents from about 100 offices by inventor name. Free for non-commercial use; otherwise a subscription.",
+        "secret",
+        pattern=r"^\S{8,512}$",
+    ),
+    Setting(
         "opencellid_api_key",
         "sources",
         "OpenCelliD API key",

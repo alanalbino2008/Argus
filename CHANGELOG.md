@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.185.0] — Patents and trademarks
+
+### Added
+- **A new source, patents_trademarks**, run for the person's name:
+  - **US patents** (PatentsView, `ARGUS_PATENTSVIEW_API_KEY`, free): the inventor's town, the assignee, titles,
+    dates and co-inventors.
+  - **Patents worldwide** (The Lens, `ARGUS_LENS_API_KEY`): the inventor's country and the applicant.
+  - **Google Patents and trademark registers** through web search, when it is set up.
+- Patents are grouped by town and assignee. Each group is a record on the person, with the assignee compared
+  with the known employers.
+
+### Changed
+- A person's register record now keeps up to 30 records (was 15), as more registers feed it.
+
 ## [1.184.0] — Political donations
 
 ### Added
