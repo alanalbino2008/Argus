@@ -47,7 +47,7 @@ REGISTERS = {
 }  # fmt: skip
 ARCHIVES = {"page_archive", "wayback", "archived_accounts", "profile_history", "site_history"}
 ACCOUNTS = {"username_hunter", "github_hunter", "profile_enricher", "profile_viewer", "social_pages",
-            "developer_footprint", "ownership_proofs", "wikidata_accounts", "git_identity", "account_activity", "pgp_keyserver", "github_org"}  # fmt: skip
+            "developer_footprint", "ownership_proofs", "wikidata_accounts", "git_identity", "code_hosts", "account_activity", "pgp_keyserver", "github_org"}  # fmt: skip
 NEWS = {"news_mentions"}
 SEARCHES = {"web_mentions", "person_dorks", "profile_snippets", "name_guesser", "reverse_image", "person_documents"}
 

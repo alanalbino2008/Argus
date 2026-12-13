@@ -180,3 +180,4 @@ designed that way, and how it was tested. Newest last.
 | 179 | [Political donations](179-political-donations.md) |
 | 180 | [Patents and trademarks](180-patents-trademarks.md) |
 | 181 | [Official accounts listed on Wikidata](181-wikidata-accounts.md) |
+| 182 | [Code hosts beyond GitHub](182-code-hosts.md) |

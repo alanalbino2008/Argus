@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.187.0] — Code hosts beyond GitHub
+
+### Added
+- **A new source, code_hosts**, run from every username. It reads GitLab, Codeberg and Bitbucket for:
+  - the account and what it shows;
+  - the email addresses and names its own commits are authored with (forks, contributors, bots and noreply
+    addresses excluded);
+  - the usual time zone from the commits' UTC offsets (GitLab and Codeberg).
+- Addresses found are searched further like any address found.
+
 ## [1.186.0] — Official accounts listed on Wikidata
 
 ### Added

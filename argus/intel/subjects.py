@@ -56,7 +56,7 @@ PAGE_CATEGORIES = {"mention", "image_match"}  # pages about the person; not ever
 # What each kind of known detail is searched with: the same sources as the matching playbook.
 SEARCHES: dict[str, dict[str, Any]] = {
     "username": {"type": EntityType.USERNAME, "modules": ("username_hunter", "github_hunter", "profile_enricher",
-                                                          "git_identity", "developer_footprint", "ownership_proofs", "wikidata_accounts", "web_mentions", "person_dorks",
+                                                          "git_identity", "code_hosts", "developer_footprint", "ownership_proofs", "wikidata_accounts", "web_mentions", "person_dorks",
                                                           "profile_history", "social_pages", "profile_viewer",
                                                           "profile_snippets", "archived_accounts", "person_documents", "site_trackers", "page_archive", "account_activity"), "depth": 1,
                  "variants": True},
