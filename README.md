@@ -691,6 +691,9 @@ the addresses published on a website) and it follows the money.
 - **Aircraft registers**: from a name, the aircraft registered to the person in the FAA's US register, with
   the registered address, read from a downloaded copy so no name is sent anywhere
   ([`docs/explained/183-aircraft-registers.md`](docs/explained/183-aircraft-registers.md)).
+- **App publishers**: from a name, the apps the person publishes on the App Store and Google Play, the
+  domains their bundle identifiers name, and the contact details Google Play lists for the developer
+  ([`docs/explained/184-app-publishers.md`](docs/explained/184-app-publishers.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
@@ -848,6 +851,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`wikidata_accounts`** | `USERNAME`, `SOCIAL_PROFILE` | The Wikidata entry that lists a known account, and every other official account it lists |
 | **`code_hosts`** | `USERNAME` | GitLab, Codeberg and Bitbucket: the account, the addresses and names its commits use, its usual time zone |
 | **`aircraft_owners`** | `PERSON` | The FAA's US aircraft register: aircraft the person owns or co-owns, with the registered address |
+| **`app_publishers`** | `PERSON` | Apps published under the name on the App Store and Google Play, with the developer contact details Google Play lists |
 | **`profile_history`** | `SOCIAL_PROFILE` | Archived copies of a profile: how long it has existed, earlier names and bios, and accounts it once linked to |
 | **`social_pages`** | `USERNAME, SOCIAL_PROFILE` | Public profile pages on Instagram, Facebook, Threads, TikTok, Snapchat, YouTube, Telegram and Pinterest: the name, bio and picture they show without signing in |
 | **`profile_viewer`** | `SOCIAL_PROFILE, USERNAME` | Public LinkedIn, X, Facebook and Instagram profiles that show automated visitors a sign-in page, read by SocialFetch as a logged-out visitor (your own key; costs its credits) |

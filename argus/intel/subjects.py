@@ -71,7 +71,7 @@ SEARCHES: dict[str, dict[str, Any]] = {
                                                     "gazette_insolvency", "court_records", "site_trackers", "page_archive",
                                                     "domain_registrations", "professional_registers", "account_activity",
                                                     "opencorporates", "france_registry", "sec_insiders", "political_donations",
-                                                    "patents_trademarks", "aircraft_owners"), "depth": 1},
+                                                    "patents_trademarks", "aircraft_owners", "app_publishers"), "depth": 1},
     "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "ownership_proofs", "wikidata_accounts", "profile_history", "social_pages",
                                                                "profile_viewer", "profile_snippets", "account_activity"),
                 "depth": 1},
@@ -683,6 +683,7 @@ def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id:
               if isinstance(r, dict)]  # fmt: skip
     items += [(str(r.get("register") or "Patents"), r) for r in md.get("patents") or [] if isinstance(r, dict)]
     items += [(str(r.get("register") or "Aircraft"), r) for r in md.get("aircraft") or [] if isinstance(r, dict)]
+    items += [(str(r.get("register") or "App developer"), r) for r in md.get("apps") or [] if isinstance(r, dict)]
     for label, item in items[:30]:
         if not isinstance(item, dict):
             continue

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.189.0] — Apps a person publishes
+
+### Added
+- **A new source, app_publishers**, run from every name. It finds the apps the person publishes under their
+  own name on the App Store and Google Play:
+  - the apps, when the first came out and the last update;
+  - the domains their bundle identifiers name (`com.example.app` → `example.com`);
+  - the contact email, postal address, phone and website Google Play lists for the developer.
+- Each developer is a record to check, the known town first. A listing that names a company is not taken for
+  the person's.
+
 ## [1.188.0] — Aircraft registered to a person
 
 ### Added

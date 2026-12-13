@@ -41,7 +41,7 @@ DOUBTFUL_SOURCES = ("D", "E")  # an analyst's evidence from these counts for one
 MIN_WHY = 10
 
 REGISTERS = {
-    "professional_registers", "public_records", "companies_house", "opencorporates", "gleif", "sec_edgar", "sec_insiders", "political_donations", "patents_trademarks", "aircraft_owners",
+    "professional_registers", "public_records", "companies_house", "opencorporates", "gleif", "sec_edgar", "sec_insiders", "political_donations", "patents_trademarks", "aircraft_owners", "app_publishers",
     "france_registry", "norway_registry", "finland_registry", "gazette_insolvency", "court_records",
     "sanctions_screen",
 }  # fmt: skip

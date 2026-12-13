@@ -20,7 +20,7 @@ SEARCHED = {
     "name": (
         "names",
         "Full name",
-        "Company officers in the UK, France and ~140 registers, US insider filings, political donations, patents, aircraft, court and "
+        "Company officers in the UK, France and ~140 registers, US insider filings, political donations, patents, aircraft, apps published, court and "
         "insolvency records, news, documents, social pages",
     ),
     "username": ("usernames", "Username", "Accounts on hundreds of sites, code, developer profiles, old accounts"),
