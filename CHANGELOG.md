@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.190.0] — Podcasts and Flickr profiles
+
+### Added
+- **A new source, podcasts**, run from every name. It finds the shows the person hosts in Apple's podcast
+  directory, with:
+  - co-hosts, number of episodes and latest episode;
+  - the show's website, from its feed;
+  - the feed owner's email, when the owner is the person by name.
+- Each show is a record to check.
+- **Flickr profiles are read**: the real name, current city and hometown, occupation, year joined, website
+  and linked accounts.
+
 ## [1.189.0] — Apps a person publishes
 
 ### Added

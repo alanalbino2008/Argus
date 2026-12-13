@@ -44,6 +44,7 @@ from argus.modules.identity.patents_trademarks import PatentsTrademarksModule
 from argus.modules.identity.person_dorks import PersonDorksModule
 from argus.modules.identity.pgp_keyserver import PgpKeyserverModule
 from argus.modules.identity.phone_recon import PhoneReconModule
+from argus.modules.identity.podcasts import PodcastsModule
 from argus.modules.identity.political_donations import PoliticalDonationsModule
 from argus.modules.identity.professional_registers import ProfessionalRegistersModule
 from argus.modules.identity.profile_enricher import ProfileEnricherModule
@@ -144,6 +145,7 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     AccountActivityModule,
     AircraftOwnersModule,
     AppPublishersModule,
+    PodcastsModule,
     PatentsTrademarksModule,
     PoliticalDonationsModule,
     ProfessionalRegistersModule,

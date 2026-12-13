@@ -20,6 +20,7 @@ location is weaker than a cryptographic proof.
 from __future__ import annotations
 
 import html
+import json
 import logging
 import re
 from collections.abc import AsyncIterator, Callable
@@ -61,6 +62,8 @@ PLATFORM_HOSTS = {
     "www.linkedin.com": "LinkedIn",
     "linkedin.com": "LinkedIn",
     "bsky.app": "Bluesky",
+    "www.flickr.com": "Flickr",
+    "flickr.com": "Flickr",
 }
 
 
@@ -310,6 +313,57 @@ async def _bluesky(session: HttpClient, handle: str) -> dict[str, Any] | None:
     )
 
 
+FLICKR_LINKS = {"Facebook": "Facebook", "Instagram": "Instagram", "Twitter": "Twitter", "X": "Twitter",
+                "Tumblr": "Tumblr", "Pinterest": "Pinterest", "Website": "Website"}  # fmt: skip
+FLICKR_ROW = re.compile(r'<li><span>([^<]{1,40})</span><span title="([^"]*)">(.{0,600}?)</span></li>', re.S)
+
+
+def _json_string(raw: str) -> str:
+    try:
+        return str(json.loads(f'"{raw}"'))
+    except ValueError:
+        return raw
+
+
+def flickr_profile(page: str) -> dict[str, Any] | None:
+    """A Flickr profile page (flickr.com/people/<name>): real name, places, occupation, joined, linked accounts."""
+    if "personModel" not in page:
+        return None
+    m = re.search(r'"personModel":\{.{0,400}?"realname":"((?:[^"\\]|\\.)*)"', page, re.S)
+    realname = html.unescape(_json_string(m.group(1))) if m else ""
+    rows = {k.strip(): (html.unescape(t), body) for k, t, body in FLICKR_ROW.findall(page)}
+    links = []
+    for label, platform in FLICKR_LINKS.items():
+        if label in rows and (href := re.search(r'href="(https?://[^"]+)"', rows[label][1])):
+            url = html.unescape(href.group(1))
+            links.append({"url": url, "platform": platform, "handle": rows[label][0] if platform != "Website" else "",
+                          "verified": False})  # fmt: skip
+    joined = re.search(r'class="metadata-item joined">\s*Joined (\d{4})', page)
+    desc = re.search(r'<meta property="og:description" content="([^"]*)"', page)
+    occupation = rows.get("Occupation", ("", ""))[0]
+    bio = " ".join(
+        x
+        for x in (html.unescape(desc.group(1)) if desc else "", f"Occupation: {occupation}" if occupation else "")
+        if x
+    )
+    return _facts(
+        display_name=realname,
+        location=rows.get("Current city", rows.get("Currently", rows.get("Hometown", ("", ""))))[0],
+        hometown=rows.get("Hometown", ("", ""))[0],
+        bio=bio,
+        website=rows.get("Website", ("", ""))[0],
+        created_at=joined.group(1) if joined else None,
+        links=[x for x in links if x["platform"] != "Website"],
+    )
+
+
+async def _flickr(session: HttpClient, handle: str) -> dict[str, Any] | None:
+    async with session.get(f"https://www.flickr.com/people/{quote(handle)}/") as resp:
+        if resp.status != 200:
+            return None
+        return flickr_profile(await resp.text())
+
+
 EXTRACTORS: dict[str, Callable[[HttpClient, str], Any]] = {
     "GitLab": _gitlab,
     "Reddit": _reddit,
@@ -319,6 +373,7 @@ EXTRACTORS: dict[str, Callable[[HttpClient, str], Any]] = {
     "Mastodon.social": _mastodon,
     "DockerHub": _dockerhub,
     "Bluesky": _bluesky,
+    "Flickr": _flickr,
 }
 
 
