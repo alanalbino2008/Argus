@@ -56,7 +56,7 @@ PAGE_CATEGORIES = {"mention", "image_match"}  # pages about the person; not ever
 # What each kind of known detail is searched with: the same sources as the matching playbook.
 SEARCHES: dict[str, dict[str, Any]] = {
     "username": {"type": EntityType.USERNAME, "modules": ("username_hunter", "github_hunter", "profile_enricher",
-                                                          "git_identity", "developer_footprint", "ownership_proofs", "web_mentions", "person_dorks",
+                                                          "git_identity", "developer_footprint", "ownership_proofs", "wikidata_accounts", "web_mentions", "person_dorks",
                                                           "profile_history", "social_pages", "profile_viewer",
                                                           "profile_snippets", "archived_accounts", "person_documents", "site_trackers", "page_archive", "account_activity"), "depth": 1,
                  "variants": True},
@@ -72,7 +72,7 @@ SEARCHES: dict[str, dict[str, Any]] = {
                                                     "domain_registrations", "professional_registers", "account_activity",
                                                     "opencorporates", "france_registry", "sec_insiders", "political_donations",
                                                     "patents_trademarks"), "depth": 1},
-    "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "ownership_proofs", "profile_history", "social_pages",
+    "profile": {"type": EntityType.SOCIAL_PROFILE, "modules": ("profile_enricher", "ownership_proofs", "wikidata_accounts", "profile_history", "social_pages",
                                                                "profile_viewer", "profile_snippets", "account_activity"),
                 "depth": 1},
     "website": {"type": EntityType.DOMAIN, "modules": ("whois_lookup", "site_crawler", "profile_enricher",

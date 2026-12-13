@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.186.0] — Official accounts listed on Wikidata
+
+### Added
+- **A new source, wikidata_accounts**, run from known usernames and account links. It finds the Wikidata entry
+  that lists the account and every other account and website it lists: X, Instagram, Facebook, TikTok,
+  YouTube, LinkedIn, GitHub, Mastodon, Bluesky, Google Scholar, ORCID, IMDb.
+  - From an account link, the others are graded strong.
+  - From a bare username, they are graded probable.
+- **The name search (public_records)** keeps the accounts a matching Wikidata entry lists as links on it, so
+  they are suggested when the entry is confirmed.
+- Accounts Wikidata marks as deprecated are skipped.
+
 ## [1.185.0] — Patents and trademarks
 
 ### Added

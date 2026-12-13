@@ -23,6 +23,7 @@ from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.intel.names import similarity
 from argus.modules.base import BaseModule
+from argus.modules.identity.wikidata_accounts import accounts_from_claims
 
 SAME_NAME = 0.9
 MAX_EACH = 5
@@ -82,8 +83,10 @@ def wikidata_people(search: Any, entities: Any, name: str) -> list[dict[str, Any
             value = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}
             match = re.match(r"[+-]?(\d{4})", str(value.get("time") or ""))
             born = born or (match.group(1) if match else None)
+        links = [a["url"] for a in accounts_from_claims(claims)]  # the accounts it lists: links to review
         out.append({"url": f"https://www.wikidata.org/wiki/{qid}",
-                    "facts": {"display_name": row.get("label"), "bio": row.get("description") or "", "born": born}})  # fmt: skip
+                    "facts": {"display_name": row.get("label"), "bio": row.get("description") or "", "born": born,
+                              "links": links}})  # fmt: skip
     return out[:MAX_EACH]
 
 
