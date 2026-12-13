@@ -682,6 +682,9 @@ the addresses published on a website) and it follows the money.
 - **Patents and trademarks**: a person's name is looked up as an inventor in US patents (PatentsView key) and
   patents worldwide (The Lens key), grouped by town and assignee, and on Google Patents and trademark registers
   through web search ([`docs/explained/180-patents-trademarks.md`](docs/explained/180-patents-trademarks.md)).
+- **Official accounts on Wikidata**: from a known account, Argus finds the public figure's Wikidata entry that
+  lists it and every other account the entry lists (graded strong); from a username or a name, the same as
+  leads to review ([`docs/explained/181-wikidata-accounts.md`](docs/explained/181-wikidata-accounts.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
@@ -836,6 +839,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`public_records`** | `PERSON` | Research and encyclopaedic records of a person: ORCID, OpenAlex and Wikidata |
 | **`developer_footprint`** | `USERNAME` | A username on Stack Exchange and npm: profile, packages, and the address packages are published with |
 | **`ownership_proofs`** | `USERNAME`, `SOCIAL_PROFILE`, `DOMAIN` | Accounts proven to belong together: Keybase proofs looked up from a known account, and websites used as Bluesky handles |
+| **`wikidata_accounts`** | `USERNAME`, `SOCIAL_PROFILE` | The Wikidata entry that lists a known account, and every other official account it lists |
 | **`profile_history`** | `SOCIAL_PROFILE` | Archived copies of a profile: how long it has existed, earlier names and bios, and accounts it once linked to |
 | **`social_pages`** | `USERNAME, SOCIAL_PROFILE` | Public profile pages on Instagram, Facebook, Threads, TikTok, Snapchat, YouTube, Telegram and Pinterest: the name, bio and picture they show without signing in |
 | **`profile_viewer`** | `SOCIAL_PROFILE, USERNAME` | Public LinkedIn, X, Facebook and Instagram profiles that show automated visitors a sign-in page, read by SocialFetch as a logged-out visitor (your own key; costs its credits) |

@@ -51,6 +51,7 @@ from argus.modules.identity.public_records import DeveloperFootprintModule, Publ
 from argus.modules.identity.social_pages import SocialPagesModule
 from argus.modules.identity.username_hunter import UsernameHunterModule
 from argus.modules.identity.web_mentions import WebMentionsModule
+from argus.modules.identity.wikidata_accounts import WikidataAccountsModule
 from argus.modules.infrastructure.dns_recon import DnsReconModule
 from argus.modules.infrastructure.favicon import FaviconPivotModule
 from argus.modules.infrastructure.http_fingerprint import HttpFingerprintModule
@@ -132,6 +133,7 @@ ALL_MODULE_CLASSES: list[type[BaseModule]] = [
     ShodanHostModule,
     CodeLeaksModule,
     WebMentionsModule,
+    WikidataAccountsModule,
     PersonDorksModule,
     NewsMentionsModule,
     DomainRegistrationsModule,
