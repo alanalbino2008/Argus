@@ -77,11 +77,11 @@ def test_email_headers():
     r = CE.read(EML, "message.eml")
     got = {(f["field"], f["value"]) for f in r["found"]}
     assert {("emails", "mark.ellis@example.net"), ("emails", "real.person@example.org"), ("names", "Captain Mark Ellis"),
-            ("phones", "+44 7700 900123"), ("profiles", "https://www.instagram.com/mark.ellis.official")} <= got  # fmt: skip
+            ("phones", "+44 7700 900123"), ("wallets", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"), ("profiles", "https://www.instagram.com/mark.ellis.official")} <= got  # fmt: skip
     assert ("emails", "client@example.com") not in got  # the To header is the client
     ind = {(i["kind"], i["value"]) for i in r["indicators"]}
     assert {("ip", "81.2.69.160"), ("domain", "example.net"), ("software", "Microsoft Outlook 16.0"),
-            ("utc_offset", "+01:00"), ("wallet", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"),
+            ("utc_offset", "+01:00"),
             ("payment", "GB82WEST12345698765432")} <= ind  # fmt: skip
     assert not any(v.startswith("192.168.") for _, v in ind)
     assert r["facts"]["spf"] == "pass" and not r["warnings"]

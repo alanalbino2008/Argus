@@ -40,7 +40,7 @@ from argus.intel.names import similarity
 from argus.intel.profiles import GENERIC_HOSTS, _host, _norm_url, _urls, compare
 from argus.intel.transliterate import script_of
 
-LISTS = ("names", "usernames", "emails", "phones", "profiles", "websites")
+LISTS = ("names", "usernames", "emails", "phones", "profiles", "websites", "wallets")
 # Background known about the person: used to score what is found, never searched on its own.
 CONTEXT_LISTS = ("schools", "past_employers")
 MAX_EACH = 20
@@ -76,6 +76,7 @@ SEARCHES: dict[str, dict[str, Any]] = {
     "website": {"type": EntityType.DOMAIN, "modules": ("whois_lookup", "site_crawler", "profile_enricher",
                                                        "infrastructure_pivot", "site_history"), "depth": 1},
     "photo": {"type": EntityType.URL, "modules": ("reverse_image", "page_archive"), "depth": 1, "hints": {"image_search": True}},
+    "wallet": {"type": EntityType.CRYPTO_WALLET, "modules": ("bitcoin_wallet", "evm_wallet"), "depth": 1},
 }  # fmt: skip
 
 HANDLE_HOSTS_SKIP = {
@@ -186,6 +187,13 @@ def clean_known(data: dict[str, Any]) -> dict[str, Any]:
                 value = value.lstrip("@")
                 if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", value):
                     raise KnownDetailsError(f"{value!r} is not a username")
+            if name == "wallets":
+                from argus.intel.crypto import classify as classify_wallet
+
+                address = classify_wallet(value)
+                if address is None:
+                    raise KnownDetailsError(f"{value!r} is not a wallet address (or its checksum is wrong)")
+                value = address.value
             if name in ("profiles", "websites"):
                 if not _host(value) or "." not in _host(value):
                     raise KnownDetailsError(f"{value!r} is not a web address")
@@ -328,6 +336,8 @@ def searches(known: dict[str, Any], searched: set[str], available: set[str] | No
         host = _host(url)
         if host and host not in GENERIC_HOSTS:
             add("website", host, "known")
+    for value in known.get("wallets") or []:
+        add("wallet", value, "known")
     return out
 
 
@@ -835,7 +845,7 @@ BIO_SOCIAL = re.compile(
 SUGGESTION_LABELS = {"names": "Name", "city": "Town or city", "employer": "Employer", "websites": "Website",
                      "profiles": "Account", "emails": "Email address", "phones": "Phone number",
                      "usernames": "Username", "schools": "School or university",
-                     "past_employers": "Past employer"}  # fmt: skip
+                     "past_employers": "Past employer", "wallets": "Wallet"}  # fmt: skip
 LEARNED_LABELS = {**SUGGESTION_LABELS, "photo_urls": "Profile picture", "utc_offset": "Usual time zone",
                   "birth_year": "Year of birth"}  # fmt: skip
 

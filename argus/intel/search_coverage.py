@@ -23,6 +23,11 @@ SEARCHED = {
     "phone": ("phones", "Phone number", "The carrier and country, and pages that mention the number"),
     "profile": ("profiles", "Account link", "The account's own details, its history and archived copies"),
     "website": ("websites", "Website", "Who registered it, what it links to, its history and hosting"),
+    "wallet": (
+        "wallets",
+        "Wallet address",
+        "Balance, history, largest counterparties, sanctions, other addresses of the same wallet",
+    ),
     "photo": ("photo_urls", "Profile picture", "Reverse image search for other accounts using the same picture"),
 }
 BACKGROUND = {

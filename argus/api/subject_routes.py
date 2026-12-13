@@ -60,6 +60,7 @@ class Known(BaseModel):
     phones: list[str] = Field(default_factory=list, description="With the country code")
     profiles: list[str] = Field(default_factory=list, description="Links to their accounts")
     websites: list[str] = Field(default_factory=list)
+    wallets: list[str] = Field(default_factory=list, description="Cryptocurrency addresses (checksums verified)")
     city: str = Field(default="", max_length=200)
     employer: str = Field(default="", max_length=200)
     birth_year: int | None = Field(default=None, description="Only used to rule matches out")
@@ -383,6 +384,17 @@ async def remove_client_evidence(case_id: str, subject_id: str, evidence_id: str
     await audit(request, ws.principal, "subject.client_evidence_remove", subject_id,
                 details={"case": case_id, "evidence": evidence_id})  # fmt: skip
     return subject
+
+
+@router.get("/cases/{case_id}/subjects/{subject_id}/wallets")
+async def subject_wallets(case_id: str, subject_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """What the wallet sources found for each known wallet address (searched with the person's other details)."""
+    await _subject(request, ws, case_id, subject_id)
+    data = await request.app.state.subjects.data(subject_id) or {}
+    facts = data.get("wallet_facts") or {}
+    known = (data.get("known") or {}).get("wallets") or []
+    return {"wallets": [facts.get(w) or {"address": w, "found": None} for w in known],
+            "available": sorted(m for m in S.SEARCHES["wallet"]["modules"] if m in _available())}  # fmt: skip
 
 
 class Answer(BaseModel):
@@ -757,7 +769,39 @@ class SubjectRun:
             occurred_at=None,
         )  # fmt: skip
         found = S.from_graph(graph, step, investigation_id)
+        if step["kind"] == "wallet":
+            await self._wallet(graph, step["value"])
         return "done", f"Found {graph.node_count} items", found
+
+    async def _wallet(self, graph: Any, address: str) -> None:
+        """Keep what the wallet sources found, suggest addresses of the same wallet, and alert on sanctions."""
+        from argus.intel import person_wallets as W
+
+        facts = W.facts(graph, address, _now())
+
+        def apply(row: SubjectRow, d: dict[str, Any]) -> bool:
+            before = (d.get("wallet_facts") or {}).get(facts["address"]) or {}
+            d.setdefault("wallet_facts", {})[facts["address"]] = facts
+            known = d.get("known") or {}
+            dismissed = set(d.get("dismissed_suggestions") or [])
+            pending = {x["id"] for x in d.get("suggestions") or []}
+            new = [x for x in W.suggestions(facts) if x["id"] not in dismissed and x["id"] not in pending
+                   and not S._known_has(known, "wallets", x["value"]) and S._usable("wallets", x["value"])]  # fmt: skip
+            d["suggestions"] = [*(d.get("suggestions") or []), *new][-S.MAX_SUGGESTIONS :]
+            flagged = bool(facts.get("sanctions") or facts.get("sanctioned_counterparties"))
+            return flagged and not (before.get("sanctions") or before.get("sanctioned_counterparties"))
+
+        _, newly_flagged = await self.app.state.subjects.change(self.subject_id, apply)
+        if newly_flagged:
+            alert = await self.app.state.monitors.create_alert(
+                monitor_id=None, investigation_id="", previous_investigation_id="", target=f"case {self.case['id']}",
+                severity="high", headline="A known wallet is sanctioned, or paid a sanctioned address",
+                summary={"subject_wallet": {"case_id": self.case["id"], "subject_id": self.subject_id}},
+                workspace_id=self.workspace_id, public_url=self.app.state.settings.public_url,
+            )  # fmt: skip
+            await self.app.state.audit.record(self.principal, "subject_wallet.alert", alert["id"], "success", None,
+                                              {"subject": self.subject_id, "case": self.case["id"]},
+                                              self.workspace_id)  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- the weekly watch

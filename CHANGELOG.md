@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.180.0] — Wallet addresses in the person search
+
+### Added
+- **Cryptocurrency addresses are known details of a person.** Type them under Edit known details (checksums
+  verified), or tick them among the suggestions. Addresses in client evidence are now suggested, not only
+  listed.
+  - **Searched with the other details:** each one uses the Bitcoin and Ethereum-style wallet sources.
+  - **The Wallets panel** shows the balance, totals, dates, whether it is an exchange or service, the largest
+    counterparties (with the source's labels), and sanctions.
+  - **Addresses spent together with a known wallet** (most likely the same owner) are suggested as theirs.
+  - **A sanctions link** (the wallet, or a counterparty) raises a high-severity case alert, once.
+- API: `GET …/subjects/{id}/wallets`; `known.wallets`.
+
 ## [1.179.0] — Evidence from the client
 
 ### Added

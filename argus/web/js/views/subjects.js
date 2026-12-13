@@ -16,6 +16,7 @@ const RUN = { running: "accent", completed: "ok", failed: "warn", cancelled: "",
 const KIND = { name: "Name", username: "Username", email: "Email", phone: "Phone", website: "Website", profile: "Account", record: "Record", page: "Page" };
 const LISTS = [["names", "Full names", "Jane Doe, J. Doe"], ["usernames", "Usernames", "jdoe, jane_d"], ["emails", "Email addresses", "jane@example.org"],
   ["phones", "Phone numbers (with country code)", "+44 7700 900123"], ["profiles", "Links to their accounts", "https://github.com/jdoe"], ["websites", "Websites", "janedoe.dev"],
+  ["wallets", "Cryptocurrency addresses (Bitcoin, Ethereum and others)", "bc1q…, 0x…"],
   ["schools", "Schools and universities (used to score what is found, not searched)", "University of Leeds"], ["past_employers", "Past employers (used to score what is found, not searched)", "Acme Ltd"]];
 const VIA = { rules: "Found by Argus", claude: "Read by Claude", confirm: "On confirming", auto: "Added automatically", export: "Their data export", evidence: "Client evidence" };
 let el = null;
@@ -252,6 +253,7 @@ function learnedView(s) {
 const DOSSIER_SECTIONS = [["established", "Established"], ["likely", "Likely, not confirmed"], ["conflicts", "Conflicts"], ["review", "Needs source review"]];
 
 const DEEPER = [["coverage", "search", "What has been searched, and what is missing", "Each detail's searches and results; what more details would add", ""],
+  ["wallets", "crypto_wallet", "Wallets", "Balance, history, counterparties and sanctions of known wallet addresses", ""],
   ["graph", "graph", "Graph", "Everything known and found, and how it connects", ""],
   ["groups", "persona", "Groups", "Accounts that seem to share an owner", ""],
   ["timeline", "history", "Timeline of their online life", "Dated accounts, records and when they are active", ""],
@@ -312,6 +314,24 @@ function coveragePanel(v) {
         <input class="input" name="${p.id}" data-field="${p.field}" maxlength="300" placeholder="${p.placeholder}" autocomplete="off" inputmode="${p.field === "birth_year" ? "numeric" : "text"}"></label>`)}
       <div><button class="btn sm primary" type="submit">${ico("plus")}Add to the known details</button></div>
       <p class="error-text small" id="sj-prompts-error" role="alert"></p></form>` : ""}`;
+}
+
+const amount = (n, asset) => `${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${asset || ""}`.trim();
+
+function walletsPanel(v) {
+  if (!v.wallets.length) return html`<p class="muted small">No wallet address is known. Add one under Edit known details, or from client evidence: it is searched with the other details.</p>`;
+  return html`${v.available.length ? "" : html`<p class="muted small">No wallet source is set up here, so wallets aren't searched.</p>`}
+    ${v.wallets.map((w) => html`<section style="border-top:1px solid var(--border, #ddd);padding-top:8px;margin-top:8px">
+      <h4 class="small mono" style="word-break:break-all;margin:0">${w.address}${w.chain ? html` <span class="pill" style="text-transform:none">${w.chain}</span>` : ""}</h4>
+      ${w.found === null ? html`<p class="muted small">Not searched yet: Search from what is known.</p>`
+        : !w.found ? html`<p class="muted small">The wallet sources had nothing for it (checked ${dmy(w.at)}).</p>`
+        : html`${w.sanctions?.length || w.sanctioned_counterparties?.length ? html`<div class="callout warn" role="note"><div class="small"><b>Sanctions:</b> ${w.sanctions?.length ? `the address itself is listed (${w.sanctions.map((x) => x.name).join(", ")})` : ""}${w.sanctioned_counterparties?.length ? ` it paid or was paid by listed addresses (${w.sanctioned_counterparties.map((x) => x.name).join(", ")})` : ""}</div></div>` : ""}
+          <p class="small" style="margin:4px 0">Balance ${amount(w.balance, w.asset)} · received ${amount(w.total_received, w.asset)} · sent ${amount(w.total_sent, w.asset)} · ${w.transactions ?? "?"} transactions${w.first_seen ? ` · ${dmy(w.first_seen)} to ${dmy(w.last_seen)}` : ""} · checked ${dmy(w.at)}${w.service ? " · an exchange or service (many people's money: counterparties not followed)" : ""}</p>
+          ${w.explorer_url && safeUrl(w.explorer_url) ? html`<a class="small" href="${w.explorer_url}" target="_blank" rel="noopener noreferrer">${ico("external")}Open in a block explorer</a>` : ""}
+          ${w.same_wallet?.length ? html`<p class="small" style="margin:6px 0 2px"><b>Spent together with it</b> (most likely the same owner; suggested as theirs): <span class="mono" style="word-break:break-all">${w.same_wallet.join(", ")}</span></p>` : ""}
+          ${w.counterparties?.length ? html`<table class="table small" style="width:100%"><caption class="muted" style="text-align:left">Largest counterparties</caption><thead><tr><th scope="col">Address</th><th scope="col">They sent it</th><th scope="col">It sent them</th></tr></thead>
+            <tbody>${w.counterparties.map((c) => html`<tr><td class="mono" style="word-break:break-all">${c.label ? html`<b>${c.label}</b> ` : ""}${c.address}${c.service ? " (service)" : ""}${c.sanctions?.length ? html` <span class="pill warn">sanctioned</span>` : ""}</td><td>${amount(c.sent, w.asset)}</td><td>${amount(c.received, w.asset)}</td></tr>`)}</tbody></table>` : ""}`}
+    </section>`)}`;
 }
 
 function associatesPanel(a) {
@@ -390,6 +410,7 @@ function breachesPanel(b) {
 async function loadPanel(kind, target) {
   const path = `${base()}/${enc(current.id)}`;
   try {
+    if (kind === "wallets") return setHTML(target, walletsPanel(await api.get(`${path}/wallets`)));
     if (kind === "coverage") return setHTML(target, coveragePanel(await api.get(`${path}/coverage`)));
     if (kind === "graph") return drawGraph(target, await api.get(`${path}/graph`));
     if (kind === "breaches") return setHTML(target, breachesPanel(await api.get(`${path}/breaches`)));

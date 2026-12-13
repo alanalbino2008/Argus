@@ -659,6 +659,10 @@ the addresses published on a website) and it follows the money.
   handles and links become suggestions; IP addresses, signing domain, mail program, time zone, wallets, payment
   details, GPS and when they write are listed. Only their side of a chat is read
   ([`docs/explained/174-client-evidence.md`](docs/explained/174-client-evidence.md)).
+- **Wallet addresses in the person search**: a known wallet (typed, or found in client evidence) is searched
+  with the wallet sources. Balance, history, largest counterparties with exchange labels, and sanctions are
+  shown; addresses spent together with it are suggested as theirs; a sanctions link raises an alert
+  ([`docs/explained/175-person-wallets.md`](docs/explained/175-person-wallets.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

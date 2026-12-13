@@ -103,7 +103,7 @@ class _Found:
             if not h.endswith("."):
                 self.add("usernames", h, where, f"a handle {note}")
         for w in find_addresses(body, limit=20):
-            self.indicator("wallet", w.value, where, f"{w.label} address {note} (checksum {w.checksum})")
+            self.add("wallets", w.value, where, f"a {w.label} address {note} (checksum {w.checksum})")
         for m in IBAN.findall(body):
             compact = m.replace(" ", "")
             if _iban_ok(compact):
