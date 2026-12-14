@@ -248,6 +248,9 @@ Free sources, no keys:
   folder), or `ARGUS_FAA_REGISTRY_FILE` pointing at a saved copy of the zip or of `MASTER.txt`.
 * People Data Labs (commercial people data, under your own contract): `ARGUS_PDL_API_KEY` or the owner
   console (Data sources). It is used only for people whose investigator recorded a lawful basis.
+* Source health: `ARGUS_SOURCE_HEALTH_HOURS` (default 24; 0 turns it off). Once a day each source is asked
+  about a public figure's known records, and one that stops working shows in the owner console and the owner's
+  alert email. Only public figures' names are sent; paid lookups (People Data Labs) are not checked.
 
 **UK Companies House** needs a free key (from developer.company-information.service.gov.uk):
 * `ARGUS_COMPANIES_HOUSE_API_KEY` (or the owner console, Data sources): without it the source is off;

@@ -202,6 +202,26 @@ async function viewSection(section, title, intro, extra = "") {
   shell(html`<div class="card card-pad"><h2>${title}</h2><p class="muted small">${intro}</p>${settingsForm(section, extra)}</div>`);
 }
 
+// 1.193.0: what each source answered at its daily check against a known public record.
+const SOURCE_STATUS = { working: ["ok", "Working"], quiet: ["warn", "Quiet"], failing: ["critical", "Failing"], off: ["", "Off"] };
+
+function sourceHealthCard(h) {
+  const when = h.last_run ? `Last checked ${timeAgo(h.last_run)}.` : "Not checked yet.";
+  const every = h.every_hours ? `Checked every ${h.every_hours} hours against a public figure's known records; a source that is quiet or failing twice in a row is emailed to you as a problem.` : "Daily checks are off (ARGUS_SOURCE_HEALTH_HOURS=0).";
+  const rows = h.sources.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Source</th><th>Status</th><th>What it answered</th><th>Last worked</th></tr></thead><tbody>
+    ${h.sources.map((r) => html`<tr><td><b>${r.name}</b><div class="muted small">asked about ${r.probe}</div></td>
+      <td><span class="pill ${(SOURCE_STATUS[r.status] || ["", r.status])[0]}">${(SOURCE_STATUS[r.status] || ["", r.status])[1]}</span>${r.streak > 1 ? html`<div class="muted small">${r.streak} checks in a row</div>` : ""}</td>
+      <td class="small">${r.detail}</td><td class="small">${r.last_ok_at ? timeAgo(r.last_ok_at) : "—"}</td></tr>`)}</tbody></table></div>`
+    : html`<p class="muted small">No results yet: the first check runs about ten minutes after the server starts.</p>`;
+  return html`<div class="card card-pad" style="margin-bottom:16px"><div class="card-head wrap"><div><h2>Source health</h2>
+    <p class="muted small">${when} ${every}</p></div><button class="btn sm" type="button" data-act="check-sources">Check now</button></div>${rows}</div>`;
+}
+
+async function viewSources() {
+  const [health] = await Promise.all([call("GET", "/api/owner/console/sources/health"), loadConfig()]);
+  shell(html`${sourceHealthCard(health)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
+}
+
 async function viewAlerts() {
   const a = await call("GET", "/api/owner/console/alerts");
   const recent = a.history.length ? html`<table class="table"><tbody>${a.history.map((h) => html`<tr><td class="small" style="white-space:nowrap">${formatDate(h.at)}<div class="muted">${timeAgo(h.at)}</div></td>
@@ -326,7 +346,7 @@ const VIEWS = {
   payments: viewPayments,
   email: () => viewSection("email", "Email", "The mail server Argus sends customer emails and your security alerts through. Ask your email provider for these details.", html`<button class="btn" type="button" data-act="test-email">Send test email</button>`),
   accounts: viewAccounts,
-  sources: () => viewSection("sources", "Data sources", "The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again."),
+  sources: viewSources,
   ai: viewAi,
   status: viewStatus,
   legal: () => viewSection("legal", "Legal documents", "Your Terms of Service, Privacy Policy, Acceptable Use Policy, Refunds, Data Processing Agreement and Subprocessors, written for how Argus works and filled in with your details. They're a starting point, not legal advice: have a lawyer review them before you rely on them. Publish them by setting a version date, and change the date whenever they change.",
@@ -469,6 +489,16 @@ on(root, "click", "[data-act]", async (_e, b) => {
   const act = b.dataset.act;
   if (act === "logout") { await call("POST", "/api/owner/logout").catch(() => null); cache = {}; return start(); }
   if (act === "refresh") return show("overview");
+  if (act === "check-sources") return guarded(async () => {
+    b.disabled = true;
+    b.textContent = "Checking…";
+    try {
+      await call("POST", "/api/owner/console/sources/health/check");
+      toast("Every source was checked", "success");
+    } finally {
+      await show("sources");
+    }
+  });
   if (act === "copy-codes") { await navigator.clipboard?.writeText(reveal.codes.join("\n")); return toast("Copied", "success"); }
   if (act === "codes-saved") { reveal = null; return start(); }
   if (act === "test-alert") return guarded(async () => toast((await call("POST", "/api/owner/console/alerts/test")).detail, "success", 6000));

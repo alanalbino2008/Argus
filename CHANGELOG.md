@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.193.0] — Source health
+
+### Added
+- **A daily check of the data sources.** Each source is asked about a public figure whose records it is known
+  to hold. Covered: apps, podcasts, donations, patents, Wikidata, code hosts and the aircraft register. Each is
+  recorded as working, quiet (answered but found nothing), failing or off.
+- **Owner console → Data sources → Source health**: what each source answered, when it last worked, and
+  **Check now**.
+- **A "Data sources" health check.** It shows a warning after one bad check, and a problem after two in a row,
+  so the owner's alert email reports it and reports again when the source is fixed.
+- `ARGUS_SOURCE_HEALTH_HOURS` (default 24; 0 turns the checks off). Only public figures' names are sent, and
+  paid lookups (People Data Labs) are not checked.
+
 ## [1.192.0] — Hardening the new sources
 
 ### Fixed

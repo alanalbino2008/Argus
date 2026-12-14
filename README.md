@@ -703,6 +703,9 @@ the addresses published on a website) and it follows the money.
 - **Hardened new sources**: one register failing keeps the others' records, refused keys are reported, keys are
   kept out of errors, every register keeps a share of a person's records, and the FAA register is downloaded
   safely ([`docs/explained/187-source-hardening.md`](docs/explained/187-source-hardening.md)).
+- **Source health**: each day the sources are asked about a public figure's known records; one that turns quiet
+  or failing two days running is a problem in the owner console and in the owner's alert email
+  ([`docs/explained/188-source-health.md`](docs/explained/188-source-health.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

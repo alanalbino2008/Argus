@@ -500,6 +500,14 @@ async def lifespan(app: FastAPI):
     key_expiry_task = (
         asyncio.create_task(key_expiry.run_forever(app), name="key-expiry") if settings.monitors_enabled else None
     )
+    from argus.intel.source_health import SourceHealth
+
+    app.state.source_health = SourceHealth(app)
+    source_health_task = (
+        asyncio.create_task(app.state.source_health.run_forever(), name="source-health")
+        if settings.monitors_enabled and settings.source_health_hours > 0
+        else None
+    )
     config_task = asyncio.create_task(_config_sync(app), name="owner-config-sync")
     janitor_task = asyncio.create_task(_janitor(app), name="crashed-scan-janitor")
     vault_task = asyncio.create_task(_vault_idle_lock(app), name="vault-idle-lock")
@@ -533,6 +541,7 @@ async def lifespan(app: FastAPI):
                 closures_task,
                 customer_emails_task,
                 key_expiry_task,
+                source_health_task,
                 retention_task,
                 audit_stream_task,
                 integrity_task,

@@ -480,6 +480,13 @@ class Settings(BaseSettings):
         default=0, ge=0, le=3650,
         description="Longest lifetime of a new API key in days; 0 allows keys that never expire",
     )  # fmt: skip
+    source_health_hours: int = Field(
+        default=24,
+        ge=0,
+        le=24 * 30,
+        description="How often each data source is asked about a known public record, to notice one that stops "
+        "working (hours; 0 turns it off)",
+    )
     api_key_expiry_warning_days: int = Field(
         default=14, ge=1, le=90, description="Warn the key's workspace this many days before it expires"
     )

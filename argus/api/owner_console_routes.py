@@ -123,6 +123,9 @@ async def health(app: Any) -> list[dict[str, str]]:
         db_file = backup_files.sqlite_path(s.database_url)
         if db_file is not None:
             checks.append(_disk(db_file.parent))
+    sources = getattr(app.state, "source_health", None)
+    if sources is not None and (check := await sources.check()) is not None:
+        checks.append(_check(check["name"], check["status"], check["detail"], check.get("fix", "")))
     running = {t.get_name() for t in asyncio.all_tasks() if not t.done()}
     for task, label in BACKGROUND.items():
         if task == "monitor-scheduler" and not s.monitors_enabled:
@@ -159,6 +162,26 @@ async def console_overview(request: Request):
     return {"version": __version__, "health": await health(request.app),
             "business": {"customers": summary["customers"], "attention": len(summary["attention"])} if summary else None,
             "activity": await request.app.state.audit.list(limit=15)}  # fmt: skip
+
+
+@router.get("/sources/health")
+async def source_health(request: Request):
+    """What each data source answered at its last daily check."""
+    await require_owner(request)
+    return await request.app.state.source_health.summary()
+
+
+@router.post("/sources/health/check")
+async def check_sources_now(request: Request):
+    """Check every data source now (a minute or two), rather than waiting for the daily check."""
+    await require_owner(request)
+    sources = request.app.state.source_health
+    last = (await sources.state()).get("last_run")
+    if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) < timedelta(minutes=5):
+        raise HTTPException(429, "The sources were checked less than 5 minutes ago")
+    await sources.run()
+    await audit(request, OWNER, "owner.source_health_check", "sources")
+    return await sources.summary()
 
 
 @router.get("/ai-usage")
