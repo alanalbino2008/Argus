@@ -687,6 +687,25 @@ def mark_guessed(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return found
 
 
+MAX_RECORDS = 40
+
+
+def fair_share(items: list[tuple[str, Any]], *, total: int) -> list[tuple[str, Any]]:
+    """Up to ``total`` items taken in turns, one from each source (label) per round, kept in their order.
+    One register with many entries (a prolific inventor) never pushes another register out of the list."""
+    by_label: dict[str, list[int]] = {}
+    for i, (label, _item) in enumerate(items):
+        by_label.setdefault(label, []).append(i)
+    keep: list[int] = []
+    depth = 0
+    while len(keep) < total and any(len(ix) > depth for ix in by_label.values()):
+        for ix in by_label.values():
+            if depth < len(ix) and len(keep) < total:
+                keep.append(ix[depth])
+        depth += 1
+    return [items[i] for i in sorted(keep)]
+
+
 def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id: str) -> list[dict[str, Any]]:
     """Insolvency notices and court cases in the person's name: each a record to check."""
     md = entity.metadata or {}
@@ -702,7 +721,7 @@ def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id:
     items += [(str(r.get("register") or "App developer"), r) for r in md.get("apps") or [] if isinstance(r, dict)]
     items += [(str(r.get("register") or "Podcast"), r) for r in md.get("podcasts") or [] if isinstance(r, dict)]
     items += [(str(r.get("register") or "People data"), r) for r in md.get("people_data") or [] if isinstance(r, dict)]
-    for label, item in items[:30]:
+    for label, item in fair_share(items, total=MAX_RECORDS):
         if not isinstance(item, dict):
             continue
         url = str(item.get("url") or "")

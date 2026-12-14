@@ -26,7 +26,6 @@ from urllib.parse import urlencode
 
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, ScanConfig
-from argus.core.settings import get_settings
 from argus.intel.names import similarity
 from argus.modules.base import BaseModule
 from argus.modules.corporate import person_name
@@ -38,6 +37,14 @@ EC_PAGE = "https://search.electoralcommission.org.uk/English/Donations/{}"
 MATCH = 0.92
 MAX_GROUPS = 10
 TITLES = re.compile(r"^(?:(?:mr|mrs|ms|miss|mx|dr|prof|sir|dame|lord|lady|the rt hon|rt hon|hon)\.?\s+)+", re.I)
+
+
+def _amount(value: Any) -> float:
+    """A donation's amount: a number, or text such as "£1,000.00"; 0 when unreadable."""
+    try:
+        return float(re.sub(r"[^\d.-]", "", str(value)) or 0) if not isinstance(value, (int, float)) else float(value)
+    except ValueError:
+        return 0.0
 
 
 def _clean_name(raw: str) -> str:
@@ -67,7 +74,7 @@ def fec_groups(name: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                                          "contributor_state": state}),
         })  # fmt: skip
         g["count"] += 1
-        g["total"] = round(g["total"] + float(r.get("contribution_receipt_amount") or 0), 2)
+        g["total"] = round(g["total"] + _amount(r.get("contribution_receipt_amount")), 2)
         if when:
             g["first"] = min(g["first"] or when, when)
             g["last"] = max(g["last"], when)
@@ -98,7 +105,7 @@ def ec_groups(name: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "url": EC_PAGE.format(r.get("ECRef")) if r.get("ECRef") else None,
         })  # fmt: skip
         g["count"] += 1
-        g["total"] = round(g["total"] + float(r.get("Value") or 0), 2)
+        g["total"] = round(g["total"] + _amount(r.get("Value")), 2)
         if when:
             g["first"] = min(g["first"] or when, when)
             g["last"] = max(g["last"], when)
@@ -138,19 +145,15 @@ class PoliticalDonationsModule(BaseModule):
         return entity.type == EntityType.PERSON and entity.depth == 0 and len(entity.value.split()) >= 2
 
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
-        name = entity.value.strip()
+        name = " ".join(entity.value.split())
         groups: list[dict[str, Any]] = []
-        key = get_settings().fec_api_key
-        if key is not None and key.get_secret_value():
+        key = self.secret("fec_api_key")  # sent in the query string: registered so errors never show it
+        if key:
             params = {"contributor_name": name, "per_page": "100", "sort": "-contribution_receipt_date",
-                      "is_individual": "true", "api_key": key.get_secret_value()}  # fmt: skip
-            async with session.get(FEC_API, params=params) as resp:
-                if resp.status == 200:
-                    groups += fec_groups(name, (await resp.json(content_type=None)).get("results") or [])
+                      "is_individual": "true", "api_key": key}  # fmt: skip
+            groups += await self._ask(session, "FEC", FEC_API, params, "results", fec_groups, name)
         params = {"query": name, "rows": "100", "start": "0", "sort": "AcceptedDate", "order": "desc"}
-        async with session.get(EC_API, params=params) as resp:
-            if resp.status == 200:
-                groups += ec_groups(name, (await resp.json(content_type=None)).get("Result") or [])
+        groups += await self._ask(session, "Electoral Commission", EC_API, params, "Result", ec_groups, name)
         if not groups:
             return
         city = str((config.hints or {}).get("city") or "").lower()
@@ -158,3 +161,18 @@ class PoliticalDonationsModule(BaseModule):
         entity.metadata["donations"] = [as_record(g) for g in groups[:MAX_GROUPS]]
         return
         yield  # pragma: no cover - this module only adds records to the person
+
+    async def _ask(self, session: HttpClient, source: str, url: str, params: dict[str, str], field: str,
+                   group: Any, name: str) -> list[dict[str, Any]]:  # fmt: skip
+        """One register's groups; a register that refuses or fails is reported and the other still asked."""
+        try:
+            async with session.get(url, params=params) as resp:
+                if resp.status != 200:
+                    self.report_error(source, f"HTTP {resp.status}")
+                    return []
+                body = await resp.json(content_type=None)
+            rows = body.get(field) if isinstance(body, dict) else None
+            return list(group(name, [r for r in rows or [] if isinstance(r, dict)]))
+        except Exception as exc:  # one register failing never loses the other's records
+            self.report_error(source, exc)
+            return []

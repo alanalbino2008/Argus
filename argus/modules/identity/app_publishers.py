@@ -39,6 +39,12 @@ def _year(value: Any) -> str:
     return str(value or "")[:10]
 
 
+def _web(value: Any) -> str | None:
+    """A web address the store lists, only when it is one (never ``javascript:`` or the like)."""
+    url = str(value or "").strip()
+    return url if url.lower().startswith(("https://", "http://")) else None
+
+
 def bundle_domain(bundle: str) -> str:
     """``com.example.app`` names the domain ``example.com``; generic prefixes such as ``com.github`` do not."""
     parts = [p for p in str(bundle or "").lower().split(".") if p]
@@ -61,7 +67,7 @@ def apple_developers(name: str, results: list[dict[str, Any]]) -> list[dict[str,
         d = devs.setdefault(key, {
             "register": "App Store developer", "name": dev, "apps": [], "domains": [], "first": released,
             "last": released, "url": str(r.get("artistViewUrl") or "").split("?")[0] or None,
-            "website": r.get("sellerUrl") or None,
+            "website": _web(r.get("sellerUrl")),
         })  # fmt: skip
         title = str(r.get("trackName") or "").strip()
         if title and title not in d["apps"]:
@@ -157,6 +163,8 @@ class AppPublishersModule(BaseModule):
     async def _play(self, session: HttpClient, name: str) -> dict[str, Any] | None:
         async with session.get(PLAY_DEV.format(quote(name))) as resp:
             if resp.status != 200:  # 404: no developer of exactly this name
+                if resp.status != 404:
+                    self.report_error("Google Play", f"HTTP {resp.status}")
                 return None
             apps = play_app_ids(await resp.text())
         if not apps:
@@ -167,10 +175,14 @@ class AppPublishersModule(BaseModule):
             domain = bundle_domain(app)
             if domain and domain not in dev["domains"]:
                 dev["domains"].append(domain)
-            async with session.get(PLAY_APP.format(app)) as resp:
-                if resp.status != 200:
-                    continue
-                contact = play_contact(await resp.text())
+            try:
+                async with session.get(PLAY_APP.format(app)) as resp:
+                    if resp.status != 200:
+                        continue
+                    contact = play_contact(await resp.text())
+            except Exception as exc:  # one app page failing keeps the developer and the other apps
+                self.report_error("Google Play", exc)
+                continue
             if contact.get("name") and similarity(name, contact["name"], kind="person") < MATCH:
                 dev["listed_as"] = contact["name"]  # published by a company of another name: no contact details
                 continue
@@ -183,9 +195,16 @@ class AppPublishersModule(BaseModule):
 
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
         name = " ".join(entity.value.split())
-        devs = await self._apple(session, name)
-        if (play := await self._play(session, name)) is not None:
-            devs.append(play)
+        devs: list[dict[str, Any]] = []
+        try:
+            devs += await self._apple(session, name)
+        except Exception as exc:  # one store failing never loses the other's records
+            self.report_error("App Store", exc)
+        try:
+            if (play := await self._play(session, name)) is not None:
+                devs.append(play)
+        except Exception as exc:
+            self.report_error("Google Play", exc)
         if not devs:
             return
         city = str((config.hints or {}).get("city") or "").lower()

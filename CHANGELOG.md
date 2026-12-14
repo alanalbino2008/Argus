@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.192.0] — Hardening the new sources
+
+### Fixed
+- **One source failing keeps the others.** Donations, patents, apps, podcasts and Wikidata ask each register
+  on its own. A broken answer from one is recorded as an error, and the other registers' records are kept.
+- **Refused keys are reported.** An expired FEC, PatentsView or Lens key now shows as an error with its HTTP
+  status, instead of looking like "no records".
+- **Keys are kept out of errors.** The FEC, PatentsView, Lens and People Data Labs keys are blanked in every
+  recorded error.
+- **Short usernames no longer claim other people's commits.** On GitLab, Codeberg and Bitbucket, a username
+  found only inside an address must be at least 5 characters long.
+- **Every register keeps a share of a person's records.** Up to 40 are kept, one from each register in turn
+  (before: the first 30 in a fixed order).
+- **The FAA register is downloaded safely.** It is streamed to disk with a size limit and swapped in whole, so a
+  search never reads a half-written register.
+- Donation amounts written as text are read; an unreadable People Data Labs score counts as no match; App
+  Store websites must be web addresses.
+
 ## [1.191.0] — Commercial people data, with a recorded lawful basis
 
 ### Added

@@ -32,6 +32,7 @@ from argus.modules.identity.git_identity import timezone_summary, usable_email
 
 MAX_REPOS = 4
 MAX_COMMITS = 30
+MIN_INSIDE = 5  # shortest handle trusted when it only appears inside a commit address
 OFFSET = re.compile(r"([+-])(\d\d):?(\d\d)$")
 RAW_AUTHOR = re.compile(r"^(.*?)\s*<([^>]+)>\s*$")
 
@@ -51,7 +52,9 @@ def is_holder(handle: str, shown: str, author_name: str, author_email: str) -> b
         return False
     local = email.split("@")[0]
     handle = handle.lower()
-    return (name.lower() == handle or local == handle or handle in local.replace(".", "").replace("_", "")
+    # "jsmith" inside "jsmith.dev" is theirs; a short handle ("jo") inside "johnsmith" proves nothing
+    inside = len(handle) >= MIN_INSIDE and handle in local.replace(".", "").replace("_", "").replace("-", "")
+    return (name.lower() == handle or local == handle or inside
             or (bool(shown) and similarity(shown, name, kind="person") >= 0.9))  # fmt: skip
 
 

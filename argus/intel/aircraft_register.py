@@ -16,6 +16,7 @@ import asyncio
 import csv
 import io
 import logging
+import os
 import tempfile
 import time
 import zipfile
@@ -29,6 +30,8 @@ from argus.intel.names import similarity
 
 log = logging.getLogger(__name__)
 REFRESH = 7 * 86400
+MAX_DOWNLOAD = 400 * 1024 * 1024  # the zip is about 60 MB: anything this large is not the register
+MAX_UNZIPPED = 2 * 1024 * 1024 * 1024  # and MASTER.txt about 200 MB: guards against a zip bomb
 MATCH = 0.92
 MAX_RECORDS = 15
 PEOPLE = {"1": "Individual", "4": "Co-owned", "9": "Non-citizen co-owned"}
@@ -61,16 +64,23 @@ def _master_path() -> Path | None:
 
 
 def _extract(archive: Path) -> Path | None:
+    """MASTER.txt and ACFTREF.txt out of the zip. Each is written beside its final name and then swapped in,
+    so a search reading the register while it is refreshed sees the old file or the new one, never half."""
     out = _folder()
     out.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as z:
-        for member in z.namelist():
-            base = Path(member).name.upper()
-            if base in ("MASTER.TXT", "ACFTREF.TXT"):
-                target = out / base.replace(".TXT", ".txt")
-                with z.open(member) as src, target.open("wb") as dst:
-                    while chunk := src.read(1 << 20):
-                        dst.write(chunk)
+        for member in z.infolist():
+            base = Path(member.filename).name.upper()
+            if base not in ("MASTER.TXT", "ACFTREF.TXT"):
+                continue
+            if member.file_size > MAX_UNZIPPED:
+                raise zipfile.BadZipFile(f"{base} is {member.file_size} bytes: larger than the register can be")
+            target = out / base.replace(".TXT", ".txt")
+            part = target.with_suffix(".part")
+            with z.open(member) as src, part.open("wb") as dst:
+                while chunk := src.read(1 << 20):
+                    dst.write(chunk)
+            os.replace(part, target)
     master = out / "MASTER.txt"
     return master if master.exists() else None
 
@@ -89,16 +99,24 @@ async def ensure(http: Any) -> Path | None:
         if master.exists() and time.time() - master.stat().st_mtime < REFRESH:
             return master
         try:
+            _folder().mkdir(parents=True, exist_ok=True)
+            archive = _folder() / "ReleasableAircraft.zip"
+            part = archive.with_suffix(".part")
             async with http.get(s.faa_registry_url) as resp:
                 if resp.status != 200:
                     log.warning("FAA register download answered %s", resp.status)
                     return master if master.exists() else None
-                data = await resp.read()
-            archive = _folder() / "ReleasableAircraft.zip"
-            _folder().mkdir(parents=True, exist_ok=True)
-            archive.write_bytes(data)
-            _models.clear()
-            return await asyncio.to_thread(_extract, archive)
+                size = 0
+                with part.open("wb") as f:  # streamed to disk: the zip is never held in memory whole
+                    async for chunk in resp.content.iter_chunked(1 << 20):
+                        size += len(chunk)
+                        if size > MAX_DOWNLOAD:
+                            raise OSError(f"the download passed {MAX_DOWNLOAD} bytes: not the register")
+                        f.write(chunk)
+            os.replace(part, archive)
+            extracted = await asyncio.to_thread(_extract, archive)
+            _models.clear()  # make and model names are read again from the new ACFTREF.txt
+            return extracted
         except (aiohttp.ClientError, OSError, TimeoutError, zipfile.BadZipFile) as exc:
             # a failed refresh keeps the copy already on disk
             log.warning("FAA register download failed: %s", exc)

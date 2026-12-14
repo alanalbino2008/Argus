@@ -700,6 +700,9 @@ the addresses published on a website) and it follows the money.
 - **Commercial people data**: People Data Labs, under your own key, asked about a person only when the
   investigator has recorded a lawful basis (audited); one record to check, graded as a data broker
   ([`docs/explained/186-people-data.md`](docs/explained/186-people-data.md)).
+- **Hardened new sources**: one register failing keeps the others' records, refused keys are reported, keys are
+  kept out of errors, every register keeps a share of a person's records, and the FAA register is downloaded
+  safely ([`docs/explained/187-source-hardening.md`](docs/explained/187-source-hardening.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

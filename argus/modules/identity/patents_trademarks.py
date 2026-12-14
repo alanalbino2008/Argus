@@ -158,19 +158,28 @@ class PatentsTrademarksModule(BaseModule):
 
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
         name = " ".join(entity.value.replace('"', " ").split())
-        settings = get_settings()
         groups: list[dict[str, Any]] = []
-        if settings.patentsview_api_key:
-            groups += await self._patentsview(session, name, settings.patentsview_api_key.get_secret_value())
-        if settings.lens_api_key:
-            groups += await self._lens(session, name, settings.lens_api_key.get_secret_value())
+        for source, setting, reader in (("PatentsView", "patentsview_api_key", self._patentsview),
+                                        ("The Lens", "lens_api_key", self._lens)):  # fmt: skip
+            key = self.secret(setting)  # registered so a recorded error never shows it
+            if not key:
+                continue
+            try:
+                groups += await reader(session, name, key)
+            except Exception as exc:  # one register failing never loses the others' records
+                self.report_error(source, exc)
         if groups:
             city = str((config.hints or {}).get("city") or "").lower()
             groups.sort(key=lambda g: (bool(city) and city == str(g.get("town") or "").lower(), g["last"]),
                         reverse=True)  # fmt: skip
             entity.metadata["patents"] = [as_record(g) for g in groups[:MAX_GROUPS]]
         if available("web_search"):
-            for item in await self._web(session, name, entity):
+            try:
+                found = await self._web(session, name, entity)
+            except Exception as exc:
+                self.report_error("web_search", exc)
+                found = []
+            for item in found:
                 yield item
 
     async def _patentsview(self, session: HttpClient, name: str, key: str) -> list[dict[str, Any]]:
@@ -185,6 +194,7 @@ class PatentsTrademarksModule(BaseModule):
         }  # fmt: skip
         async with session.get(PATENTSVIEW, params=params, headers={"X-Api-Key": key}) as resp:
             if resp.status != 200:
+                self.report_error("PatentsView", f"HTTP {resp.status}")
                 return []
             return patentsview_groups(name, (await resp.json(content_type=None)).get("patents") or [])
 
@@ -195,6 +205,7 @@ class PatentsTrademarksModule(BaseModule):
                             "biblio.invention_title", "biblio.parties.inventors", "biblio.parties.applicants"]}  # fmt: skip
         async with session.post(LENS, json=body, headers={"Authorization": f"Bearer {key}"}) as resp:
             if resp.status != 200:
+                self.report_error("The Lens", f"HTTP {resp.status}")
                 return []
             return lens_groups(name, (await resp.json(content_type=None)).get("data") or [])
 

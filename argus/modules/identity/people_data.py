@@ -32,6 +32,13 @@ def _key() -> str:
     return key.get_secret_value() if key is not None else ""
 
 
+def _likelihood(body: Any) -> int:
+    try:
+        return int(body.get("likelihood") or 0) if isinstance(body, dict) else 0
+    except (TypeError, ValueError):
+        return 0
+
+
 def _values(items: Any, field: str | None = None) -> list[str]:
     out = []
     for item in items if isinstance(items, list) else []:
@@ -90,7 +97,7 @@ class PeopleDataModule(BaseModule):
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
         hints = config.hints or {}
         basis = str(hints.get("people_data_basis") or "")
-        key = _key()
+        key = self.secret("pdl_api_key")  # registered so a recorded error never shows it
         if not basis or not key:  # no recorded lawful basis: the broker is not asked
             return
         params: dict[str, str] = {"name": " ".join(entity.value.split()), "min_likelihood": str(MIN_LIKELIHOOD),
@@ -107,7 +114,7 @@ class PeopleDataModule(BaseModule):
                 return
             body = await resp.json(content_type=None)
         data = body.get("data") if isinstance(body, dict) else None
-        likelihood = int(body.get("likelihood") or 0) if isinstance(body, dict) else 0
+        likelihood = _likelihood(body)
         if isinstance(data, dict) and likelihood >= MIN_LIKELIHOOD:
             entity.metadata["people_data"] = [as_record(data, likelihood, basis)]
         return

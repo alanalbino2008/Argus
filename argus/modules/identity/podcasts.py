@@ -133,11 +133,17 @@ class PodcastsModule(BaseModule):
             if resp.status != 200:
                 self.report_error("Apple Podcasts", f"HTTP {resp.status}")
                 return
-            found = shows(name, (await resp.json(content_type=None)).get("results") or [])
+            body = await resp.json(content_type=None)
+        results = body.get("results") if isinstance(body, dict) else None
+        found = shows(name, [r for r in results or [] if isinstance(r, dict)])
         for show in found[:MAX_FEEDS]:
             feed = str(show.get("feed") or "")
-            if feed.startswith("https://"):
+            if not feed.startswith("https://"):
+                continue
+            try:
                 show.update(feed_details(name, await self._feed(session, feed)))
+            except Exception as exc:  # one show's feed failing keeps every show found
+                self.report_error("podcast feed", exc)
         if found:
             entity.metadata["podcasts"] = [as_record(s) for s in found]
         return

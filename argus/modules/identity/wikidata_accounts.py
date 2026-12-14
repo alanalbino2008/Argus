@@ -139,11 +139,17 @@ class WikidataAccountsModule(BaseModule):
             for value in dict.fromkeys((ident, ident.lower())):
                 params = {"action": "query", "list": "search", "srsearch": f"haswbstatement:{prop}={value}",
                           "srlimit": str(MAX_ITEMS), "format": "json"}  # fmt: skip
-                async with session.get(API, params=params) as resp:
-                    if resp.status != 200:
-                        continue
-                    hits = ((await resp.json(content_type=None)).get("query") or {}).get("search") or []
-                ids += [str(h["title"]) for h in hits if re.fullmatch(r"Q\d+", str(h.get("title") or ""))]
+                try:
+                    async with session.get(API, params=params) as resp:
+                        if resp.status != 200:
+                            self.report_error("Wikidata", f"HTTP {resp.status}")
+                            continue
+                        hits = ((await resp.json(content_type=None)).get("query") or {}).get("search") or []
+                except Exception as exc:  # one lookup failing never stops the others
+                    self.report_error("Wikidata", exc)
+                    continue
+                ids += [str(h.get("title")) for h in hits if isinstance(h, dict)
+                        and re.fullmatch(r"Q\d+", str(h.get("title") or ""))]  # fmt: skip
                 if hits:
                     break
         ids = list(dict.fromkeys(ids))[:MAX_ITEMS]

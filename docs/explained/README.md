@@ -185,3 +185,4 @@ designed that way, and how it was tested. Newest last.
 | 184 | [Apps a person publishes](184-app-publishers.md) |
 | 185 | [Podcasts and Flickr profiles](185-podcasts-flickr.md) |
 | 186 | [Commercial people data, with a recorded lawful basis](186-people-data.md) |
+| 187 | [Hardening the new sources](187-source-hardening.md) |
