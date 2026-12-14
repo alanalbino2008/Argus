@@ -13,7 +13,8 @@ def test_every_test_has_a_time_limit(request):
 
 
 def test_a_stalled_test_fails_and_the_rest_still_run(tmp_path):
-    (tmp_path / "test_stall.py").write_text(textwrap.dedent("""
+    (tmp_path / "test_stall.py").write_text(
+        textwrap.dedent("""
         import asyncio
 
         async def test_waits_forever():
@@ -21,9 +22,10 @@ def test_a_stalled_test_fails_and_the_rest_still_run(tmp_path):
 
         def test_after():
             assert True
-    """))
-    run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "asyncio_mode=auto",
-                          "--timeout=2", str(tmp_path)], capture_output=True, text=True, timeout=120)  # fmt: skip
+    """)
+    )
+    args = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "asyncio_mode=auto", "--timeout=2"]
+    run = subprocess.run([*args, str(tmp_path)], capture_output=True, text=True, timeout=120)  # noqa: S603
     assert run.returncode == 1
     assert "FAILED" in run.stdout and "test_waits_forever" in run.stdout and "Timeout" in run.stdout
     assert "1 failed, 1 passed" in run.stdout
