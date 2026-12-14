@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.199.0] — Failing sources are paused in scans
+
+### Added
+- **A source failing its health check twice running is paused.** Scans skip it, and each scan's warnings say
+  which source was skipped and why, so a source not searched is never mistaken for one that found nothing.
+  - A paused source is checked again every hour, and is back in scans as soon as a check passes.
+  - A scan that asks for the source by name still runs it.
+  - Quiet sources (answering, finding nothing) are reported as before, but not paused.
+  - `ARGUS_SOURCE_HEALTH_PAUSE=false` turns pausing off.
+- **Owner console → Data sources → Source health** marks a paused source *Paused in scans*. The health check
+  and the alert email say so too.
+
 ## [1.198.0] — Monthly limits for every paid source
 
 ### Added

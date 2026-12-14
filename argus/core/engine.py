@@ -106,6 +106,13 @@ class ArgusEngine:
             self.modules = {name: mod for name, mod in self.modules.items() if name in config.enabled_modules}
         if config.passive_only:
             self.modules = {name: mod for name, mod in self.modules.items() if not mod.active}
+        # A source failing its daily health check is skipped (``argus.intel.source_health``), unless asked for.
+        from argus.intel.source_health import paused
+
+        self.skipped_paused: dict[str, dict[str, str]] = {
+            n: why for n, why in paused().items() if n in self.modules and n not in (config.enabled_modules or ())
+        }
+        self.modules = {n: m for n, m in self.modules.items() if n not in self.skipped_paused}
         self.egress = egress
         self.skipped_for_route: list[str] = []
         if egress is not None:  # raw-socket modules would bypass the route and reveal this server
@@ -172,6 +179,9 @@ class ArgusEngine:
         try:
             for name in self.skipped_for_route:
                 self._add_warning(f"Module {name} was skipped: it connects directly, which the route cannot hide")
+            for name, why in self.skipped_paused.items():
+                self._add_warning(f"Module {name} was skipped: it has failed its health check twice running "
+                                  f"({why.get('detail') or 'no answer'}); it is back as soon as a check passes")  # fmt: skip
             if self._external_session is not None:
                 await self._run(self._external_session)
             elif self.egress is not None:

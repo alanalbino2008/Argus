@@ -573,6 +573,9 @@ async def lifespan(app: FastAPI):
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
         paid_lookups.unbind(app.state.paid_lookups)  # its database is closed below
+        from argus.intel import source_health
+
+        source_health.set_paused({})  # this server's view of the sources goes with it
         await db.dispose()
 
 

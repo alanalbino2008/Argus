@@ -14,7 +14,12 @@ well-known political donor, a public developer's accounts), and records what it 
 * **off**: it is not set up on this server.
 
 A source that is quiet or failing two days running is a problem in the owner console's health checks, so the
-owner's alert email (when set up) says so, and says again when it works. Only public figures' names, chosen here,
+owner's alert email (when set up) says so, and says again when it works.
+
+From 1.199.0 a source **failing** two checks running is also **paused**: scans skip it, with a warning saying so,
+rather than spend each search's time and requests on a source that only errors. A paused source is checked again
+every hour, not once a day, and is back in scans as soon as a check passes. A quiet source is not paused (it
+answers, and may still find something for someone else). ``ARGUS_SOURCE_HEALTH_PAUSE=false`` turns pausing off. Only public figures' names, chosen here,
 are sent: never anything a customer searched. Sources that charge per lookup (People Data Labs) are not checked.
 """
 
@@ -42,6 +47,24 @@ POLL_SECONDS = 3600
 FIRST_WAIT = 600  # let the server start (and settle) first
 PROBLEM_AFTER = 2  # checks in a row that were not working before the owner is told
 CHECK_TIMEOUT = 120.0
+RECHECK_PAUSED = timedelta(hours=1)  # a paused source is checked this often, so it comes back soon
+
+# The sources scans skip now: name → {"since", "detail"}. Set from the shared state by each replica's
+# :class:`SourceHealth` (at start-up, after every check, and every poll), and cleared when the server stops.
+_paused: dict[str, dict[str, str]] = {}
+
+
+def paused() -> dict[str, dict[str, str]]:
+    return dict(_paused)
+
+
+def set_paused(sources: dict[str, dict[str, str]]) -> None:
+    global _paused
+    _paused = dict(sources)
+
+
+def is_paused(entry: dict[str, Any]) -> bool:
+    return entry.get("status") == "failing" and int(entry.get("streak") or 0) >= PROBLEM_AFTER
 
 
 @dataclass(frozen=True)
@@ -152,15 +175,15 @@ class SourceHealth:
         last = (await self.state()).get("last_run")
         return not last or (now or _now()) - datetime.fromisoformat(last) >= timedelta(hours=hours)
 
-    async def run(self, now: datetime | None = None, http: Any = None) -> dict[str, Any]:
-        """Check every source now; returns the new state."""
+    async def run(self, now: datetime | None = None, http: Any = None, only: set[str] | None = None) -> dict[str, Any]:
+        """Check every source now (or ``only`` these: the hourly re-check of paused ones); returns the new state."""
         now = now or _now()
         async with self.app.state.db.cluster_lock(LOCK):
             if http is None:
                 async with _client(self.settings) as client:
-                    results = await self._check_all(client)
+                    results = await self._check_all(client, only)
             else:
-                results = await self._check_all(http)
+                results = await self._check_all(http, only)
             state = await self.state()
             sources: dict[str, Any] = state.setdefault("sources", {})
             for name, result in results.items():
@@ -174,13 +197,34 @@ class SourceHealth:
                     entry["last_ok_at"] = before.get("last_ok_at")
                     entry["since"] = before.get("since") if before.get("streak") else now.isoformat()
                 sources[name] = entry
-            for name in [n for n in sources if n not in results]:  # a source no longer checked
-                del sources[name]
-            state["last_run"] = now.isoformat()
+            if only is None:
+                for name in [n for n in sources if n not in results]:  # a source no longer checked
+                    del sources[name]
+                state["last_run"] = now.isoformat()
             await self.app.state.app_state.set(STATE_KEY, state)
+        self._apply(state)
         return state
 
-    async def _check_all(self, http: Any) -> dict[str, dict[str, Any]]:
+    def _apply(self, state: dict[str, Any]) -> None:
+        """Pause in this replica's scans the sources failing two checks running (unless pausing is off)."""
+        if not getattr(self.settings, "source_health_pause", True) or int(self.settings.source_health_hours or 0) <= 0:
+            set_paused({})
+            return
+        set_paused({name: {"since": str(e.get("since") or ""), "detail": str(e.get("detail") or "")}
+                    for name, e in (state.get("sources") or {}).items() if is_paused(e)})  # fmt: skip
+
+    async def refresh(self) -> None:
+        """Take up what the last check found (another replica may have run it)."""
+        self._apply(await self.state())
+
+    async def recheck_due(self, now: datetime | None = None) -> set[str]:
+        """The paused sources whose last check is an hour old: checked again without waiting a day."""
+        now = now or _now()
+        sources = (await self.state()).get("sources") or {}
+        return {n for n, e in sources.items() if is_paused(e) and n in self.probes
+                and now - datetime.fromisoformat(str(e.get("checked_at"))) >= RECHECK_PAUSED}  # fmt: skip
+
+    async def _check_all(self, http: Any, only: set[str] | None = None) -> dict[str, dict[str, Any]]:
         classes = self._classes()
         for source in classes.values():  # the sources' own request quotas
             for host, interval in source.rate_limits.items():
@@ -189,7 +233,7 @@ class SourceHealth:
         results = {}
         for name, probe in self.probes.items():
             cls = classes.get(name)
-            if cls is None:
+            if cls is None or (only is not None and name not in only):
                 continue
             try:
                 results[name] = await check_source(cls, probe, http)
@@ -201,11 +245,17 @@ class SourceHealth:
         return results
 
     async def run_forever(self, poll_seconds: float = POLL_SECONDS) -> None:
+        with contextlib.suppress(Exception):
+            await self.refresh()  # sources paused before a restart stay paused
         await asyncio.sleep(FIRST_WAIT)
         while True:
             try:
                 if await self.due():
                     await self.run()
+                elif recheck := await self.recheck_due():
+                    await self.run(only=recheck)
+                else:
+                    await self.refresh()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -216,10 +266,12 @@ class SourceHealth:
         """For the owner console: every checked source, worst first."""
         state = await self.state()
         order = {"failing": 0, "quiet": 1, "working": 2, "off": 3}
-        rows = [{"name": name, **entry} for name, entry in (state.get("sources") or {}).items()]
+        now_paused = paused()
+        rows = [{"name": name, **entry, "paused": name in now_paused}
+                for name, entry in (state.get("sources") or {}).items()]  # fmt: skip
         rows.sort(key=lambda r: (order.get(str(r.get("status")), 4), r["name"]))
         return {"last_run": state.get("last_run"), "every_hours": int(self.settings.source_health_hours or 0),
-                "sources": rows}  # fmt: skip
+                "pausing": bool(getattr(self.settings, "source_health_pause", True)), "sources": rows}  # fmt: skip
 
     async def check(self) -> dict[str, str] | None:
         """The owner console's health check for the data sources, or None before the first run."""
@@ -236,7 +288,8 @@ class SourceHealth:
         fix = ("Owner console → Data sources shows what each answered. Quiet usually means the site changed (update "
                "Argus); failing usually means a key to replace or a site that is down.")  # fmt: skip
         if problems:
-            names = "; ".join(f"{n} ({e.get('status')} for {e.get('streak')} checks: {e.get('detail')})"
+            names = "; ".join(f"{n} ({e.get('status')} for {e.get('streak')} checks"
+                              f"{', paused in scans' if n in paused() else ''}: {e.get('detail')})"
                               for n, e in problems)  # fmt: skip
             return {"name": "Data sources", "status": "error", "detail": names[:600], "fix": fix}
         if watch:

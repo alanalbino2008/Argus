@@ -192,3 +192,4 @@ designed that way, and how it was tested. Newest last.
 | 191 | [Recorded answers for sources](191-source-recordings.md) |
 | 192 | [Tests that stall fail fast](192-test-time-limits.md) |
 | 193 | [Monthly limits for every paid source](193-paid-source-limits.md) |
+| 194 | [Failing sources are paused in scans](194-source-pausing.md) |

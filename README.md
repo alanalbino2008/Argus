@@ -721,6 +721,9 @@ the addresses published on a website) and it follows the money.
 - **Limits for every paid source**: Brave, Serper, SerpApi, TinEye, Whoxy and SocialFetch requests are counted for
   each workspace, each with an optional monthly limit; the owner console shows the month's usage of every paid source
   ([`docs/explained/193-paid-source-limits.md`](docs/explained/193-paid-source-limits.md)).
+- **Failing sources paused**: a source failing its health check twice running is skipped in scans (each scan says
+  so) and checked again every hour, back as soon as a check passes
+  ([`docs/explained/194-source-pausing.md`](docs/explained/194-source-pausing.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -257,6 +257,8 @@ Free sources, no keys:
 * Source health: `ARGUS_SOURCE_HEALTH_HOURS` (default 24; 0 turns it off). Once a day each source is asked
   about a public figure's known records, and one that stops working shows in the owner console and the owner's
   alert email. Only public figures' names are sent; paid lookups (People Data Labs) are not checked.
+  A source failing its check twice running is paused: scans skip it (and say so) until a check passes, and
+  it is checked again every hour meanwhile. `ARGUS_SOURCE_HEALTH_PAUSE=false` keeps every source in scans.
 
 **UK Companies House** needs a free key (from developer.company-information.service.gov.uk):
 * `ARGUS_COMPANIES_HOUSE_API_KEY` (or the owner console, Data sources): without it the source is off;

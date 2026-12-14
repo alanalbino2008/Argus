@@ -536,6 +536,11 @@ class Settings(BaseSettings):
         description="How often each data source is asked about a known public record, to notice one that stops "
         "working (hours; 0 turns it off)",
     )
+    source_health_pause: bool = Field(
+        default=True,
+        description="Scans skip a data source failing its health check twice running, until a check passes "
+        "(checked again every hour while paused)",
+    )
     api_key_expiry_warning_days: int = Field(
         default=14, ge=1, le=90, description="Warn the key's workspace this many days before it expires"
     )

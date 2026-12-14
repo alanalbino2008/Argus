@@ -207,17 +207,16 @@ const SOURCE_STATUS = { working: ["ok", "Working"], quiet: ["warn", "Quiet"], fa
 
 function sourceHealthCard(h) {
   const when = h.last_run ? `Last checked ${timeAgo(h.last_run)}.` : "Not checked yet.";
-  const every = h.every_hours ? `Checked every ${h.every_hours} hours against a public figure's known records; a source that is quiet or failing twice in a row is emailed to you as a problem.` : "Daily checks are off (ARGUS_SOURCE_HEALTH_HOURS=0).";
+  const every = h.every_hours ? `Checked every ${h.every_hours} hours against a public figure's known records; a source that is quiet or failing twice in a row is emailed to you as a problem.${h.pausing ? " A source failing twice in a row is also paused: scans skip it until a check passes." : ""}` : "Daily checks are off (ARGUS_SOURCE_HEALTH_HOURS=0).";
   const rows = h.sources.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Source</th><th>Status</th><th>What it answered</th><th>Last worked</th></tr></thead><tbody>
     ${h.sources.map((r) => html`<tr><td><b>${r.name}</b><div class="muted small">asked about ${r.probe}</div></td>
-      <td><span class="pill ${(SOURCE_STATUS[r.status] || ["", r.status])[0]}">${(SOURCE_STATUS[r.status] || ["", r.status])[1]}</span>${r.streak > 1 ? html`<div class="muted small">${r.streak} checks in a row</div>` : ""}</td>
+      <td><span class="pill ${(SOURCE_STATUS[r.status] || ["", r.status])[0]}">${(SOURCE_STATUS[r.status] || ["", r.status])[1]}</span>${r.streak > 1 ? html`<div class="muted small">${r.streak} checks in a row</div>` : ""}${r.paused ? html`<div><span class="pill warn">Paused in scans</span></div><div class="muted small">checked again every hour</div>` : ""}</td>
       <td class="small">${r.detail}</td><td class="small">${r.last_ok_at ? timeAgo(r.last_ok_at) : "—"}</td></tr>`)}</tbody></table></div>`
     : html`<p class="muted small">No results yet: the first check runs about ten minutes after the server starts.</p>`;
   return html`<div class="card card-pad" style="margin-bottom:16px"><div class="card-head wrap"><div><h2>Source health</h2>
     <p class="muted small">${when} ${every}</p></div><button class="btn sm" type="button" data-act="check-sources">Check now</button></div>${rows}</div>`;
 }
 
-// 1.195.0: lookups in sources that charge per lookup, against each workspace's monthly limit.
 // 1.198.0: every source that charges per request, with each one's monthly limit per workspace.
 function paidUsageCard(u) {
   const sources = u.sources || [];
