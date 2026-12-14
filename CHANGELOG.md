@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.200.0] — Older records count for less
+
+### Changed
+- **A register record's age now counts.** A record 10 to 19 years old scores 10 points less, and one 20 years or
+  older scores 20 less, because the town, employer and phone it gives may have changed since.
+  - The age comes from the record's own date; undated records are unchanged.
+  - Age is never a conflict: an old record is never marked unlikely for being old.
+  - Each old record says how old it is under its reasons.
+  - Accounts and web pages are not aged.
+- When one register backs up another, the reason gives the other record's year.
+
 ## [1.199.0] — Failing sources are paused in scans
 
 ### Added

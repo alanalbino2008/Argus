@@ -477,6 +477,11 @@ def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | N
     agree = list(dict.fromkeys(agree))
     points = GRADE_POINTS.get(candidate.get("grade") or "probable", 25)
     points += 20 * min(3, len(agree)) - 30 * len(conflict)
+    caveats: list[str] = []
+    if kind == "record" and (age := record_age(facts)):
+        year, years = age
+        points -= next(cost for at, cost in AGE_COSTS if years >= at)
+        caveats.append(f"from {year} ({years} years ago): the town, employer and phone may have changed since")
     points = max(0, min(100, points))
     if conflict and (not agree or points < POSSIBLE):
         verdict = "unlikely"
@@ -491,8 +496,31 @@ def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | N
         "verdict": verdict,
         "agree": agree,
         "conflict": conflict,
+        "caveats": caveats,
         "contact_evidence": contact_evidence,
     }
+
+
+# 1.200.0: a record's age. A register entry describes the person when it was made: a 2009 address or employer
+# says less about who they are now. Records this many years old or more lose these points (not a conflict:
+# people move and change jobs). A name does not age, so the record still counts for it.
+AGE_COSTS = ((20, 20), (10, 10))  # (years, points)
+
+
+def _this_year() -> int:
+    return datetime.now(timezone.utc).year
+
+
+def record_age(facts: dict[str, Any]) -> tuple[int, int] | None:
+    """(year, years ago) for a record 10 years old or more, from its date; None when newer or undated."""
+    found = re.match(r"\s*(\d{4})", str(facts.get("date") or ""))
+    if not found:
+        return None
+    year, now = int(found.group(1)), _this_year()
+    if not 1900 <= year <= now:
+        return None
+    years = now - year
+    return (year, years) if years >= AGE_COSTS[-1][0] else None
 
 
 def _minutes(offset: str) -> int:
@@ -881,7 +909,9 @@ def record_reasons(candidates: dict[str, dict[str, Any]]) -> dict[str, list[str]
                 shown = {"town": theirs.get("location"), "employer": theirs.get("company"),
                          "phone number": theirs.get("public_phone")}[what]  # fmt: skip
                 who = "a confirmed record" if other.get("status") == "confirmed" else "another register"
-                reasons.append(f"{who} gives the same {what} ({shown}: {theirs.get('record') or 'a record'})")
+                year = re.match(r"\d{4}", str(theirs.get("date") or ""))
+                dated = f", {year.group()}" if year else ""
+                reasons.append(f"{who} gives the same {what} ({shown}: {theirs.get('record') or 'a record'}{dated})")
                 break
         if reasons:
             out[cand["id"]] = reasons

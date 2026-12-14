@@ -187,7 +187,7 @@ function candidateRow(c) {
     <div style="min-width:0">
       <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}${c.status === "confirmed" ? reviewPill(c.review) : ""}${c.status === "confirmed" ? recheckPill(c.recheck) : ""}</div>
       <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
-      ${c.agree?.length || c.conflict?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}</div>` : ""}
+      ${c.agree?.length || c.conflict?.length || c.caveats?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}${(c.caveats || []).map((a) => html`<span class="why">${ico("history")}${a}</span>`)}</div>` : ""}
       ${(c.contact_evidence || []).map((e) => html`<div class="cand-sub">${e.field.replace("_", " ")}: <q>${e.quote}</q></div>`)}
       ${candidateNotes(c)}
       ${c.status === "confirmed" ? recheckNote(c) : ""}

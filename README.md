@@ -724,6 +724,9 @@ the addresses published on a website) and it follows the money.
 - **Failing sources paused**: a source failing its health check twice running is skipped in scans (each scan says
   so) and checked again every hour, back as soon as a check passes
   ([`docs/explained/194-source-pausing.md`](docs/explained/194-source-pausing.md)).
+- **Older records count for less**: a register record 10 or more years old scores 10 points less, 20 or more
+  years old 20 less, and says how old it is; age is never a conflict
+  ([`docs/explained/195-record-age.md`](docs/explained/195-record-age.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
