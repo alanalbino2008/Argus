@@ -247,7 +247,8 @@ Free sources, no keys:
   `https://registry.faa.gov/database/ReleasableAircraft.zip` (downloaded weekly, about 60 MB, to the temp
   folder), or `ARGUS_FAA_REGISTRY_FILE` pointing at a saved copy of the zip or of `MASTER.txt`.
 * People Data Labs (commercial people data, under your own contract): `ARGUS_PDL_API_KEY` or the owner
-  console (Data sources). It is used only for people whose investigator recorded a lawful basis.
+  console (Data sources). It is used only for people whose investigator recorded a lawful basis. Each workspace
+  may make `ARGUS_PDL_MONTHLY_LOOKUPS` lookups a month (default 100; 0 is no limit); only matches count.
 * Source health: `ARGUS_SOURCE_HEALTH_HOURS` (default 24; 0 turns it off). Once a day each source is asked
   about a public figure's known records, and one that stops working shows in the owner console and the owner's
   alert email. Only public figures' names are sent; paid lookups (People Data Labs) are not checked.

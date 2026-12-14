@@ -171,6 +171,18 @@ async def source_health(request: Request):
     return await request.app.state.source_health.summary()
 
 
+@router.get("/sources/usage")
+async def paid_source_usage(request: Request):
+    """This month's lookups in sources that charge per lookup (People Data Labs), and each workspace's limit."""
+    await require_owner(request)
+    s = request.app.state.settings
+    month = await request.app.state.paid_lookups.month("people_data")
+    names = {w["id"]: w.get("name") or w["id"] for w in await request.app.state.workspaces.list_all()}
+    for w in month["workspaces"]:
+        w["name"] = names.get(w["workspace_id"], w["workspace_id"])
+    return {"people_data": {**month, "limit": int(s.pdl_monthly_lookups or 0), "configured": bool(s.pdl_api_key)}}
+
+
 @router.post("/sources/health/check")
 async def check_sources_now(request: Request):
     """Check every data source now (a minute or two), rather than waiting for the daily check."""

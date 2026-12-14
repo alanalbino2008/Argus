@@ -480,6 +480,13 @@ class Settings(BaseSettings):
         default=0, ge=0, le=3650,
         description="Longest lifetime of a new API key in days; 0 allows keys that never expire",
     )  # fmt: skip
+    pdl_monthly_lookups: int = Field(
+        default=100,
+        ge=0,
+        le=1_000_000,
+        description="People Data Labs lookups each workspace may make in a month (each match is charged to your "
+        "People Data Labs account); 0 is no limit",
+    )
     source_health_hours: int = Field(
         default=24,
         ge=0,

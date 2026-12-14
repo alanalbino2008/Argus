@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, ScanConfig
 from argus.core.settings import get_settings
+from argus.intel import paid_lookups
 from argus.modules.base import BaseModule
 
 PDL = "https://api.peopledatalabs.com/v5/person/enrich"
@@ -106,13 +107,23 @@ class PeopleDataModule(BaseModule):
             params["locality"] = str(hints["city"])
         if hints.get("employer"):
             params["company"] = str(hints["employer"])
-        async with session.get(PDL, params=params, headers={"X-Api-Key": key}) as resp:
-            if resp.status == 404:  # no match at that likelihood
-                return
-            if resp.status != 200:
-                self.report_error("People Data Labs", f"HTTP {resp.status}")
-                return
-            body = await resp.json(content_type=None)
+        try:  # counted against the workspace's monthly limit before People Data Labs is asked
+            reservation = await paid_lookups.reserve(self.name, int(get_settings().pdl_monthly_lookups or 0))
+        except paid_lookups.Refused as exc:
+            self.report_error("People Data Labs", f"not asked: {exc}")
+            return
+        charged = False
+        try:
+            async with session.get(PDL, params=params, headers={"X-Api-Key": key}) as resp:
+                if resp.status == 404:  # no match at that likelihood (not charged)
+                    return
+                if resp.status != 200:
+                    self.report_error("People Data Labs", f"HTTP {resp.status}")
+                    return
+                charged = True  # People Data Labs charges for every match it returns
+                body = await resp.json(content_type=None)
+        finally:
+            await paid_lookups.settle(reservation, charged=charged)
         data = body.get("data") if isinstance(body, dict) else None
         likelihood = _likelihood(body)
         if isinstance(data, dict) and likelihood >= MIN_LIKELIHOOD:

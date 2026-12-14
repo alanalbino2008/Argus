@@ -242,6 +242,21 @@ class CreditLedgerRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class PaidLookupRow(Base):
+    """One lookup in a source that charges per lookup (People Data Labs), for the workspace's monthly limit.
+    Reserved before the request and settled after it: kept when the source charged for it, deleted when it did
+    not. Kept after a workspace is deleted, for the server's accounts."""
+
+    __tablename__ = "paid_lookups"
+    __table_args__ = (Index("ix_paid_lookups_workspace", "workspace_id", "provider", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    provider: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), default="reserved")  # reserved | charged
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AiUsageRow(Base):
     """One AI analyst request: which workspace, task and model, the tokens, what it cost at list prices, and
     the credits charged for it. Kept after a workspace is deleted, for the server's accounts."""

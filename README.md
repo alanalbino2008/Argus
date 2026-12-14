@@ -709,6 +709,9 @@ the addresses published on a website) and it follows the money.
 - **Records that back each other up**: a record whose town (with its state), employer or phone number another
   independent register also gives counts for more; data brokers never count as the second source
   ([`docs/explained/189-record-corroboration.md`](docs/explained/189-record-corroboration.md)).
+- **People Data Labs limit**: each workspace may make a set number of People Data Labs lookups a month (100 by
+  default); only matches count, and the owner console shows the month's usage by workspace
+  ([`docs/explained/190-people-data-limit.md`](docs/explained/190-people-data-limit.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

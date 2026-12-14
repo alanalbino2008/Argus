@@ -404,6 +404,16 @@ FIELDS: list[Setting] = [
         pattern=r"^\S{16,256}$",
     ),
     Setting(
+        "pdl_monthly_lookups",
+        "sources",
+        "People Data Labs: lookups per workspace each month",
+        "People Data Labs charges your account for every match. Once a workspace has used this many in a month, "
+        "it is not asked again until the next month. 0 is no limit.",
+        "int",
+        low=0,
+        high=1_000_000,
+    ),
+    Setting(
         "patentsview_api_key",
         "sources",
         "PatentsView API key",

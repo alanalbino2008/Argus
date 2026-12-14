@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.195.0] — A monthly limit on People Data Labs lookups
+
+### Added
+- **A monthly limit on People Data Labs lookups, per workspace**: 100 by default. Set it under owner console
+  → Data sources, or with `ARGUS_PDL_MONTHLY_LOOKUPS`; 0 is no limit.
+  - Each lookup is reserved before the request, so two searches at once can't both take the last one.
+  - Only matches are counted, because they are what People Data Labs charges for.
+  - A workspace that has used its lookups is not asked about again until the next month. The search's errors
+    say why, and every other source still runs.
+- **Owner console → Data sources → People Data Labs this month**: the lookups charged since the 1st, the limit,
+  and the workspaces that used most.
+- Scans now know which workspace they run for, so a source can count against that workspace's limit.
+
 ## [1.194.0] — Records that back each other up
 
 ### Added

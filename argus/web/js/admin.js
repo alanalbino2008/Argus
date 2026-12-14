@@ -217,9 +217,21 @@ function sourceHealthCard(h) {
     <p class="muted small">${when} ${every}</p></div><button class="btn sm" type="button" data-act="check-sources">Check now</button></div>${rows}</div>`;
 }
 
+// 1.195.0: lookups in sources that charge per lookup, against each workspace's monthly limit.
+function paidUsageCard(u) {
+  const p = u.people_data;
+  if (!p.configured && !p.total) return "";
+  const limit = p.limit ? `${p.limit} per workspace` : "no limit";
+  const rows = p.workspaces.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Workspace</th><th>Lookups this month</th></tr></thead><tbody>
+    ${p.workspaces.map((w) => html`<tr><td>${w.name}</td><td>${w.lookups}${p.limit ? html` <span class="muted small">of ${p.limit}</span>` : ""}${p.limit && w.lookups >= p.limit ? html` <span class="pill warn">Limit reached</span>` : ""}</td></tr>`)}</tbody></table></div>`
+    : html`<p class="muted small">No lookups yet this month.</p>`;
+  return html`<div class="card card-pad" style="margin-bottom:16px"><h2>People Data Labs this month</h2>
+    <p class="muted small">${p.total} lookup${p.total === 1 ? "" : "s"} charged to your People Data Labs account since ${formatDate(p.since)}. Monthly limit: ${limit} (change it below). Only matches are counted: People Data Labs does not charge when it finds no one.</p>${rows}</div>`;
+}
+
 async function viewSources() {
-  const [health] = await Promise.all([call("GET", "/api/owner/console/sources/health"), loadConfig()]);
-  shell(html`${sourceHealthCard(health)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
+  const [health, usage] = await Promise.all([call("GET", "/api/owner/console/sources/health"), call("GET", "/api/owner/console/sources/usage"), loadConfig()]);
+  shell(html`${sourceHealthCard(health)}${paidUsageCard(usage)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
 }
 
 async function viewAlerts() {
