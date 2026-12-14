@@ -14,6 +14,11 @@
 - **Tests on real answers**: recordings of the App Store, the podcast directory and feed, GitLab and the Electoral
   Commission are replayed in the tests. Each must find what it found live.
 
+### Fixed
+- **People Data Labs limit (1.195.0)**: a server that has shut down no longer leaves its lookup count in use, so a
+  later scan is never checked against a closed database. If the count can't be checked, People Data Labs is not
+  asked, and the search says why. 1.195.0 is released as part of 1.196.0.
+
 ### Notes
 - The FAA register and PatentsView could not be reached where this release was built. Record them with
   `argus --record-source` where they can be reached (see `docs/explained/191-source-recordings.md`).

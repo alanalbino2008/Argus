@@ -157,3 +157,37 @@ def test_the_month_in_the_owner_console(console, clock, monkeypatch):  # noqa: F
     assert (usage["total"], usage["limit"], usage["configured"]) == (3, 3, True)
     assert usage["workspaces"][0]["workspace_id"] == "ws_default" and usage["workspaces"][0]["lookups"] == 3
     assert c.portal.call(c.app.state.paid_lookups.reserve, "ws_default", "people_data", 3) is None
+
+
+class Broken(Ledger):
+    async def reserve(self, workspace: str, provider: str, limit: int) -> str | None:
+        raise ConnectionError("database closed")
+
+
+async def test_a_limit_that_cannot_be_checked_is_not_risked(pdl):
+    paid_lookups.bind(Broken())
+    session = FakeSession({r"peopledatalabs": FakeResponse(200, {"likelihood": 9, "data": {"full_name": "x"}})})
+    person, report = await ask(session)
+    assert session.requested == [] and "people_data" not in person.metadata
+    assert report.errors == ["People Data Labs: not asked: the monthly limit could not be checked (ConnectionError)"]
+
+
+def test_a_stopped_server_leaves_nothing_bound(tmp_path, monkeypatch):
+    """A server's ledger goes with its database: nothing later is counted against a closed one."""
+    from fastapi.testclient import TestClient
+
+    from argus.api import server
+
+    monkeypatch.setenv("ARGUS_DATABASE_URL", database_url(tmp_path, "stop.db"))
+    monkeypatch.setenv("ARGUS_EXPOSURE_MONITORING_ENABLED", "false")
+    monkeypatch.setenv("ARGUS_MONITORS_ENABLED", "false")
+    get_settings.cache_clear()
+    try:
+        with TestClient(server.app) as c:
+            ledger = c.app.state.paid_lookups
+            assert paid_lookups._ledger is ledger
+            paid_lookups.unbind(object())  # another server's: this one's stays
+            assert paid_lookups._ledger is ledger
+        assert paid_lookups._ledger is None
+    finally:
+        get_settings.cache_clear()

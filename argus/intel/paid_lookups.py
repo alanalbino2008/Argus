@@ -21,6 +21,13 @@ def bind(ledger: Any) -> None:
     _ledger = ledger
 
 
+def unbind(ledger: Any) -> None:
+    """At shutdown: forget this server's ledger (its database is closing), unless another has been bound since."""
+    global _ledger
+    if _ledger is ledger:
+        _ledger = None
+
+
 class Refused(Exception):
     """This workspace has used this month's lookups."""
 

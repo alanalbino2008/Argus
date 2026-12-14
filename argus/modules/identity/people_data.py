@@ -112,6 +112,11 @@ class PeopleDataModule(BaseModule):
         except paid_lookups.Refused as exc:
             self.report_error("People Data Labs", f"not asked: {exc}")
             return
+        except Exception as exc:  # the count could not be checked: not asked, rather than charged unchecked
+            self.report_error(
+                "People Data Labs", f"not asked: the monthly limit could not be checked ({type(exc).__name__})"
+            )
+            return
         charged = False
         try:
             async with session.get(PDL, params=params, headers={"X-Api-Key": key}) as resp:

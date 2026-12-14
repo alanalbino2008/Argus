@@ -572,6 +572,7 @@ async def lifespan(app: FastAPI):
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
+        paid_lookups.unbind(app.state.paid_lookups)  # its database is closed below
         await db.dispose()
 
 
