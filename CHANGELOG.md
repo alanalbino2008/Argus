@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.197.0] — Tests that stall fail fast
+
+### Added
+- **A time limit for every test**: 120 seconds, set in `pyproject.toml`, using pytest-timeout (now in
+  `requirements-dev.txt`).
+  - A test that reaches the limit fails, named, with the stack of every thread.
+  - The rest of the suite still runs.
+  - Before this, a stalled test held a CI job until GitHub cancelled it, with no test named. That is what
+    delayed 1.192.0.
+  - Give a test longer with `@pytest.mark.timeout(seconds)`; `pytest --timeout=0` turns the limit off for one run.
+
 ## [1.196.0] — Recorded answers for sources
 
 ### Added

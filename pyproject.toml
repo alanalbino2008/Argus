@@ -69,6 +69,9 @@ argus = "argus.cli.console:cli_entrypoint"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# A test that stalls fails after this many seconds, with every thread's stack, instead of holding CI until the
+# job's own limit cancels it without naming the test (pytest-timeout). The slowest test takes about 5 seconds.
+timeout = 120
 
 # ----------------------------------------------------------------------------- quality tooling
 [tool.ruff]
