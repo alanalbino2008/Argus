@@ -1,4 +1,8 @@
-"""Monthly limits on sources that charge per lookup (People Data Labs), per workspace.
+"""Monthly limits on sources that charge per lookup, per workspace.
+
+People Data Labs (1.195.0) and, from 1.198.0, the search and lookup APIs that charge per request: Brave, Serper,
+SerpApi, TinEye, Whoxy and SocialFetch (counted in :func:`argus.accounts.connectors.call_source`, once for each
+request, so a web search that asks three engines counts once against each).
 
 The server binds the ledger (:class:`argus.storage.paid_lookup_repo.PaidLookupRepository`) at start-up. A module
 reserves a lookup before its request and settles it after: kept when the source charged for it, dropped when it
@@ -8,11 +12,36 @@ server (a command-line scan) there is no ledger and no limit: the key's owner ru
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from argus.core.runctx import current_workspace
 
+logger = logging.getLogger(__name__)
 DEFAULT_WORKSPACE = "ws_default"
+# Each source counted, with the setting that holds its monthly limit per workspace (0: no limit, still counted).
+LIMITS = {
+    "people_data": "pdl_monthly_lookups",
+    "web_search": "brave_monthly_searches",
+    "serper": "serper_monthly_searches",
+    "serpapi": "serpapi_monthly_searches",
+    "tineye": "tineye_monthly_searches",
+    "whoxy": "whoxy_monthly_lookups",
+    "socialfetch": "socialfetch_monthly_lookups",
+}
+NAMES = {"people_data": "People Data Labs", "web_search": "Brave Search", "serper": "Serper (Google)",
+         "serpapi": "SerpApi", "tineye": "TinEye", "whoxy": "Whoxy", "socialfetch": "SocialFetch"}  # fmt: skip
+KEYS = {"people_data": "pdl_api_key", "web_search": "web_search_api_key", "serper": "serper_api_key",
+        "serpapi": "serpapi_api_key", "tineye": "tineye_api_key", "whoxy": "whoxy_api_key",
+        "socialfetch": "socialfetch_api_key"}  # fmt: skip
+
+
+def limit_for(provider: str) -> int:
+    from argus.core.settings import get_settings
+
+    return int(getattr(get_settings(), LIMITS.get(provider, ""), 0) or 0)
+
+
 _ledger: Any = None
 
 
@@ -48,5 +77,10 @@ async def reserve(provider: str, limit: int) -> str | None:
 
 
 async def settle(reservation: str | None, *, charged: bool) -> None:
+    """Never raises: the request has been made, and its answer matters more than the count (a reservation left
+    unsettled stops counting after an hour)."""
     if reservation is not None and _ledger is not None:
-        await _ledger.settle(reservation, charged=charged)
+        try:
+            await _ledger.settle(reservation, charged=charged)
+        except Exception:
+            logger.warning("a paid lookup could not be settled", exc_info=True)

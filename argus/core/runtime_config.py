@@ -414,6 +414,66 @@ FIELDS: list[Setting] = [
         high=1_000_000,
     ),
     Setting(
+        "brave_monthly_searches",
+        "sources",
+        "Brave Search: searches per workspace each month",
+        "Each request is charged to your Brave account. Once a workspace has made this many in a month, Brave is "
+        "not asked for it again until the next month. 0 is no limit; the requests are counted either way.",
+        "int",
+        low=0,
+        high=10_000_000,
+    ),
+    Setting(
+        "serper_monthly_searches",
+        "sources",
+        "Serper (Google): searches per workspace each month",
+        "Each request is charged to your Serper account. Once a workspace has made this many in a month, Serper is "
+        "not asked for it again until the next month. 0 is no limit; the requests are counted either way.",
+        "int",
+        low=0,
+        high=10_000_000,
+    ),
+    Setting(
+        "serpapi_monthly_searches",
+        "sources",
+        "SerpApi: searches per workspace each month",
+        "Each request is charged to your SerpApi account. Once a workspace has made this many in a month, SerpApi is "
+        "not asked for it again until the next month. 0 is no limit; the requests are counted either way.",
+        "int",
+        low=0,
+        high=10_000_000,
+    ),
+    Setting(
+        "tineye_monthly_searches",
+        "sources",
+        "TinEye: searches per workspace each month",
+        "Each request is charged to your TinEye account. Once a workspace has made this many in a month, TinEye is "
+        "not asked for it again until the next month. 0 is no limit; the requests are counted either way.",
+        "int",
+        low=0,
+        high=10_000_000,
+    ),
+    Setting(
+        "whoxy_monthly_lookups",
+        "sources",
+        "Whoxy: lookups per workspace each month",
+        "Each request is charged to your Whoxy account. Once a workspace has made this many in a month, Whoxy is "
+        "not asked for it again until the next month. 0 is no limit; the requests are counted either way.",
+        "int",
+        low=0,
+        high=10_000_000,
+    ),
+    Setting(
+        "socialfetch_monthly_lookups",
+        "sources",
+        "SocialFetch: lookups per workspace each month",
+        "Each request is charged to your SocialFetch account. Once a workspace has made this many in a month, SocialFetch is "
+        "not asked for it again until the next month. 0 is no limit; the requests are counted either way.",
+        "int",
+        low=0,
+        high=10_000_000,
+    ),
+    Setting(
         "patentsview_api_key",
         "sources",
         "PatentsView API key",

@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.198.0] — Monthly limits for every paid source
+
+### Added
+- **Every request to a source that charges per request is counted for the workspace that made it.** That covers
+  Brave Search, Serper, SerpApi, TinEye, Whoxy and SocialFetch, as well as People Data Labs.
+  - Each has a monthly limit per workspace, set under owner console → Data sources or with
+    `ARGUS_<SOURCE>_MONTHLY_SEARCHES`/`_LOOKUPS` (see `docs/DEPLOYMENT.md`).
+  - The default is 0 (no limit), but requests are counted anyway.
+  - A web search counts once against each engine it asks.
+  - A workspace that reaches a source's limit is not sent to it again until the next month, and the scan's
+    source errors say so. A web search goes on with the engines that have searches left.
+  - Requests the source refused, or that failed, are not counted. If the count can't be checked, the source is
+    not asked.
+- **Owner console → Data sources → Paid sources this month**: for each paid source, the requests since the 1st,
+  its limit, and the workspaces that used most.
+
+### Changed
+- `GET /api/owner/console/sources/usage` adds `sources`, one entry for each paid source; `people_data` is kept.
+
 ## [1.197.0] — Tests that stall fail fast
 
 ### Added

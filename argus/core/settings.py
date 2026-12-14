@@ -487,6 +487,48 @@ class Settings(BaseSettings):
         description="People Data Labs lookups each workspace may make in a month (each match is charged to your "
         "People Data Labs account); 0 is no limit",
     )
+    brave_monthly_searches: int = Field(
+        default=0,
+        ge=0,
+        le=10_000_000,
+        description="Brave searches each workspace may make in a month (each is charged to your Brave account); "
+        "0 is no limit (still counted)",
+    )
+    serper_monthly_searches: int = Field(
+        default=0,
+        ge=0,
+        le=10_000_000,
+        description="Serper searches each workspace may make in a month (each is charged to your Serper account); "
+        "0 is no limit (still counted)",
+    )
+    serpapi_monthly_searches: int = Field(
+        default=0,
+        ge=0,
+        le=10_000_000,
+        description="SerpApi searches each workspace may make in a month (each is charged to your SerpApi account); "
+        "0 is no limit (still counted)",
+    )
+    tineye_monthly_searches: int = Field(
+        default=0,
+        ge=0,
+        le=10_000_000,
+        description="TinEye searches each workspace may make in a month (each is charged to your TinEye account); "
+        "0 is no limit (still counted)",
+    )
+    whoxy_monthly_lookups: int = Field(
+        default=0,
+        ge=0,
+        le=10_000_000,
+        description="Whoxy lookups each workspace may make in a month (each is charged to your Whoxy account); "
+        "0 is no limit (still counted)",
+    )
+    socialfetch_monthly_lookups: int = Field(
+        default=0,
+        ge=0,
+        le=10_000_000,
+        description="SocialFetch lookups each workspace may make in a month (each is charged to your SocialFetch account); "
+        "0 is no limit (still counted)",
+    )
     source_health_hours: int = Field(
         default=24,
         ge=0,

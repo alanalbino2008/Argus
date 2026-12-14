@@ -218,15 +218,21 @@ function sourceHealthCard(h) {
 }
 
 // 1.195.0: lookups in sources that charge per lookup, against each workspace's monthly limit.
+// 1.198.0: every source that charges per request, with each one's monthly limit per workspace.
 function paidUsageCard(u) {
-  const p = u.people_data;
-  if (!p.configured && !p.total) return "";
-  const limit = p.limit ? `${p.limit} per workspace` : "no limit";
-  const rows = p.workspaces.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Workspace</th><th>Lookups this month</th></tr></thead><tbody>
-    ${p.workspaces.map((w) => html`<tr><td>${w.name}</td><td>${w.lookups}${p.limit ? html` <span class="muted small">of ${p.limit}</span>` : ""}${p.limit && w.lookups >= p.limit ? html` <span class="pill warn">Limit reached</span>` : ""}</td></tr>`)}</tbody></table></div>`
-    : html`<p class="muted small">No lookups yet this month.</p>`;
-  return html`<div class="card card-pad" style="margin-bottom:16px"><h2>People Data Labs this month</h2>
-    <p class="muted small">${p.total} lookup${p.total === 1 ? "" : "s"} charged to your People Data Labs account since ${formatDate(p.since)}. Monthly limit: ${limit} (change it below). Only matches are counted: People Data Labs does not charge when it finds no one.</p>${rows}</div>`;
+  const sources = u.sources || [];
+  if (!sources.length) return "";
+  const unit = (p) => (p.provider === "people_data" ? "matches" : p.setting.endsWith("searches") ? "searches" : "lookups");
+  const most = (p) => {
+    if (!p.workspaces.length) return html`<span class="muted">None yet</span>`;
+    const [top, ...rest] = p.workspaces;
+    const reached = (w) => (p.limit && w.lookups >= p.limit ? html` <span class="pill warn">Limit reached</span>` : "");
+    return html`${top.name}: ${top.lookups}${reached(top)}${rest.length ? html`<details class="small"><summary>${rest.length} more</summary>${rest.map((w) => html`<div>${w.name}: ${w.lookups}${reached(w)}</div>`)}</details>` : ""}`;
+  };
+  return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Paid sources this month</h2>
+    <p class="muted small">Requests charged to your accounts with these sources since ${formatDate(sources[0].since)}. Each workspace has a monthly limit for each source (change it below); a workspace that reaches it is not sent to that source again until the next month. A request the source refused or that failed is not counted, and People Data Labs counts only matches.</p>
+    <div class="table-scroll"><table class="table"><thead><tr><th>Source</th><th>This month</th><th>Limit per workspace</th><th>Workspace that used most</th></tr></thead><tbody>
+    ${sources.map((p) => html`<tr><td>${p.name}${p.configured ? "" : html` <span class="muted small">(no key now)</span>`}</td><td>${p.total} ${unit(p)}</td><td>${p.limit ? p.limit : html`<span class="muted">No limit</span>`}</td><td>${most(p)}</td></tr>`)}</tbody></table></div></div>`;
 }
 
 async function viewSources() {

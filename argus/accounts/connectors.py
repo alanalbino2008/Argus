@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
+from argus.intel import paid_lookups
+
 COMPANIES_HOUSE = "https://api.company-information.service.gov.uk"
 WEB_SEARCH = "https://api.search.brave.com/res/v1"
 _COMPANY_NUMBER = re.compile(r"^[A-Z0-9]{8}$")
@@ -247,8 +249,34 @@ def _retry_after(resp: Any, attempt: int) -> float:
 
 
 async def call_source(http: Any, provider: str, name: str, params: dict[str, Any], key: str) -> dict[str, Any]:
-    """Run a lookup against the source itself with ``key`` (the operator's, or the customer's own)."""
-    url, query = build(provider, name, params)
+    """Run a lookup against the source itself with ``key`` (the operator's, or the customer's own).
+
+    A source that charges per request is counted against the scan's workspace first (``argus.intel.paid_lookups``):
+    a workspace that has used its month's requests is not asked again (402, as when the account has no credits),
+    and a request the source refused or that failed is not counted."""
+    url, query = build(provider, name, params)  # an invalid lookup is refused before anything is counted
+    if provider not in paid_lookups.LIMITS:
+        return await _call(http, provider, url, query, key)
+    limit = paid_lookups.limit_for(provider)
+    try:
+        reservation = await paid_lookups.reserve(provider, limit)
+    except paid_lookups.Refused as exc:
+        unit = "searches" if "search" in paid_lookups.LIMITS[provider] else "lookups"
+        raise ConnectError(402, f"{LABELS[provider]}: not asked, this workspace has used its {limit} {unit} "
+                                "for this month") from exc  # fmt: skip
+    except Exception as exc:  # the count could not be checked: not asked, rather than charged unchecked
+        raise ConnectError(503, f"{LABELS[provider]}: not asked, the monthly limit could not be checked "
+                                f"({type(exc).__name__})") from exc  # fmt: skip
+    charged = False
+    try:
+        answer = await _call(http, provider, url, query, key)
+        charged = True
+        return answer
+    finally:
+        await paid_lookups.settle(reservation, charged=charged)
+
+
+async def _call(http: Any, provider: str, url: str, query: dict[str, Any], key: str) -> dict[str, Any]:
     headers = {"Accept": "application/json", **_auth(provider, key)}
     for attempt in range(RETRIES_ON_429 + 1):
         await wait_turn(provider)

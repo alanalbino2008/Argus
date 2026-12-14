@@ -718,6 +718,9 @@ the addresses published on a website) and it follows the money.
 - **Tests that stall fail fast**: every test has a 120-second limit, so a stalled test fails, named and with
   its stack, instead of holding CI until the job is cancelled
   ([`docs/explained/192-test-time-limits.md`](docs/explained/192-test-time-limits.md)).
+- **Limits for every paid source**: Brave, Serper, SerpApi, TinEye, Whoxy and SocialFetch requests are counted for
+  each workspace, each with an optional monthly limit; the owner console shows the month's usage of every paid source
+  ([`docs/explained/193-paid-source-limits.md`](docs/explained/193-paid-source-limits.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

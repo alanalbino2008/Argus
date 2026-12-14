@@ -249,6 +249,11 @@ Free sources, no keys:
 * People Data Labs (commercial people data, under your own contract): `ARGUS_PDL_API_KEY` or the owner
   console (Data sources). It is used only for people whose investigator recorded a lawful basis. Each workspace
   may make `ARGUS_PDL_MONTHLY_LOOKUPS` lookups a month (default 100; 0 is no limit); only matches count.
+* Monthly limits for the other sources that charge per request, per workspace (0, the default, is no limit; the
+  requests are counted either way and shown in the owner console under Data sources): `ARGUS_BRAVE_MONTHLY_SEARCHES`,
+  `ARGUS_SERPER_MONTHLY_SEARCHES`, `ARGUS_SERPAPI_MONTHLY_SEARCHES`, `ARGUS_TINEYE_MONTHLY_SEARCHES`,
+  `ARGUS_WHOXY_MONTHLY_LOOKUPS` and `ARGUS_SOCIALFETCH_MONTHLY_LOOKUPS`, or the owner console. A web search
+  counts once against each engine it asks.
 * Source health: `ARGUS_SOURCE_HEALTH_HOURS` (default 24; 0 turns it off). Once a day each source is asked
   about a public figure's known records, and one that stops working shows in the owner console and the owner's
   alert email. Only public figures' names are sent; paid lookups (People Data Labs) are not checked.

@@ -173,14 +173,27 @@ async def source_health(request: Request):
 
 @router.get("/sources/usage")
 async def paid_source_usage(request: Request):
-    """This month's lookups in sources that charge per lookup (People Data Labs), and each workspace's limit."""
+    """This month's requests to the sources that charge per request, and each one's limit per workspace.
+
+    ``sources`` lists each source (People Data Labs, Brave, Serper, SerpApi, TinEye, Whoxy, SocialFetch) with its
+    key set or used this month; ``people_data`` is kept as it was in 1.195.0."""
+    from argus.intel import paid_lookups
+
     await require_owner(request)
     s = request.app.state.settings
-    month = await request.app.state.paid_lookups.month("people_data")
     names = {w["id"]: w.get("name") or w["id"] for w in await request.app.state.workspaces.list_all()}
-    for w in month["workspaces"]:
-        w["name"] = names.get(w["workspace_id"], w["workspace_id"])
-    return {"people_data": {**month, "limit": int(s.pdl_monthly_lookups or 0), "configured": bool(s.pdl_api_key)}}
+    out: dict[str, Any] = {"sources": []}
+    for provider, setting in paid_lookups.LIMITS.items():
+        month = await request.app.state.paid_lookups.month(provider)
+        for w in month["workspaces"]:
+            w["name"] = names.get(w["workspace_id"], w["workspace_id"])
+        usage = {**month, "provider": provider, "name": paid_lookups.NAMES[provider], "setting": setting,
+                 "limit": int(getattr(s, setting, 0) or 0), "configured": bool(getattr(s, paid_lookups.KEYS[provider]))}  # fmt: skip
+        if provider == "people_data":
+            out["people_data"] = usage
+        if usage["configured"] or usage["total"]:
+            out["sources"].append(usage)
+    return out
 
 
 @router.post("/sources/health/check")
