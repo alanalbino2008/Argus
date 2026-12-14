@@ -11,6 +11,11 @@
   - Accounts and web pages are not aged.
 - When one register backs up another, the reason gives the other record's year.
 
+### Fixed
+- A coverage-check test assumed its searches finish in a fixed order. With the 1.198.0 request counting they can
+  finish in any order, so the test now checks for the period search among all the requests. 1.198.0 and 1.199.0
+  are released as part of 1.200.0.
+
 ## [1.199.0] — Failing sources are paused in scans
 
 ### Added

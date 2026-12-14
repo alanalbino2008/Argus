@@ -247,8 +247,8 @@ def test_a_coverage_check_from_a_case(make_client, sources, monkeypatch):
     assert status[("current", "brave")] == ("answered", 2, [2021, 2021])
     assert status[("period", "brave")] == ("no_results", 0, None) and status[("news", "google news")][0] == "failed"
     assert status[("current", "bing")][0] == "not_asked" and status[("archive", "internet archive")] == ("no_results", 0, [2020, 2026])  # fmt: skip
-    sent = dict(sources.seen)
-    assert sent["/brave/web/search"]["freshness"] == "2019-01-01to2019-12-31"  # the period search, last
+    brave = [q.get("freshness") for path, q in sources.seen if path == "/brave/web/search"]
+    assert "2019-01-01to2019-12-31" in brave  # the period search (the searches run at once, in any order)
     note = next(i for i in c.get(f"/api/cases/{case['id']}").json()["items"] if i["id"] == out["item_id"])
     assert note["title"] == "Coverage: chair of Northfield Health Board in 2019"
     assert "- Brave Search (the current web; web pages online now): answered, 2 result(s), results dated 2021-2021." in note["body"]  # fmt: skip
