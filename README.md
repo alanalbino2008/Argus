@@ -712,6 +712,9 @@ the addresses published on a website) and it follows the money.
 - **People Data Labs limit**: each workspace may make a set number of People Data Labs lookups a month (100 by
   default); only matches count, and the owner console shows the month's usage by workspace
   ([`docs/explained/190-people-data-limit.md`](docs/explained/190-people-data-limit.md)).
+- **Recorded answers for sources**: `argus --record-source` saves a source's real requests and answers (never
+  its keys); the tests replay them to check each source against what the real sites return
+  ([`docs/explained/191-source-recordings.md`](docs/explained/191-source-recordings.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

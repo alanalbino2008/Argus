@@ -326,6 +326,66 @@ def _backup_password(confirm: bool) -> str:
     return password
 
 
+async def record_source_cli(name: str, probe: str | None, out: str | None) -> int:
+    """--record-source: run one source live and save its requests and answers."""
+    from pathlib import Path
+
+    from argus.core.models import EntityType
+    from argus.core.settings import get_settings
+    from argus.intel import source_recordings as R
+    from argus.intel.account_watch import client
+    from argus.intel.source_health import PROBES
+
+    default = PROBES.get(name)
+    kind = default.type if default else EntityType.PERSON
+    value = probe or (default.value if default else "")
+    if not value:
+        console.print(f"[red]Give --probe: {name} has no default search[/red]")
+        return 2
+    try:
+        async with client(get_settings(), None) as http:
+            recording = await R.record(name, kind, value, http)
+    except R.RecordingError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return 2
+    path = Path(out or f"{name}.recording.json.gz")
+    R.save(path, recording)
+    console.print(f"Recorded {len(recording['exchanges'])} requests for {name} ({value}): it found "
+                  f"{recording['found_then']} then. Saved to {path}")  # fmt: skip
+    for error in recording["errors_then"]:
+        console.print(f"[yellow]  {error}[/yellow]")
+    return 0
+
+
+async def replay_source_cli(path: str) -> int:
+    """--replay-source: what a source finds in a recording."""
+    from pathlib import Path
+
+    from argus.intel import source_recordings as R
+
+    try:
+        recording = R.load(Path(path))
+        result = await R.replay(recording)
+    except R.RecordingError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return 2
+    entity = result["entity"]
+    console.print(f"{recording['module']} on {recording['value']} (recorded {recording.get('recorded_at')}, "
+                  f"Argus {recording.get('argus')}): {R.found_count(result)} found")  # fmt: skip
+    for found in result["found"]:
+        console.print(f"  {found.type.value}: {found.label or found.value}")
+    for field, value in entity.metadata.items():
+        if isinstance(value, list):
+            for item in value:
+                about = item.get("about") if isinstance(item, dict) else item
+                console.print(f"  {field}: {about}")
+    for error in result["errors"]:
+        console.print(f"[yellow]  {error}[/yellow]")
+    for missed in result["missed"]:
+        console.print(f"[yellow]  not in the recording: {missed}[/yellow]")
+    return 0
+
+
 def backup_cli(args: argparse.Namespace) -> int:
     """argus --backup-to / --backup-check / --backup-restore (password: ARGUS_BACKUP_PASSWORD, or asked)."""
     from argus.core.settings import get_settings
@@ -720,6 +780,20 @@ def cli_entrypoint():
     parser.add_argument(
         "--compare-out", metavar="FILE", help="With --compare-leads: write the report (Markdown, and JSON beside it)"
     )
+    parser.add_argument(
+        "--record-source",
+        metavar="SOURCE",
+        help="Run one source (e.g. podcasts) against the live site and save every request and answer, then exit",
+    )
+    parser.add_argument(
+        "--probe", metavar="VALUE", help="With --record-source: what to search for (default: its health-check figure)"
+    )
+    parser.add_argument(
+        "--recording", metavar="FILE", help="With --record-source: where to save it (default: SOURCE.recording.json.gz)"
+    )
+    parser.add_argument(
+        "--replay-source", metavar="FILE", help="Replay a source recording and print what the source finds, then exit"
+    )
     parser.add_argument("--verify-report", metavar="FILE", help="Check a signed case report, then exit")
     parser.add_argument("--verify-audit", metavar="FILE", help="Check an audit log export (JSON Lines), then exit")
     parser.add_argument("--preflight", action="store_true",
@@ -742,6 +816,10 @@ def cli_entrypoint():
     if args.compare_leads:
         raise SystemExit(compare_leads_cli(args.compare_leads, args.cassette, replay=args.replay, budget=args.budget,
                                            out=args.compare_out))  # fmt: skip
+    if args.record_source:
+        raise SystemExit(asyncio.run(record_source_cli(args.record_source, args.probe, args.recording)))
+    if args.replay_source:
+        raise SystemExit(asyncio.run(replay_source_cli(args.replay_source)))
     if args.verify_report:
         raise SystemExit(verify_report_cli(args.verify_report, args.report_key))
     if args.verify_audit:

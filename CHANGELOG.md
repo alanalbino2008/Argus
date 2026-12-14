@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.196.0] — Recorded answers for sources
+
+### Added
+- **`argus --record-source SOURCE`** runs one source against the live site and saves every request it made and
+  every answer it got (gzipped JSON). By default it searches for the public figure the daily health check uses;
+  `--probe` searches for someone else and `--recording FILE` sets where to save it.
+  - Keys are never saved. Query parameters and headers that carry one are left out, and requests are matched
+    without them.
+  - Only what the source read is kept.
+- **`argus --replay-source FILE`** prints what the source finds in a recording, and any request it made that is
+  not in the recording.
+- **Tests on real answers**: recordings of the App Store, the podcast directory and feed, GitLab and the Electoral
+  Commission are replayed in the tests. Each must find what it found live.
+
+### Notes
+- The FAA register and PatentsView could not be reached where this release was built. Record them with
+  `argus --record-source` where they can be reached (see `docs/explained/191-source-recordings.md`).
+
 ## [1.195.0] — A monthly limit on People Data Labs lookups
 
 ### Added
