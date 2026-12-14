@@ -706,6 +706,9 @@ the addresses published on a website) and it follows the money.
 - **Source health**: each day the sources are asked about a public figure's known records; one that turns quiet
   or failing two days running is a problem in the owner console and in the owner's alert email
   ([`docs/explained/188-source-health.md`](docs/explained/188-source-health.md)).
+- **Records that back each other up**: a record whose town (with its state), employer or phone number another
+  independent register also gives counts for more; data brokers never count as the second source
+  ([`docs/explained/189-record-corroboration.md`](docs/explained/189-record-corroboration.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

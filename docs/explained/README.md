@@ -187,3 +187,4 @@ designed that way, and how it was tested. Newest last.
 | 186 | [Commercial people data, with a recorded lawful basis](186-people-data.md) |
 | 187 | [Hardening the new sources](187-source-hardening.md) |
 | 188 | [Source health: noticing a source that stops working](188-source-health.md) |
+| 189 | [Records that back each other up](189-record-corroboration.md) |

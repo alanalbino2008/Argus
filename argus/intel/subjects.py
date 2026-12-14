@@ -706,21 +706,32 @@ def fair_share(items: list[tuple[str, Any]], *, total: int) -> list[tuple[str, A
     return [items[i] for i in sorted(keep)]
 
 
+RECORD_LISTS = (  # (the person's metadata list, the label when a record gives none, the module that fills it)
+    ("insolvency_notices", "Insolvency notice", "gazette_insolvency"),
+    ("court_cases", "Court case", "court_records"),
+    ("professional_records", "Professional register", "professional_registers"),
+    ("donations", "Political donation", "political_donations"),
+    ("patents", "Patents", "patents_trademarks"),
+    ("aircraft", "Aircraft", "aircraft_owners"),
+    ("apps", "App developer", "app_publishers"),
+    ("podcasts", "Podcast", "podcasts"),
+    ("people_data", "People data", "people_data"),
+)
+
+
 def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id: str) -> list[dict[str, Any]]:
-    """Insolvency notices and court cases in the person's name: each a record to check."""
+    """Insolvency notices, court cases and register entries in the person's name: each a record to check."""
     md = entity.metadata or {}
+    items: list[tuple[str, Any]] = []
+    sources: dict[int, str] = {}
+    for field, fallback, module in RECORD_LISTS:
+        for r in md.get(field) or []:
+            if not isinstance(r, dict):
+                continue
+            label = fallback if field in ("insolvency_notices", "court_cases") else str(r.get("register") or fallback)
+            sources[id(r)] = module
+            items.append((label, r))
     out = []
-    items = [("Insolvency notice", n) for n in md.get("insolvency_notices") or []]
-    items += [("Court case", c) for c in md.get("court_cases") or []]
-    items += [(str(r.get("register") or "Professional register"), r) for r in md.get("professional_records") or []
-              if isinstance(r, dict)]  # fmt: skip
-    items += [(str(r.get("register") or "Political donation"), r) for r in md.get("donations") or []
-              if isinstance(r, dict)]  # fmt: skip
-    items += [(str(r.get("register") or "Patents"), r) for r in md.get("patents") or [] if isinstance(r, dict)]
-    items += [(str(r.get("register") or "Aircraft"), r) for r in md.get("aircraft") or [] if isinstance(r, dict)]
-    items += [(str(r.get("register") or "App developer"), r) for r in md.get("apps") or [] if isinstance(r, dict)]
-    items += [(str(r.get("register") or "Podcast"), r) for r in md.get("podcasts") or [] if isinstance(r, dict)]
-    items += [(str(r.get("register") or "People data"), r) for r in md.get("people_data") or [] if isinstance(r, dict)]
     for label, item in fair_share(items, total=MAX_RECORDS):
         if not isinstance(item, dict):
             continue
@@ -732,7 +743,8 @@ def _record_candidates(entity: Entity, search: dict[str, Any], investigation_id:
         out.append({
             "id": candidate_id(key), "key": key, "kind": "record", "value": value,
             "label": f"{label}: {about[:120]}{f' ({when})' if when else ''}", "platform": "",
-            "url": url or None, "grade": "possible", "avatar_hash": None, "source": entity.source_module,
+            "url": url or None, "grade": "possible", "avatar_hash": None,
+            "source": sources.get(id(item)) or entity.source_module,
             "facts": _trim({"display_name": entity.value, "bio": f"{about} {item.get('summary') or ''}".strip(),
                             "date": when, "record": label,
                             "court": item.get("court"), "type": item.get("type"),
@@ -799,10 +811,81 @@ def merge(existing: dict[str, dict[str, Any]], found: list[dict[str, Any]], *, s
 def rescore(candidates: dict[str, dict[str, Any]], known: dict[str, Any]) -> None:
     shared = cluster_reasons({"candidates": candidates})
     same_hours, other_hours = activity_reasons(candidates)
+    registers = record_reasons(candidates)
     for cand in candidates.values():
         if cand.get("status") == "open":
-            extra = [*shared.get(cand["id"], []), *same_hours.get(cand["id"], [])]
+            extra = [*shared.get(cand["id"], []), *same_hours.get(cand["id"], []), *registers.get(cand["id"], [])]
             cand.update(score(cand, known, extra=extra, against=other_hours.get(cand["id"])))
+
+
+US_STATES = {
+    "alabama": "al", "alaska": "ak", "arizona": "az", "arkansas": "ar", "california": "ca", "colorado": "co",
+    "connecticut": "ct", "delaware": "de", "district of columbia": "dc", "florida": "fl", "georgia": "ga",
+    "hawaii": "hi", "idaho": "id", "illinois": "il", "indiana": "in", "iowa": "ia", "kansas": "ks", "kentucky": "ky",
+    "louisiana": "la", "maine": "me", "maryland": "md", "massachusetts": "ma", "michigan": "mi", "minnesota": "mn",
+    "mississippi": "ms", "missouri": "mo", "montana": "mt", "nebraska": "ne", "nevada": "nv", "new hampshire": "nh",
+    "new jersey": "nj", "new mexico": "nm", "new york": "ny", "north carolina": "nc", "north dakota": "nd",
+    "ohio": "oh", "oklahoma": "ok", "oregon": "or", "pennsylvania": "pa", "rhode island": "ri",
+    "south carolina": "sc", "south dakota": "sd", "tennessee": "tn", "texas": "tx", "utah": "ut", "vermont": "vt",
+    "virginia": "va", "washington": "wa", "west virginia": "wv", "wisconsin": "wi", "wyoming": "wy",
+}  # fmt: skip
+COMPANY_SUFFIX = re.compile(r"\b(?:inc|incorporated|llc|llp|ltd|limited|corp|corporation|co|company|plc|gmbh|lp)\b")
+BROKER_RECORD = "Commercial people data"  # compiled from registers like these: never an independent second source
+
+
+def _record_place(facts: dict[str, Any]) -> str:
+    """ "akron, oh" from a record's town and state; "" unless it gives both (a town alone is too common)."""
+    parts = [p.strip().lower() for p in str(facts.get("location") or "").split(",")]
+    if len(parts) < 2 or len(parts[0]) < 2 or not parts[1]:
+        return ""
+    return f"{parts[0]}, {US_STATES.get(parts[1], parts[1])}"
+
+
+def _record_company(facts: dict[str, Any]) -> str:
+    name = COMPANY_SUFFIX.sub(" ", re.sub(r"[^\w\s]", " ", str(facts.get("company") or "").lower()))
+    name = " ".join(name.split())
+    return name if len(name) >= 3 else ""
+
+
+def _record_phone(facts: dict[str, Any]) -> str:
+    digits = re.sub(r"\D", "", str(facts.get("public_phone") or ""))
+    return digits[-10:] if len(digits) >= 8 else ""
+
+
+def record_reasons(candidates: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
+    """For each open record: the town (with its state), employer or phone that a record from another, independent
+    source also gives. Records from the same source (one register's entries, or one module's registers, which can
+    share their data) never back each other up, and a data broker's record never backs up anything: brokers
+    compile the very registers it would be checked against. A broker's record can be backed up by a register."""
+    records = [c for c in candidates.values() if c.get("kind") == "record" and c.get("status") in ("open", "confirmed")]
+    records.sort(key=lambda c: c.get("status") != "confirmed")  # a confirmed record is the better reason
+    out: dict[str, list[str]] = {}
+    for cand in records:
+        if cand.get("status") != "open":
+            continue
+        facts = cand.get("facts") or {}
+        reasons = []
+        for what, read in (("town", _record_place), ("employer", _record_company), ("phone number", _record_phone)):
+            value = read(facts)
+            if not value:
+                continue
+            for other in records:
+                theirs = other.get("facts") or {}
+                if (
+                    other is cand
+                    or other.get("source") == cand.get("source")
+                    or str(theirs.get("record") or "").startswith(BROKER_RECORD)
+                    or read(theirs) != value
+                ):
+                    continue  # fmt: skip
+                shown = {"town": theirs.get("location"), "employer": theirs.get("company"),
+                         "phone number": theirs.get("public_phone")}[what]  # fmt: skip
+                who = "a confirmed record" if other.get("status") == "confirmed" else "another register"
+                reasons.append(f"{who} gives the same {what} ({shown}: {theirs.get('record') or 'a record'})")
+                break
+        if reasons:
+            out[cand["id"]] = reasons
+    return out
 
 
 def confirmed_hours(candidates: dict[str, dict[str, Any]]) -> dict[str, Any] | None:

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.194.0] — Records that back each other up
+
+### Added
+- **Records from independent registers back each other up.** A record counts for more, with the reason shown,
+  when a record from another source gives the same:
+  - town and state (for example Akron, OH, from the aircraft register and from a donation);
+  - employer (ignoring endings such as Inc or LLC);
+  - phone number.
+- Records from the same source never back each other up. A data broker's record never backs anything up, but
+  registers can back up what a broker's record says. Rejected records count for nothing.
+
+### Fixed
+- Each record now carries the source that found it, not the source of the person it was found on.
+
 ## [1.193.0] — Source health
 
 ### Added
