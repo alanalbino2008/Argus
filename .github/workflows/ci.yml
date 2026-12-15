@@ -134,12 +134,13 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: argus
-      - name: Install the chart (2 replicas + a worker + PostgreSQL, network policies, read-only pods)
+      - name: Install the chart (2 replicas + a worker + a scheduler + PostgreSQL, network policies, read-only pods)
         run: |
           kind load docker-image argus:ci --name argus
           helm install argus deploy/helm/argus \
             --set image.repository=argus --set image.tag=ci --set image.pullPolicy=Never \
             --set workers.enabled=true --set workers.replicas=1 \
+            --set scheduler.enabled=true --set scheduler.replicas=1 \
             --wait --timeout 6m
           kubectl get pods -o wide
           # A clean install has no crash-restarts (startup races between replicas would show here).
@@ -147,6 +148,11 @@ jobs:
             -o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.restartCount}{"\n"}{end}{range .status.initContainerStatuses[*]}{.restartCount}{"\n"}{end}{end}' \
             | awk '{s+=$1} END {print s+0}')
           echo "container restarts: $restarts"; test "$restarts" -eq 0
+          # The scheduler pod is elected to run the scheduled checks (the web pods stand aside).
+          for i in $(seq 1 30); do
+            kubectl logs deployment/argus-scheduler | grep -q "now runs the scheduled checks" && break; sleep 2
+          done
+          kubectl logs deployment/argus-scheduler | grep "now runs the scheduled checks"
       - name: helm test (healthy, database reachable, traffic reaches several replicas)
         run: helm test argus --logs
       - name: Rolling restart under traffic (probed from inside the cluster, through the Service)
