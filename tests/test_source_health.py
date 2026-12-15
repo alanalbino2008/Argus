@@ -122,6 +122,17 @@ def run(c, now):
     return c.portal.call(lambda: c.app.state.source_health.run(now, http=object()))
 
 
+def wait_for_job(c, job_id, seconds=20.0):
+    import time
+
+    until = time.monotonic() + seconds
+    while True:
+        job = c.get(f"/api/owner/console/jobs/{job_id}").json()
+        if job["status"] not in ("queued", "running") or time.monotonic() > until:
+            return job
+        time.sleep(0.05)
+
+
 def check(c):
     return c.portal.call(c.app.state.source_health.check)
 
@@ -170,9 +181,11 @@ def test_in_the_owner_console(console, clock):  # noqa: F811
     assert c.post("/api/owner/console/sources/health/check").status_code == 401
     sign_in(c, clock, secret)
     assert c.get("/api/owner/console/sources/health").json()["sources"] == []
-    done = c.post("/api/owner/console/sources/health/check")
-    assert done.status_code == 200
-    rows = done.json()["sources"]
+    asked = c.post("/api/owner/console/sources/health/check")
+    assert asked.status_code == 202  # 1.201.0: a queued job, run by the worker
+    job = wait_for_job(c, asked.json()["job"]["id"])
+    assert job["status"] == "done" and job["result"] == {"checked": 3, "failing": 1, "working": 1}
+    rows = c.get("/api/owner/console/sources/health").json()["sources"]
     assert [(r["name"], r["status"]) for r in rows] == [
         ("refused", "failing"),
         ("finds", "working"),

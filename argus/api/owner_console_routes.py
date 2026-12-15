@@ -126,6 +126,12 @@ async def health(app: Any) -> list[dict[str, str]]:
     sources = getattr(app.state, "source_health", None)
     if sources is not None and (check := await sources.check()) is not None:
         checks.append(_check(check["name"], check["status"], check["detail"], check.get("fix", "")))
+    jobs = getattr(app.state, "jobs", None)
+    if jobs is not None:
+        from argus.jobs.queue import health as jobs_health
+
+        line = jobs_health(await jobs.summary())
+        checks.append(_check(line["name"], line["status"], line["detail"], line.get("fix", "")))
     running = {t.get_name() for t in asyncio.all_tasks() if not t.done()}
     for task, label in BACKGROUND.items():
         if task == "monitor-scheduler" and not s.monitors_enabled:
@@ -196,17 +202,67 @@ async def paid_source_usage(request: Request):
     return out
 
 
-@router.post("/sources/health/check")
+@router.post("/sources/health/check", status_code=202)
 async def check_sources_now(request: Request):
-    """Check every data source now (a minute or two), rather than waiting for the daily check."""
+    """Check every data source now (a minute or two), rather than waiting for the daily check. 1.201.0: the
+    check runs as a queued job; the answer is the job, to follow at ``/jobs/{id}``."""
+    from argus.jobs.handlers import SOURCE_HEALTH_CHECK
+    from argus.jobs.worker import defaults
+
     await require_owner(request)
+    queue = request.app.state.jobs
+    running = await queue.active(SOURCE_HEALTH_CHECK)
+    if running:
+        return {"job": running}  # already asked for: the same check
     sources = request.app.state.source_health
     last = (await sources.state()).get("last_run")
     if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) < timedelta(minutes=5):
         raise HTTPException(429, "The sources were checked less than 5 minutes ago")
-    await sources.run()
-    await audit(request, OWNER, "owner.source_health_check", "sources")
-    return await sources.summary()
+    queued = await queue.enqueue(SOURCE_HEALTH_CHECK, requested_by="owner", **defaults(SOURCE_HEALTH_CHECK))
+    await audit(request, OWNER, "owner.source_health_check", "sources", details={"job": queued["id"]})
+    return {"job": queued}
+
+
+@router.get("/jobs")
+async def console_jobs(request: Request):
+    """Background work: jobs waiting, running and finished by kind, the workers taking them, recent failures."""
+    await require_owner(request)
+    summary = await request.app.state.jobs.summary()
+    return {**summary, "role": request.app.state.settings.role}
+
+
+@router.get("/jobs/{job_id}")
+async def console_job(job_id: str, request: Request):
+    await require_owner(request)
+    found = await request.app.state.jobs.get(job_id)
+    if found is None:
+        raise HTTPException(404, "No such job")
+    return found
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def console_job_cancel(job_id: str, request: Request):
+    """Cancel a waiting job, or ask a running one to stop."""
+    await require_owner(request)
+    status = await request.app.state.jobs.cancel(job_id)
+    if status is None:
+        raise HTTPException(404, "No such job")
+    await audit(request, OWNER, "owner.job_cancel", job_id, details={"status": status})
+    return await request.app.state.jobs.get(job_id)
+
+
+@router.post("/jobs/{job_id}/retry")
+async def console_job_retry(job_id: str, request: Request):
+    """Run a failed, dead or cancelled job again."""
+    await require_owner(request)
+    retried = await request.app.state.jobs.retry(job_id)
+    if retried is None:
+        raise HTTPException(404, "No such job")
+    if not retried:
+        status = (await request.app.state.jobs.get(job_id) or {}).get("status")
+        raise HTTPException(409, f"Only a failed, dead or cancelled job can be retried (this one is {status})")
+    await audit(request, OWNER, "owner.job_retry", job_id)
+    return await request.app.state.jobs.get(job_id)
 
 
 @router.get("/ai-usage")

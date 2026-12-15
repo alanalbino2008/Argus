@@ -747,6 +747,12 @@ class Settings(BaseSettings):
         default_factory=lambda: os.environ.get("HOSTNAME") or socket.gethostname(),
         description="Name of this replica (Kubernetes: the pod name). Recorded as the owner of the scans it runs.",
     )
+    role: Literal["all", "api", "worker"] = Field(
+        default="all",
+        description="What this process does: all (the website, the API, background checks and queued jobs), "
+        "api (no queued jobs: separate workers run them), or worker (queued jobs only; started with argus --worker)",
+    )
+    worker_concurrency: int = Field(default=4, ge=1, le=64, description="Queued jobs one worker process runs at once")
     auto_migrate: bool = Field(
         default=True,
         description="Apply database migrations at startup. Kubernetes runs them once in a Job instead (false).",

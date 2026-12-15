@@ -194,3 +194,4 @@ designed that way, and how it was tested. Newest last.
 | 193 | [Monthly limits for every paid source](193-paid-source-limits.md) |
 | 194 | [Failing sources are paused in scans](194-source-pausing.md) |
 | 195 | [Older records count for less](195-record-age.md) |
+| 196 | [Durable background jobs and worker processes](196-job-queue.md) |

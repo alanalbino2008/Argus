@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.201.0] — Durable background jobs and worker processes
+
+The first step of Argus 2.0's platform work: background work moves from tasks inside one process to a queue in
+the database.
+
+### Added
+- **A job queue in the database.** Work asked for in the background is saved as a job before it runs, so a
+  restart or a crash never loses it.
+  - A worker takes a job with a lease and renews it while it runs. If the worker dies, the job is queued again
+    for another worker.
+  - A failed job is tried again after 10 s, then 20 s, 40 s and so on (up to an hour), then marked as given up.
+  - With several workers, no job is ever taken twice (PostgreSQL `SKIP LOCKED`), and a workspace with many jobs
+    running does not hold up the others.
+  - A job asked for twice with the same key is queued once.
+  - Finished jobs are kept for a week, failed ones for a month.
+- **Worker processes.** `ARGUS_ROLE` (`all`, `api` or `worker`) and `argus --worker` split the website from the
+  processes that run jobs. `ARGUS_WORKER_CONCURRENCY` (default 4) is how many jobs a worker runs at once. The
+  default, `all`, works as before.
+- **Owner console → Background work**: jobs waiting, running and failed, the workers and when each was last
+  seen, with Retry and Stop. The Overview's health checks include background work.
+
+### Changed
+- **Data sources → Check now** runs as a queued job. The button waits for it and reports when every source has
+  been checked; `POST /api/owner/console/sources/health/check` answers 202 with the job, to follow at
+  `/api/owner/console/jobs/{id}`.
+
 ## [1.200.0] — Older records count for less
 
 ### Changed

@@ -566,6 +566,20 @@ Replicas share nothing but PostgreSQL:
 | Two pods append to the tamper-evident audit log | A transaction-scoped **advisory lock** keeps the hash chain linear |
 | Two pods start at once and migrate | An **advisory lock** serialises migrations |
 | The concurrent-scan cap | Counted across the cluster (live heartbeats), not per pod |
+| Background work asked for on one pod (1.201.0) | It is a **job** in the `jobs` table. A worker claims it with a lease (`FOR UPDATE SKIP LOCKED`), renews the lease while it runs, and gives it back if it is stopped; a job whose worker vanishes is queued again for another |
+
+**Roles (1.201.0).** `ARGUS_ROLE` says what a process does:
+
+* `all` (the default): the website, the API, the scheduled background checks, and a worker for queued jobs.
+  One process is a complete server, as before.
+* `api`: everything except the worker. Use it when separate worker processes run the jobs.
+* `worker`: queued jobs only (no website, no scheduled checks). Start it with `argus --worker`; it stops on
+  SIGTERM, finishing or giving back the jobs it is running. Separate workers need PostgreSQL.
+
+`ARGUS_WORKER_CONCURRENCY` (default 4) is how many jobs one worker runs at once. **Owner console → Background
+work** shows the jobs waiting, running and failed, and every worker. The Overview's health checks warn when jobs
+wait with no worker running. For now the queued work is the owner's "Check now" for data sources; scans move to
+workers in a later release.
 
 Per-key rate limits are enforced per pod: scan launches (`ARGUS_SCANS_PER_MINUTE`) and API
 requests (`ARGUS_API_REQUESTS_PER_MINUTE`, `config.apiRequestsPerMinute`). The effective limit is

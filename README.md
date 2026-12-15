@@ -727,6 +727,10 @@ the addresses published on a website) and it follows the money.
 - **Older records count for less**: a register record 10 or more years old scores 10 points less, 20 or more
   years old 20 less, and says how old it is; age is never a conflict
   ([`docs/explained/195-record-age.md`](docs/explained/195-record-age.md)).
+- **Durable background jobs**: work asked for in the background waits in a queue in the database, so a restart
+  never loses it; failed jobs are retried with a growing wait, and the owner console shows workers, waiting,
+  running and failed jobs. `ARGUS_ROLE` splits the website from separate `argus --worker` processes
+  ([`docs/explained/196-job-queue.md`](docs/explained/196-job-queue.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

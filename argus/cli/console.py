@@ -710,6 +710,11 @@ def cli_entrypoint():
     parser.add_argument("--export-json", help="Export investigation graph as JSON file")
     parser.add_argument("--export-csv", help="Export relationships as Maltego CSV format")
     parser.add_argument("--serve", action="store_true", help="Launch the interactive Web Dashboard & API server")
+    parser.add_argument(
+        "--worker",
+        action="store_true",
+        help="Run a worker: take queued background jobs from the database and run them (no web server)",
+    )
     parser.add_argument("--port", type=int, default=8000, help="Web server port (default: 8000)")
     parser.add_argument("--host", default="127.0.0.1", help="Web server host (default: 127.0.0.1)")
     parser.add_argument(
@@ -861,6 +866,14 @@ def cli_entrypoint():
     if args.create_api_key:
         asyncio.run(create_api_key_cli(args.create_api_key, args.role))
         return
+
+    if args.worker:
+        from argus.jobs.runner import run_worker
+
+        os.environ["ARGUS_ROLE"] = "worker"
+        console.print(BANNER)
+        console.print("[bold cyan]Starting an Argus worker: it runs queued background jobs until stopped[/bold cyan]")
+        raise SystemExit(asyncio.run(run_worker()))
 
     if args.serve or (not args.target and "--serve" in sys.argv):
         import uvicorn

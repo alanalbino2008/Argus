@@ -1272,6 +1272,54 @@ class EvidenceCustodyRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
+class JobRow(Base):
+    """One piece of background work in the durable queue (1.201.0). A worker claims it with a lease and renews
+    the lease while it runs: work whose worker stops renewing is put back for another worker, so nothing is
+    lost when a process dies. ``idempotency_key`` keeps a job asked for twice from being queued twice."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        Index("ix_jobs_ready", "status", "run_after", "priority"),
+        Index("ix_jobs_workspace", "workspace_id", "status"),
+        Index("ix_jobs_finished", "finished_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(64))
+    workspace_id: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    payload: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="jobs.payload"))
+    result: Mapped[dict[str, Any] | None] = mapped_column(EncryptedJSON(label="jobs.result"), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued|running|done|failed|dead|cancelled
+    priority: Mapped[int] = mapped_column(Integer, default=100)  # lower runs first
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    requested_by: Mapped[str] = mapped_column(String(128), default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(1000), default="", server_default="")
+
+
+class JobWorkerRow(Base):
+    """A process taking work from the queue, and when it was last seen, for the owner console."""
+
+    __tablename__ = "job_workers"
+
+    id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    host: Mapped[str] = mapped_column(String(128))
+    role: Mapped[str] = mapped_column(String(16))
+    kinds: Mapped[list[str]] = mapped_column(JSON)
+    concurrency: Mapped[int] = mapped_column(Integer, default=1)
+    running: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 

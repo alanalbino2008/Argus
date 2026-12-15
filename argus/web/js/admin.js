@@ -130,7 +130,7 @@ function renderConfirm() {
 
 // ------------------------------------------------------------------ the console
 const TABS = [["overview", "Overview"], ["payments", "Payments"], ["email", "Email"], ["accounts", "Accounts & plans"],
-  ["sources", "Data sources"], ["ai", "AI analyst"], ["legal", "Legal"], ["status", "Status page"], ["alerts", "Alerts"], ["security", "Security"], ["activity", "Activity"]];
+  ["sources", "Data sources"], ["ai", "AI analyst"], ["jobs", "Background work"], ["legal", "Legal"], ["status", "Status page"], ["alerts", "Alerts"], ["security", "Security"], ["activity", "Activity"]];
 const STATUS = { ok: ["ok", "Working"], warn: ["warn", "Check"], error: ["critical", "Problem"], off: ["", "Off"] };
 
 function shell(content) {
@@ -237,6 +237,48 @@ function paidUsageCard(u) {
 async function viewSources() {
   const [health, usage] = await Promise.all([call("GET", "/api/owner/console/sources/health"), call("GET", "/api/owner/console/sources/usage"), loadConfig()]);
   shell(html`${sourceHealthCard(health)}${paidUsageCard(usage)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
+}
+
+// 1.201.0: the durable job queue: what is waiting, running and failed, and the workers taking the work.
+const JOB_KINDS = { "source_health.check": "Data source check" };
+const JOB_STATUS = { queued: ["", "Waiting"], running: ["ok", "Running"], done: ["ok", "Done"], failed: ["critical", "Failed"], dead: ["critical", "Gave up"], cancelled: ["", "Cancelled"] };
+const jobKind = (k) => JOB_KINDS[k] || k;
+const jobPill = (s) => { const [cls, label] = JOB_STATUS[s] || ["", s]; return html`<span class="pill ${cls}">${label}</span>`; };
+
+async function viewJobs() {
+  const d = await call("GET", "/api/owner/console/jobs");
+  const c = d.counts;
+  const roleNote = d.role === "api" ? " This server runs no jobs itself (ARGUS_ROLE=api): workers started with argus --worker run them." : "";
+  const workers = d.workers.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Worker</th><th>Runs</th><th>Busy</th><th>Last seen</th></tr></thead><tbody>
+    ${d.workers.map((w) => html`<tr><td>${w.id}<div class="muted small">${w.role === "all" ? "Web server and worker" : "Worker"}</div></td><td class="small">${w.kinds.map(jobKind).join(", ") || "—"}</td>
+      <td>${w.running} of ${w.concurrency}</td><td class="small">${w.live ? timeAgo(w.seen_at) : html`<span class="pill warn">Stopped</span> ${timeAgo(w.seen_at)}`}</td></tr>`)}</tbody></table></div>`
+    : html`<p class="muted small">No worker has started yet.</p>`;
+  const jobRow = (j, actions) => html`<tr><td>${jobKind(j.kind)}<div class="muted small">${j.id}</div></td><td>${jobPill(j.status)}${j.cancel_requested ? html` <span class="muted small">stopping…</span>` : ""}</td>
+    <td class="small">${j.attempts} of ${j.max_attempts}</td><td class="small">${formatDate(j.finished_at || j.started_at || j.created_at)}</td>
+    <td class="small">${j.last_error || "—"}</td><td class="actions">${actions}</td></tr>`;
+  const head = html`<thead><tr><th>Job</th><th>Status</th><th>Attempts</th><th>When</th><th>Last error</th><th><span class="sr-only">Actions</span></th></tr></thead>`;
+  const running = d.running.length ? html`<div class="table-scroll"><table class="table">${head}<tbody>${d.running.map((j) => jobRow(j, j.cancel_requested ? "" : html`<button class="btn sm ghost danger" data-act="job-cancel" data-id="${j.id}">Stop</button>`))}</tbody></table></div>`
+    : html`<p class="muted small">Nothing is running.</p>`;
+  const failures = d.failures.length ? html`<div class="table-scroll"><table class="table">${head}<tbody>${d.failures.map((j) => jobRow(j, html`<button class="btn sm" data-act="job-retry" data-id="${j.id}">Retry</button>`))}</tbody></table></div>`
+    : html`<p class="muted small">No failed jobs. That's good news.</p>`;
+  shell(html`<div class="card card-pad" style="margin-bottom:16px"><div class="card-head wrap"><div><h2>Background work</h2>
+    <p class="muted small">Work that runs after you ask for it (for now, the data source check) waits in a queue in the database, so it is not lost if a server restarts. A job that fails is tried again after a short wait, then shown below.${roleNote}</p></div>
+    <button class="btn sm" type="button" data-act="refresh-jobs">Refresh</button></div>
+    <dl class="kv"><dt>Waiting</dt><dd>${c.queued}${c.queued && d.oldest_wait_seconds > 60 ? html` <span class="muted small">(oldest for ${Math.round(d.oldest_wait_seconds / 60)} min)</span>` : ""}</dd>
+      <dt>Running</dt><dd>${c.running}</dd><dt>Done (last 7 days)</dt><dd>${c.done}</dd><dt>Failed</dt><dd>${c.failed + c.dead}</dd><dt>Cancelled</dt><dd>${c.cancelled}</dd></dl></div>
+    <div class="card card-pad" style="margin-bottom:16px"><h2>Workers</h2>${workers}</div>
+    <div class="card card-pad" style="margin-bottom:16px"><h2>Running now</h2>${running}</div>
+    <div class="card card-pad"><h2>Failed</h2>${failures}</div>`);
+}
+
+// Wait for a queued job to finish (polling, as live job events arrive in a later release).
+async function waitForJob(id, { every = 1500, limit = 15 * 60 * 1000 } = {}) {
+  const until = Date.now() + limit;
+  for (;;) {
+    const j = await call("GET", `/api/owner/console/jobs/${encodeURIComponent(id)}`);
+    if (!["queued", "running"].includes(j.status) || Date.now() > until) return j;
+    await new Promise((r) => setTimeout(r, every));
+  }
 }
 
 async function viewAlerts() {
@@ -365,6 +407,7 @@ const VIEWS = {
   accounts: viewAccounts,
   sources: viewSources,
   ai: viewAi,
+  jobs: viewJobs,
   status: viewStatus,
   legal: () => viewSection("legal", "Legal documents", "Your Terms of Service, Privacy Policy, Acceptable Use Policy, Refunds, Data Processing Agreement and Subprocessors, written for how Argus works and filled in with your details. They're a starting point, not legal advice: have a lawyer review them before you rely on them. Publish them by setting a version date, and change the date whenever they change.",
     html`<div class="small" style="display:flex;gap:10px;flex-wrap:wrap">${["terms", "privacy", "acceptable-use", "refunds", "dpa", "subprocessors"].map((d) => html`<a href="/legal/${d}" target="_blank" rel="noopener">${d.replace("-", " ")} ↗</a>`)}</div>`),
@@ -510,12 +553,21 @@ on(root, "click", "[data-act]", async (_e, b) => {
     b.disabled = true;
     b.textContent = "Checking…";
     try {
-      await call("POST", "/api/owner/console/sources/health/check");
-      toast("Every source was checked", "success");
+      const { job } = await call("POST", "/api/owner/console/sources/health/check");
+      const done = await waitForJob(job.id);
+      if (done.status === "done") toast("Every source was checked", "success");
+      else if (["queued", "running"].includes(done.status)) toast("The check is still running: see Background work", "info", 6000);
+      else toast(`The check did not finish: ${done.last_error || done.status}`, "error", 8000);
     } finally {
       await show("sources");
     }
   });
+  if (act === "refresh-jobs") return show("jobs");
+  if (act === "job-retry") return guarded(async () => { await call("POST", `/api/owner/console/jobs/${encodeURIComponent(b.dataset.id)}/retry`); toast("Queued again", "success"); await show("jobs"); });
+  if (act === "job-cancel") {
+    if (!window.confirm("Stop this job? It is stopped where it has got to and not tried again.")) return;
+    return guarded(async () => { await call("POST", `/api/owner/console/jobs/${encodeURIComponent(b.dataset.id)}/cancel`); await show("jobs"); });
+  }
   if (act === "copy-codes") { await navigator.clipboard?.writeText(reveal.codes.join("\n")); return toast("Copied", "success"); }
   if (act === "codes-saved") { reveal = null; return start(); }
   if (act === "test-alert") return guarded(async () => toast((await call("POST", "/api/owner/console/alerts/test")).detail, "success", 6000));
