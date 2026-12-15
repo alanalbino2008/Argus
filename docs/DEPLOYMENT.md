@@ -610,6 +610,14 @@ Overview's health checks report "Running on <server>" or an error when no server
 `scheduler.enabled: true` adds a scheduler Deployment (`scheduler.replicas`, default 2) and sets
 `ARGUS_SCHEDULED_CHECKS=false` on the web pods.
 
+**Pushed signals (1.204.0).** On PostgreSQL the servers tell each other about their work at once with
+`LISTEN`/`NOTIFY`: new jobs wake idle workers, Stop and scan cancels take effect at once, a browser following a
+scan on another server gets each checkpoint, and owner console settings apply everywhere. Each process keeps
+one connection of its pool listening. Nothing to configure, but behind PgBouncer in **transaction** mode
+`LISTEN` doesn't hold: use a direct connection or a session-mode pool, or signals may not arrive and everything
+falls back to looking every few seconds. The Overview's **Updates between servers** line warns while the
+listening connection is down.
+
 Per-key rate limits are enforced per pod: scan launches (`ARGUS_SCANS_PER_MINUTE`) and API
 requests (`ARGUS_API_REQUESTS_PER_MINUTE`, `config.apiRequestsPerMinute`). The effective limit is
 therefore that value × replicas.

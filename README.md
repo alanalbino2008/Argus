@@ -738,6 +738,9 @@ the addresses published on a website) and it follows the money.
   on a leader elected through a lease in the database, so adding web servers never repeats them; a standby takes
   over within about half a minute, and `argus --scheduler` (Helm: `scheduler.enabled`) runs them on their own
   pods ([`docs/explained/198-elected-scheduler.md`](docs/explained/198-elected-scheduler.md)).
+- **Pushed signals between servers**: on PostgreSQL, `LISTEN`/`NOTIFY` tells every server at once when a job is
+  queued or stopped, a scan saves a checkpoint or is cancelled, or the owner changes settings, instead of each
+  looking every few seconds ([`docs/explained/199-pushed-signals.md`](docs/explained/199-pushed-signals.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -130,6 +130,7 @@ class JobQueue:
             return view(existing)
         for wake in _wakers:
             wake()
+        await self.db.signals.publish("jobs", {"kind": kind})  # workers on the other servers too
         return view(row)
 
     async def get(self, job_id: str) -> dict[str, Any] | None:
@@ -222,7 +223,17 @@ class JobQueue:
             done = await s.execute(update(JobRow).where(self._mine(job_id, worker_id))
                                    .values(lease_owner=None, lease_until=None, **values)
                                    .execution_options(synchronize_session=False))  # fmt: skip
-            return _rows(done) == 1
+        ok = _rows(done) == 1
+        if ok:
+            await self._told(job_id, str(values.get("status", "")))
+        return ok
+
+    async def _told(self, job_id: str, status: str) -> None:
+        """Signal a job's new status (1.204.0): whoever waits for it hears at once, and a job queued again
+        wakes the workers on every server."""
+        await self.db.signals.publish("job", {"id": job_id, "status": status})
+        if status == "queued":
+            await self.db.signals.publish("jobs", {})
 
     async def complete(self, job_id: str, worker_id: str, result: dict[str, Any] | None = None,
                        now: datetime | None = None) -> bool:  # fmt: skip
@@ -288,12 +299,14 @@ class JobQueue:
                 )
                 .execution_options(synchronize_session=False)
             )
-            return _rows(dead) + _rows(back)
+        if _rows(back):
+            await self.db.signals.publish("jobs", {})
+        return _rows(dead) + _rows(back)
 
     # ------------------------------------------------------------------ the owner's controls
     async def cancel(self, job_id: str, now: datetime | None = None) -> str | None:
-        """A queued job is cancelled at once; a running one is asked to stop (its worker sees it at its next
-        heartbeat). Returns the job's status afterwards, or None for no such job."""
+        """A queued job is cancelled at once; a running one is asked to stop (its worker hears at once, or at its
+        next heartbeat). Returns the job's status afterwards, or None for no such job."""
         async with self.db.session() as s, s.begin():
             row = await s.get(JobRow, job_id)
             if row is None:
@@ -302,7 +315,12 @@ class JobQueue:
                 row.status, row.finished_at, row.last_error = "cancelled", now or _now(), "Cancelled"
             elif row.status == "running":
                 row.cancel_requested = True
-            return row.status
+            status = row.status
+        if status == "running":
+            await self.db.signals.publish("job.cancel", {"id": job_id})  # its worker stops it at once
+        elif status == "cancelled":
+            await self.db.signals.publish("job", {"id": job_id, "status": status})
+        return status
 
     async def retry(self, job_id: str, now: datetime | None = None) -> bool | None:
         """Queue a failed, dead or cancelled job again, with its attempts reset. Returns whether it was queued
@@ -325,6 +343,7 @@ class JobQueue:
                 return False if await s.get(JobRow, job_id) else None
         for wake in _wakers:
             wake()
+        await self._told(job_id, "queued")
         return True
 
     async def purge(self, now: datetime | None = None) -> int:

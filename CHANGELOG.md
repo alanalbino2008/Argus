@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.204.0] — Servers tell each other at once
+
+### Added
+- **Pushed signals between servers.** On PostgreSQL, `LISTEN`/`NOTIFY` (on SQLite, within the process). A
+  signal is only a nudge to look at the database, so one that is missed costs only time.
+  - A job queued on one server wakes the idle workers on every server at once; a job given back by a stopping
+    worker is taken straight away.
+  - **Stop** on a running job, and cancelling a scan running on another server, take effect at once instead of
+    at the next lease renewal or heartbeat.
+  - A browser following a scan through another server gets each checkpoint as soon as it is saved, and looks
+    at the database far less often (every 10 seconds when signals are working).
+  - Settings and plans saved in the owner console apply on every server at once instead of within 30 seconds.
+  - The owner console waits for a job it started (`GET /api/owner/console/jobs/{id}?wait=20`) instead of
+    asking every 1.5 seconds.
+- Each process keeps one connection listening and listens again with a back-off if it drops, then nudges
+  everything to look again. Until then everything looks every few seconds, as before.
+- **Owner console:** Background work shows whether updates between servers are pushed. On PostgreSQL the
+  Overview has an **Updates between servers** health line.
+
 ## [1.203.0] — One process runs the scheduled checks
 
 ### Added

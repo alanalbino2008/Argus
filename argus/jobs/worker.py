@@ -96,6 +96,7 @@ class Worker:
         self._stops: dict[str, asyncio.Event] = {}
         self._works: dict[str, asyncio.Task[Any]] = {}  # the handlers' own tasks, cancelled on shutdown
         self._leavings: dict[str, asyncio.Event] = {}  # set when the worker leaves, or loses a job's lease
+        self._nudges: dict[str, asyncio.Event] = {}  # set by a pushed cancel: look at the job now (1.204.0)
         self._wake = asyncio.Event()
         self._draining = False
         self.started_at = datetime.now(timezone.utc)
@@ -114,8 +115,20 @@ class Worker:
         except Exception:
             logger.exception("Could not record this worker as alive")
 
+    def _heard_cancel(self, data: dict[str, Any]) -> None:
+        if data.get("resync"):
+            targets = list(self._nudges.values())
+        else:
+            nudge = self._nudges.get(str(data.get("id")))
+            targets = [nudge] if nudge else []
+        for nudge in targets:
+            nudge.set()
+
     async def run_forever(self) -> None:
         on_enqueue(self.wake)
+        signals = self.queue.db.signals
+        unsubscribe = [signals.subscribe("jobs", lambda _data: self.wake()),
+                       signals.subscribe("job.cancel", self._heard_cancel)]  # fmt: skip
         poll = POLL_MIN
         last_recover = last_seen = last_purge = 0.0
         try:
@@ -142,6 +155,8 @@ class Worker:
                     await asyncio.wait_for(self._wake.wait(), poll)
         finally:
             off_enqueue(self.wake)
+            for stop in unsubscribe:
+                stop()
 
     async def _fill(self) -> int:
         """Claim jobs until every slot is busy or the queue is empty; returns how many were taken."""
@@ -172,6 +187,7 @@ class Worker:
             self._stops.pop(claimed.id, None)
             self._works.pop(claimed.id, None)
             self._leavings.pop(claimed.id, None)
+            self._nudges.pop(claimed.id, None)
             self.wake()
 
     async def _attempt(self, claimed: Job, stop: asyncio.Event) -> None:
@@ -180,6 +196,7 @@ class Worker:
             await self.queue.fail(claimed.id, self.id, f"No worker can run jobs of kind {claimed.kind}", retry=False)
             return
         leaving = self._leavings.setdefault(claimed.id, asyncio.Event())
+        nudge = self._nudges.setdefault(claimed.id, asyncio.Event())
         if self._draining:
             leaving.set()
         work = asyncio.create_task(kind.run(Context(claimed, self.app, stop, leaving)), name=f"job-{claimed.kind}")
@@ -189,7 +206,10 @@ class Worker:
         beat = max(1.0, self.lease / 3)
         while not work.done():
             wait = min(beat, max(0.0, deadline - time.monotonic()))
-            await asyncio.wait({work}, timeout=wait)
+            nudged = asyncio.ensure_future(nudge.wait())  # a pushed cancel: look now rather than at the beat
+            await asyncio.wait({work, nudged}, timeout=wait, return_when=asyncio.FIRST_COMPLETED)
+            nudged.cancel()
+            nudge.clear()
             if work.done():
                 break
             if time.monotonic() >= deadline:

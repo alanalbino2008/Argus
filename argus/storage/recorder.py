@@ -46,17 +46,25 @@ class InvestigationRecorder:
         self._lock = asyncio.Lock()
         self.flushes = 0
         self._done_saved = -1  # how many finished entities the last saved progress listed
+        self._told: tuple[Any, int, int] | None = None  # the state last signalled to the other servers
+        self._unsubscribe: Any = None
+        self._checks: set[asyncio.Task[None]] = set()
 
     async def start(self) -> None:
         await self.repo.save_investigation(self.engine.investigation)
         if self.owner:
             await self.repo.claim(self.engine.investigation_id, self.owner)
         self.engine.bus.subscribe_all(self._on_event)
+        if self.owner:  # a cancel asked through another server is heard at once (1.204.0)
+            self._unsubscribe = self.repo.db.signals.subscribe("scan.cancel", self._heard_cancel)
         self._task = asyncio.create_task(self._flush_loop(), name=f"recorder-{self.engine.investigation_id}")
 
     async def finish(self) -> None:
         """Stop periodic flushing and persist the final, complete state."""
         self.engine.bus.unsubscribe_all(self._on_event)
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+            self._unsubscribe = None
         if self._task:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
@@ -67,6 +75,7 @@ class InvestigationRecorder:
             await self.repo.save_investigation(self.engine.investigation)
             await self._save_progress(set(self.engine.done_ids))
             self.flushes += 1
+        await self._tell(final=True)
 
     async def _on_event(self, event: Event) -> None:
         if event.investigation_id != self.engine.investigation_id:
@@ -77,6 +86,32 @@ class InvestigationRecorder:
         elif event.type == EventType.RELATION_DISCOVERED:
             rel = event.data["relation"]
             self._relations[rel["id"]] = rel
+
+    def _heard_cancel(self, data: dict[str, Any]) -> None:
+        if data.get("id") != self.engine.investigation_id and not data.get("resync"):
+            return
+        check = asyncio.get_running_loop().create_task(self._check_cancel())  # the database has the last word
+        self._checks.add(check)
+        check.add_done_callback(self._checks.discard)
+
+    async def _check_cancel(self) -> None:
+        try:
+            if await self.repo.heartbeat(self.engine.investigation_id) and self.engine.is_running:
+                logger.info("Cancellation of %s requested via another replica", self.engine.investigation_id)
+                self.engine.cancel()
+        except Exception:
+            logger.exception("Could not check whether %s was cancelled", self.engine.investigation_id)
+
+    async def _tell(self, *, final: bool = False) -> None:
+        """Signal a saved checkpoint, so browsers following this scan through another server update at once."""
+        inv = self.engine.investigation
+        state = (inv.status, inv.node_count, inv.edge_count)
+        if state == self._told and not final:
+            return
+        self._told = state
+        status = getattr(inv.status, "value", inv.status)
+        await self.repo.db.signals.publish("scan", {"id": self.engine.investigation_id, "status": status,
+                                                    "nodes": inv.node_count, "edges": inv.edge_count})  # fmt: skip
 
     async def _flush_loop(self) -> None:
         while True:
@@ -109,6 +144,7 @@ class InvestigationRecorder:
             done = set(self.engine.done_ids)  # before taking the batch: their findings are all in it
             await self._flush()
             await self._save_progress(done)
+        await self._tell()
 
     async def _flush(self) -> None:
         inv = self.engine.investigation

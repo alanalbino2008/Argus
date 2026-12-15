@@ -185,9 +185,21 @@ def test_concurrency_cap_counts_scans_on_every_pod(make_client):
     assert r.status_code == 429 and "concurrent scans" in r.json()["detail"]
 
 
-def test_websocket_streams_a_scan_running_on_another_pod(make_client):
+@pytest.mark.parametrize("pushed", [True, False])
+def test_websocket_streams_a_scan_running_on_another_pod(make_client, monkeypatch, pushed):
+    from argus.api import server
+
+    # pushed (1.204.0): each checkpoint is signalled, so the follower looks at once however long its fallback is;
+    # not pushed (a server from before 1.204.0 runs the scan): it looks every so often
+    monkeypatch.setattr(server, "TAIL_FALLBACK", 60.0 if pushed else 0.2)
     client = make_client(monitors_enabled="false", persist_flush_interval="0.1")
     repo = _remote_scan(client, "inv_remote")
+
+    async def checkpoint(inv) -> None:
+        await repo.save_investigation(inv)
+        if pushed:
+            await repo.db.signals.publish("scan", {"id": "inv_remote"})
+
     ticket = client.post("/api/ws-ticket").json()["ticket"]
     with client.websocket_connect(f"/ws/stream/inv_remote?ticket={ticket}") as ws:
         snapshot = ws.receive_json()
@@ -198,10 +210,10 @@ def test_websocket_streams_a_scan_running_on_another_pod(make_client):
             await repo.upsert_entities("inv_remote", [new.model_dump(mode="json")])
             inv = running("inv_remote")
             inv.node_count = 2
-            await repo.save_investigation(inv)
+            await checkpoint(inv)
             await asyncio.sleep(0.8)
             inv.status = InvestigationStatus.COMPLETED
-            await repo.save_investigation(inv)
+            await checkpoint(inv)
 
         client.portal.call(owner_finds_more_then_finishes)
         found = ws.receive_json()

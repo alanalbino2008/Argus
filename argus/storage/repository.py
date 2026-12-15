@@ -156,14 +156,17 @@ class InvestigationRepository:
         return bool(flag)
 
     async def request_cancel(self, investigation_id: str) -> bool:
-        """Ask whichever replica owns a running scan to stop it (picked up on its next heartbeat)."""
+        """Ask whichever replica owns a running scan to stop it (it hears at once, or at its next heartbeat)."""
         async with self.db.session() as s, s.begin():
             result = await s.execute(
                 update(InvestigationRow)
                 .where(InvestigationRow.id == investigation_id, InvestigationRow.status.in_(ACTIVE_STATUSES))
                 .values(cancel_requested=True)
             )
-        return (cast("CursorResult[Any]", result).rowcount or 0) > 0
+        asked = (cast("CursorResult[Any]", result).rowcount or 0) > 0
+        if asked:
+            await self.db.signals.publish("scan.cancel", {"id": investigation_id})  # its server stops it at once
+        return asked
 
     async def save_progress(self, investigation_id: str, done: Iterable[str]) -> None:
         """Record which entities the scan has finished with (1.202.0, for resuming it elsewhere)."""

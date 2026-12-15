@@ -1350,6 +1350,16 @@ class Database:
         if self.url.get_backend_name() == "sqlite":
             event.listen(self.engine.sync_engine, "connect", _sqlite_pragmas)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
+        self._signals: Any = None
+
+    @property
+    def signals(self) -> Any:
+        """Pushed signals between the servers sharing this database (1.204.0; see ``argus.storage.signals``)."""
+        if self._signals is None:
+            from argus.storage.signals import Signals
+
+            self._signals = Signals(self)
+        return self._signals
 
     @property
     def dialect(self) -> str:
@@ -1379,6 +1389,8 @@ class Database:
                 await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": key})
 
     async def dispose(self) -> None:
+        if self._signals is not None:
+            await self._signals.stop()  # its listening connection holds one of the pool's
         await self.engine.dispose()
 
 

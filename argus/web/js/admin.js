@@ -267,14 +267,15 @@ async function viewJobs() {
     <dl class="kv"><dt>Waiting</dt><dd>${c.queued}${c.queued && d.oldest_wait_seconds > 60 ? html` <span class="muted small">(oldest for ${Math.round(d.oldest_wait_seconds / 60)} min)</span>` : ""}</dd>
       <dt>Running</dt><dd>${c.running}</dd><dt>Done (last 7 days)</dt><dd>${c.done}</dd><dt>Failed</dt><dd>${c.failed + c.dead}</dd><dt>Cancelled</dt><dd>${c.cancelled}</dd></dl></div>
     <div class="card card-pad" style="margin-bottom:16px"><h2>Workers</h2>${workers}</div>
-    ${scheduledCard(d.scheduler)}
+    ${scheduledCard(d.scheduler, d.signals)}
     <div class="card card-pad" style="margin-bottom:16px"><h2>Running now</h2>${running}</div>
     <div class="card card-pad"><h2>Failed</h2>${failures}</div>`);
 }
 
 // 1.203.0: one server at a time is elected to run the scheduled checks (monitors, reports, alerts...).
 const LOOP_NAMES = { "monitor-scheduler": "Scheduled scans", "notification-dispatcher": "Notifications", "report-scheduler": "Scheduled reports", "owner-alerts": "Owner alerts", "retention": "Data retention", "source-health": "Data source checks", "backups": "Backups", "crashed-scan-janitor": "Stopped-scan cleanup", "account-watcher": "Account watches", "subject-watch": "Person watches", "brand-watcher": "Brand watches", "fingerprint-watcher": "Fingerprint watches", "exposure-monitor": "Exposure checks", "audit-streams": "Audit log streaming", "closed-workspaces": "Closed workspaces", "customer-emails": "Customer emails", "integrity-check": "Data integrity check", "key-expiry": "API key expiry", "remediation-clock": "Remediation deadlines" };
-function scheduledCard(sc) {
+const SIGNALS = (g) => !g ? "" : g.mode === "local" ? "One server: no need" : g.connected ? html`<span class="pill ok">Pushed at once</span>` : html`<span class="pill warn">Not connected</span> Servers find out about each other's work every few seconds instead. It reconnects by itself.`;
+function scheduledCard(sc, signals) {
   if (!sc) return "";
   const who = !sc.live ? html`<span class="pill critical">Not running</span> No server is running the scheduled checks. Start a web server or <code>argus --scheduler</code>: one is elected to run them.`
     : sc.leader ? html`<span class="pill ok">This server</span> ${sc.holder}${sc.since ? html` <span class="muted small">since ${timeAgo(sc.since)}</span>` : ""}`
@@ -282,16 +283,16 @@ function scheduledCard(sc) {
   const loops = sc.loops.length ? sc.loops.map((n) => LOOP_NAMES[n] || n).join(", ") : "—";
   return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Scheduled checks</h2>
     <p class="muted small">Monitors, scheduled reports, alerts and the other regular checks run on one server at a time, chosen automatically. If it stops, another takes over.</p>
-    <dl class="kv"><dt>Run by</dt><dd>${who}</dd><dt>Checks</dt><dd class="small">${loops}</dd></dl></div>`;
+    <dl class="kv"><dt>Run by</dt><dd>${who}</dd><dt>Checks</dt><dd class="small">${loops}</dd>
+      <dt>Updates between servers</dt><dd class="small">${SIGNALS(signals)}</dd></dl></div>`;
 }
 
-// Wait for a queued job to finish (polling, as live job events arrive in a later release).
-async function waitForJob(id, { every = 1500, limit = 15 * 60 * 1000 } = {}) {
+// Wait for a queued job to finish. The server answers as soon as the job finishes (1.204.0), or after 20 s.
+async function waitForJob(id, { limit = 15 * 60 * 1000 } = {}) {
   const until = Date.now() + limit;
   for (;;) {
-    const j = await call("GET", `/api/owner/console/jobs/${encodeURIComponent(id)}`);
+    const j = await call("GET", `/api/owner/console/jobs/${encodeURIComponent(id)}?wait=20`);
     if (!["queued", "running"].includes(j.status) || Date.now() > until) return j;
-    await new Promise((r) => setTimeout(r, every));
   }
 }
 

@@ -133,6 +133,12 @@ async def health(app: Any) -> list[dict[str, str]]:
 
         line = jobs_health(await jobs.summary())
         checks.append(_check(line["name"], line["status"], line["detail"], line.get("fix", "")))
+    signals = app.state.db.signals
+    if signals.postgres:  # 1.204.0: servers tell each other about their work at once
+        checks.append(_check("Updates between servers", "ok" if signals.connected else "warn",
+                             "Pushed at once" if signals.connected else
+                             "Not connected: servers find out about each other's work every few seconds instead",
+                             "" if signals.connected else "Check the database connection; it reconnects by itself"))  # fmt: skip
     running = {t.get_name() for t in asyncio.all_tasks() if not t.done()}
     from argus.jobs import leader
 
@@ -240,15 +246,25 @@ async def console_jobs(request: Request):
     from argus.jobs import leader
 
     summary = await request.app.state.jobs.summary()
-    return {**summary, "role": request.app.state.settings.role, "scheduler": await leader.status(request.app)}
+    return {**summary, "role": request.app.state.settings.role, "scheduler": await leader.status(request.app),
+            "signals": request.app.state.db.signals.state()}  # fmt: skip
 
 
 @router.get("/jobs/{job_id}")
-async def console_job(job_id: str, request: Request):
+async def console_job(job_id: str, request: Request, wait: float = Query(0, ge=0, le=25)):
+    """A job. With ``wait``, a job still waiting or running is answered when it finishes, or after ``wait``
+    seconds, whichever is first (1.204.0: the console waits for the job's signal instead of asking again and
+    again)."""
     await require_owner(request)
-    found = await request.app.state.jobs.get(job_id)
+    jobs = request.app.state.jobs
+    found = await jobs.get(job_id)
     if found is None:
         raise HTTPException(404, "No such job")
+    until = time.monotonic() + wait
+    while found["status"] in ("queued", "running") and (left := until - time.monotonic()) > 0:
+        signals = request.app.state.db.signals
+        await signals.wait("job", lambda data: data.get("id") == job_id, min(left, 5.0 if signals.connected else 1.0))
+        found = await jobs.get(job_id) or found
     return found
 
 
@@ -394,6 +410,7 @@ async def console_config_save(body: ConfigChange, request: Request):
     if body.values.get("admin_keys_allowed") is False and await request.app.state.owner.get() is None:
         raise HTTPException(status_code=409, detail="Set up the owner first")
     await request.app.state.app_state.set(runtime_config.STATE_KEY, stored)
+    await request.app.state.db.signals.publish("config", {})  # the other servers apply it at once (1.204.0)
     runtime_config.apply(s, stored, box)
     await audit(request, OWNER, "owner.config", "settings",
                 details={"changed": sorted(body.values), "reset": sorted(k for k, v in body.values.items() if v is None)})  # fmt: skip
@@ -464,6 +481,7 @@ async def console_plans_save(body: PlansChange, request: Request):
     except runtime_config.ConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await request.app.state.app_state.set(runtime_config.STATE_KEY, stored)
+    await request.app.state.db.signals.publish("config", {})  # the other servers apply it at once (1.204.0)
     runtime_config.apply(s, stored, owner_box(s))
     await audit(request, OWNER, "owner.plans", "plans", details={"plans": body.plans})
     return {"plans": runtime_config.plans_view()}

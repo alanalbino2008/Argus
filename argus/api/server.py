@@ -28,6 +28,7 @@ Replicas coordinate through the shared database - no sticky sessions, no extra b
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import ipaddress
 import json
@@ -252,6 +253,7 @@ class ClientConnection:
 
 
 CONNECTIONS: dict[str, set[ClientConnection]] = {}
+TAIL_FALLBACK = 10.0  # seconds between looks at a scan followed on another server, when checkpoints are signalled
 
 
 # Per-module start/finish chatter is several times the volume of actual findings and no client
@@ -574,15 +576,27 @@ BOOTSTRAP_LOCK = 0x4152_4755_5342_4F4F  # "ARGUSBOO": replicas starting together
 
 
 async def _config_sync(app: FastAPI, every: float = 30.0) -> None:
-    """Pick up owner console changes made on another server of this deployment."""
-    while True:
-        await asyncio.sleep(every)
-        try:
-            stored = await app.state.app_state.get(runtime_config.STATE_KEY)
-            if str((stored or {}).get("version") or "") != runtime_config.version():
-                runtime_config.apply(app.state.settings, stored, owner_box(app.state.settings))
-        except Exception:
-            logger.exception("Could not refresh the owner console's settings")
+    """Pick up owner console changes made on another server of this deployment: at once when the server that
+    saved them signals it (1.204.0), and every ``every`` seconds in case a signal was missed."""
+    changed = asyncio.Event()
+    unsubscribe = app.state.db.signals.subscribe("config", lambda _data: changed.set())
+    try:
+        while True:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(changed.wait(), every)
+            changed.clear()
+            await _apply_stored_config(app)
+    finally:
+        unsubscribe()
+
+
+async def _apply_stored_config(app: FastAPI) -> None:
+    try:
+        stored = await app.state.app_state.get(runtime_config.STATE_KEY)
+        if str((stored or {}).get("version") or "") != runtime_config.version():
+            runtime_config.apply(app.state.settings, stored, owner_box(app.state.settings))
+    except Exception:
+        logger.exception("Could not refresh the owner console's settings")
 
 
 async def _bootstrap_admin_key(app: FastAPI) -> None:
@@ -2076,14 +2090,28 @@ async def websocket_stream(websocket: WebSocket, inv_id: str):
         sent_relations = {r.id for r in start.get_all_relations()}
         counts = (start.node_count, start.edge_count)
         interval = max(0.5, websocket.app.state.settings.persist_flush_interval)
-        while True:
-            await anyio.sleep(interval)
-            progress = await repo.progress(inv_id)
-            if progress is None:
-                return  # deleted
-            status, nodes, edges = progress
-            finished = status not in ACTIVE_STATUSES
-            if (nodes, edges) != counts or finished:
+        signals = repo.db.signals
+        saved = asyncio.Event()  # 1.204.0: the scan's server signals each checkpoint
+
+        def heard(data: dict[str, Any]) -> None:
+            if data.get("id") == inv_id or data.get("resync"):
+                saved.set()
+
+        unsubscribe = signals.subscribe("scan", heard)
+        try:
+            while True:
+                # Pushed: look when a checkpoint is signalled, and every 10 s in case a signal was missed.
+                # Not connected: look every checkpoint interval, as before 1.204.0.
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(saved.wait(), TAIL_FALLBACK if signals.connected else interval)
+                saved.clear()
+                progress = await repo.progress(inv_id)
+                if progress is None:
+                    return  # deleted
+                status, nodes, edges = progress
+                finished = status not in ACTIVE_STATUSES
+                if (nodes, edges) == counts and not finished:
+                    continue
                 counts = (nodes, edges)
                 graph = await repo.load_graph(inv_id)
                 if graph is None:
@@ -2104,6 +2132,8 @@ async def websocket_stream(websocket: WebSocket, inv_id: str):
                     kind = {"completed": "scan_completed", "cancelled": "scan_cancelled"}.get(status, "scan_failed")
                     conn.offer(_event_json(kind, inv_id, data))
                     await anyio.sleep_forever()  # keep the socket open, as for local scans
+        finally:
+            unsubscribe()
 
     async def drain_client() -> None:
         nonlocal client_gone
