@@ -32,6 +32,7 @@ from argus.storage import backup as backup_files
 router = APIRouter(prefix="/api/owner/console", tags=["owner"], dependencies=[Depends(console_door)])
 BACKGROUND = {"owner-config-sync": "Settings sync",
               "notification-dispatcher": "Notifications", "monitor-scheduler": "Scheduled scans"}  # fmt: skip
+ELECTED = {"notification-dispatcher", "monitor-scheduler"}  # run by the elected process only (1.203.0)
 
 
 class ConfigChange(BaseModel):
@@ -133,10 +134,19 @@ async def health(app: Any) -> list[dict[str, str]]:
         line = jobs_health(await jobs.summary())
         checks.append(_check(line["name"], line["status"], line["detail"], line.get("fix", "")))
     running = {t.get_name() for t in asyncio.all_tasks() if not t.done()}
+    from argus.jobs import leader
+
+    elected = await leader.status(app)  # 1.203.0: one process at a time runs the scheduled checks
     for task, label in BACKGROUND.items():
         if task == "monitor-scheduler" and not s.monitors_enabled:
             continue
         if task == "notification-dispatcher" and not s.notifications_enabled:
+            continue
+        if task in ELECTED and not elected["leader"]:
+            ok = elected["live"] and task in elected["loops"]
+            checks.append(_check(f"Background: {label}", "ok" if ok else "error",
+                                 f"Running on {elected['holder']}" if ok else "No server is running it",
+                                 "" if ok else "Start a web server or argus --scheduler: one is elected to run it"))  # fmt: skip
             continue
         checks.append(_check(f"Background: {label}", "ok" if task in running else "error",
                              "Running" if task in running else "Stopped", "" if task in running else "Restart the server"))  # fmt: skip
@@ -227,8 +237,10 @@ async def check_sources_now(request: Request):
 async def console_jobs(request: Request):
     """Background work: jobs waiting, running and finished by kind, the workers taking them, recent failures."""
     await require_owner(request)
+    from argus.jobs import leader
+
     summary = await request.app.state.jobs.summary()
-    return {**summary, "role": request.app.state.settings.role}
+    return {**summary, "role": request.app.state.settings.role, "scheduler": await leader.status(request.app)}
 
 
 @router.get("/jobs/{job_id}")

@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.203.0] — One process runs the scheduled checks
+
+### Added
+- **An elected scheduler.** The scheduled background checks (monitors, scheduled reports, alerts, retention, the
+  source check and the rest) run on one process at a time, chosen through a lease in the database.
+  - The leader renews its lease every 10 seconds. If it stops renewing, a standby takes over within about half
+    a minute; if it shuts down cleanly, it gives the lease up and a standby takes over at once.
+  - A leader that finds its lease taken (it froze, or lost the database) stops its checks straight away.
+  - On SQLite the one server is always the leader: nothing changes for single-server installs.
+- **`argus --scheduler`** (`ARGUS_ROLE=scheduler`): a process that runs the scheduled checks only, with no
+  website and no jobs. `ARGUS_SCHEDULED_CHECKS=false` keeps web servers out of the election.
+- **Helm: scheduler pods.** `scheduler.enabled: true` adds a scheduler Deployment (two replicas: a leader and a
+  standby) and leaves the web pods out of the election. The network policy covers them.
+- **Owner console → Background work → Scheduled checks** shows which server runs them and since when.
+
+### Changed
+- The Overview's health lines for scheduled scans and notifications report the server running them
+  ("Running on <server>") when it is another one, and an error when no server holds the lease.
+- Adding web servers no longer starts another copy of every scheduled check on each.
+
 ## [1.202.0] — Scans on workers, resumed after a crash
 
 ### Added

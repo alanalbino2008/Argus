@@ -747,10 +747,17 @@ class Settings(BaseSettings):
         default_factory=lambda: os.environ.get("HOSTNAME") or socket.gethostname(),
         description="Name of this replica (Kubernetes: the pod name). Recorded as the owner of the scans it runs.",
     )
-    role: Literal["all", "api", "worker"] = Field(
+    role: Literal["all", "api", "worker", "scheduler"] = Field(
         default="all",
         description="What this process does: all (the website, the API, background checks and queued jobs), "
-        "api (no queued jobs: separate workers run them), or worker (queued jobs only; started with argus --worker)",
+        "api (no queued jobs: separate workers run them), worker (queued jobs only; started with argus --worker) "
+        "or scheduler (the scheduled background checks only; started with argus --scheduler). Of the processes "
+        "that may run the scheduled checks (all, api, scheduler), one at a time is elected to run them",
+    )
+    scheduled_checks: bool = Field(
+        default=True,
+        description="Stand for election to run the scheduled checks (monitors, scheduled reports, alerts...). "
+        "Turn off on the web servers when separate argus --scheduler processes run them (1.203.0)",
     )
     scans_on_workers: bool = Field(
         default=False,

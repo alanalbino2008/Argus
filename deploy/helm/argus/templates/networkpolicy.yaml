@@ -8,7 +8,7 @@ spec:
   podSelector:  # the API and worker pods: both reach the internet's sources and the database
     matchLabels: {{- include "argus.selectorLabels" . | nindent 6 }}
     matchExpressions:
-      - {key: app.kubernetes.io/component, operator: In, values: [api, worker]}
+      - {key: app.kubernetes.io/component, operator: In, values: [api, worker, scheduler]}
   policyTypes: [Ingress, Egress]
   ingress:
     - ports: [{port: http, protocol: TCP}]
@@ -67,7 +67,7 @@ spec:
         - podSelector:
             matchLabels: {{- include "argus.selectorLabels" . | nindent 14 }}
             matchExpressions:
-              - {key: app.kubernetes.io/component, operator: In, values: [api, worker]}
+              - {key: app.kubernetes.io/component, operator: In, values: [api, worker, scheduler]}
       ports: [{port: 5432, protocol: TCP}]
   egress: []   # the database never needs to call out
 {{- end }}

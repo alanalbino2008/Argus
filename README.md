@@ -734,6 +734,10 @@ the addresses published on a website) and it follows the money.
 - **Scans on workers**: with `ARGUS_SCANS_ON_WORKERS` (Helm: `workers.enabled`), scans are queued jobs; a worker
   that stops or crashes hands the scan to another, which carries on from where it got to without losing or
   repeating work ([`docs/explained/197-scans-on-workers.md`](docs/explained/197-scans-on-workers.md)).
+- **One process runs the scheduled checks**: monitors, scheduled reports, alerts and the other regular checks run
+  on a leader elected through a lease in the database, so adding web servers never repeats them; a standby takes
+  over within about half a minute, and `argus --scheduler` (Helm: `scheduler.enabled`) runs them on their own
+  pods ([`docs/explained/198-elected-scheduler.md`](docs/explained/198-elected-scheduler.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

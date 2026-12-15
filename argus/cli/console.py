@@ -715,6 +715,12 @@ def cli_entrypoint():
         action="store_true",
         help="Run a worker: take queued background jobs from the database and run them (no web server)",
     )
+    parser.add_argument(
+        "--scheduler",
+        action="store_true",
+        help="Run the scheduled background checks (monitors, reports, alerts) with no web server; "
+        "several can run, and one at a time is elected to do the work",
+    )
     parser.add_argument("--port", type=int, default=8000, help="Web server port (default: 8000)")
     parser.add_argument("--host", default="127.0.0.1", help="Web server host (default: 127.0.0.1)")
     parser.add_argument(
@@ -874,6 +880,15 @@ def cli_entrypoint():
         console.print(BANNER)
         console.print("[bold cyan]Starting an Argus worker: it runs queued background jobs until stopped[/bold cyan]")
         raise SystemExit(asyncio.run(run_worker()))
+
+    if args.scheduler:
+        from argus.jobs.runner import run_scheduler
+
+        os.environ["ARGUS_ROLE"] = "scheduler"
+        console.print(BANNER)
+        console.print("[bold cyan]Starting an Argus scheduler: it runs the scheduled checks while it is the "
+                      "elected leader, until stopped[/bold cyan]")  # fmt: skip
+        raise SystemExit(asyncio.run(run_scheduler()))
 
     if args.serve or (not args.target and "--serve" in sys.argv):
         import uvicorn

@@ -2,3 +2,6 @@
 workers:
   enabled: true
   replicas: 2
+scheduler:
+  enabled: true
+  replicas: 2

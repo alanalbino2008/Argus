@@ -35,6 +35,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -310,13 +311,17 @@ async def lifespan(app: FastAPI):
     from argus.jobs.queue import JobQueue
 
     app.state.jobs = JobQueue(db)  # 1.201.0: durable background work
-    loops = settings.role != "worker"  # a worker process runs queued jobs only
+    # a worker runs queued jobs only; a web server can leave the scheduled checks to argus --scheduler processes
+    loops = settings.role == "scheduler" or (settings.role != "worker" and settings.scheduled_checks)
+    from argus.jobs.leader import Loop
 
-    def start_loop(coro: Any, *, name: str) -> asyncio.Task[Any] | None:
+    scheduled: list[Loop] = []  # 1.203.0: run by whichever process holds the scheduler lease
+
+    def start_loop(start: Callable[[], Any], *, name: str) -> str | None:
         if not loops:
-            coro.close()
             return None
-        return asyncio.create_task(coro, name=name)
+        scheduled.append(Loop(name, start))
+        return name
 
     from argus.storage.data_version import VersionedCache
 
@@ -405,11 +410,8 @@ async def lifespan(app: FastAPI):
     app.state.backups = BackupService(settings, app.state.app_state, app.state.secret_box)
     if restored:
         await app.state.audit.record(SYSTEM, "backup.restored", None, details={"previous_data_kept_in": restored})
-    backup_task = (
-        start_loop(app.state.backups.run_forever(), name="backups")
-        if app.state.backups.available and settings.backup_dir
-        else None
-    )
+    if app.state.backups.available and settings.backup_dir:
+        start_loop(lambda: app.state.backups.run_forever(), name="backups")
     app.state.notifications = NotificationRepository(db, app.state.secret_box)
     app.state.notifier = NotificationDispatcher(
         app.state.notifications,
@@ -420,16 +422,10 @@ async def lifespan(app: FastAPI):
         app.state.schedules, repo, app.state.reports, app.state.workspaces, app.state.audit, settings,
         board=partial(issue_board_report, app), brand=partial(issue_brand_report, app),
     )  # fmt: skip
-    report_task = (
-        start_loop(app.state.report_scheduler.run_forever(), name="report-scheduler")
-        if settings.report_schedules_enabled
-        else None
-    )
-    notifier_task = (
-        start_loop(app.state.notifier.run_forever(), name="notification-dispatcher")
-        if settings.notifications_enabled
-        else None
-    )
+    if settings.report_schedules_enabled:
+        start_loop(lambda: app.state.report_scheduler.run_forever(), name="report-scheduler")
+    if settings.notifications_enabled:
+        start_loop(lambda: app.state.notifier.run_forever(), name="notification-dispatcher")
     app.state.scheduler = MonitorScheduler(
         app.state.monitors,
         app.state.audit,
@@ -439,33 +435,21 @@ async def lifespan(app: FastAPI):
         ),
         running_scans=lambda: cluster_running_scans(app),
     )
-    exposure_task = (
-        start_loop(app.state.exposure_monitor.run_forever(), name="exposure-monitor")
-        if settings.exposure_monitoring_enabled
-        else None
-    )
-    remediation_task = (
-        start_loop(app.state.remediation_clock.run_forever(), name="remediation-clock")
-        if settings.monitors_enabled
-        else None
-    )
+    if settings.exposure_monitoring_enabled:
+        start_loop(lambda: app.state.exposure_monitor.run_forever(), name="exposure-monitor")
+    if settings.monitors_enabled:
+        start_loop(lambda: app.state.remediation_clock.run_forever(), name="remediation-clock")
     app.state.fingerprint_watcher = FingerprintWatcher(
         app.state.fingerprint_watches, settings, raise_alert=partial(_fingerprint_alert, app)
     )
-    fingerprint_task = (
-        start_loop(app.state.fingerprint_watcher.run_forever(), name="fingerprint-watcher")
-        if settings.fingerprint_watch_enabled and settings.monitors_enabled
-        else None
-    )
+    if settings.fingerprint_watch_enabled and settings.monitors_enabled:
+        start_loop(lambda: app.state.fingerprint_watcher.run_forever(), name="fingerprint-watcher")
     app.state.brand_watcher = BrandWatcher(app.state.brand_watches, settings, raise_alert=partial(_brand_alert, app))
     app.state.brand_watcher.health_alert = app.state.fingerprint_watcher.health_alert = partial(
         _watch_health_alert, app
     )
-    brand_task = (
-        start_loop(app.state.brand_watcher.run_forever(), name="brand-watcher")
-        if settings.brand_watch_enabled and settings.monitors_enabled
-        else None
-    )
+    if settings.brand_watch_enabled and settings.monitors_enabled:
+        start_loop(lambda: app.state.brand_watcher.run_forever(), name="brand-watcher")
     app.state.account_watcher = AccountWatcher(app.state.account_watches, app.state.cases, settings, app.state.audit)
     # 1.144.0: on a server that charges for Argus, scheduled work runs only for workspaces whose plan allows it
     from argus.accounts.hosted import scheduled_check
@@ -475,111 +459,85 @@ async def lifespan(app: FastAPI):
         job.plan_allows = scheduled_check(app.state)
     from argus.api.subject_routes import watch_forever as subject_watch_forever
 
-    subject_watch_task = (
-        start_loop(subject_watch_forever(app), name="subject-watch") if settings.monitors_enabled else None
-    )
-    watch_task = (
-        start_loop(app.state.account_watcher.run_forever(), name="account-watcher")
-        if settings.account_watch_enabled and settings.monitors_enabled
-        else None
-    )
+    if settings.monitors_enabled:
+        start_loop(lambda: subject_watch_forever(app), name="subject-watch")
+    if settings.account_watch_enabled and settings.monitors_enabled:
+        start_loop(lambda: app.state.account_watcher.run_forever(), name="account-watcher")
     app.state.mailer = Mailer(settings)
     app.state.owner_alerts = OwnerAlerts(app)
-    alerts_task = start_loop(app.state.owner_alerts.run_forever(), name="owner-alerts")
+    start_loop(lambda: app.state.owner_alerts.run_forever(), name="owner-alerts")
     from argus.accounts.closure import Closures
 
     app.state.closures = Closures(app)
-    closures_task = start_loop(app.state.closures.run_forever(), name="closed-workspaces")
+    start_loop(lambda: app.state.closures.run_forever(), name="closed-workspaces")
     from argus.accounts.customer_emails import CustomerEmails
 
     app.state.customer_emails = CustomerEmails(app)
-    customer_emails_task = start_loop(app.state.customer_emails.run_forever(), name="customer-emails")
+    start_loop(lambda: app.state.customer_emails.run_forever(), name="customer-emails")
     from argus.intel.retention import Retention
     from argus.security.audit_stream import AuditStreams
 
     app.state.audit_streams = AuditStreams(app)
-    audit_stream_task = (
-        start_loop(app.state.audit_streams.run_forever(), name="audit-streams")
-        if settings.notifications_enabled
-        else None
-    )
+    if settings.notifications_enabled:
+        start_loop(lambda: app.state.audit_streams.run_forever(), name="audit-streams")
     from argus.security import key_expiry
 
     app.state.retention = Retention(app)
-    retention_task = (
-        start_loop(app.state.retention.run_forever(), name="retention") if settings.monitors_enabled else None
-    )
+    if settings.monitors_enabled:
+        start_loop(lambda: app.state.retention.run_forever(), name="retention")
     from argus.storage import integrity as integrity_check
 
-    integrity_task = (
-        start_loop(integrity_check.run_forever(app), name="integrity-check") if settings.monitors_enabled else None
-    )
-    key_expiry_task = start_loop(key_expiry.run_forever(app), name="key-expiry") if settings.monitors_enabled else None
+    if settings.monitors_enabled:
+        start_loop(lambda: integrity_check.run_forever(app), name="integrity-check")
+    if settings.monitors_enabled:
+        start_loop(lambda: key_expiry.run_forever(app), name="key-expiry")
     from argus.intel.source_health import SourceHealth
 
     app.state.source_health = SourceHealth(app)
-    source_health_task = (
-        start_loop(app.state.source_health.run_forever(), name="source-health")
-        if settings.monitors_enabled and settings.source_health_hours > 0
-        else None
-    )
+    if settings.monitors_enabled and settings.source_health_hours > 0:
+        start_loop(lambda: app.state.source_health.run_forever(), name="source-health")
     config_task = asyncio.create_task(_config_sync(app), name="owner-config-sync")
-    janitor_task = start_loop(_janitor(app), name="crashed-scan-janitor")
-    vault_task = start_loop(_vault_idle_lock(app), name="vault-idle-lock")
-    scheduler_task = (
-        start_loop(app.state.scheduler.run_forever(), name="monitor-scheduler") if settings.monitors_enabled else None
-    )
-    from argus.jobs.worker import Worker
+    start_loop(lambda: _janitor(app), name="crashed-scan-janitor")
+    vault_task = asyncio.create_task(_vault_idle_lock(app), name="vault-idle-lock")  # this process's key
+    if settings.monitors_enabled:
+        start_loop(lambda: app.state.scheduler.run_forever(), name="monitor-scheduler")
+    from argus.jobs.leader import Leases, Scheduler
+    from argus.jobs.worker import Worker, worker_name
 
-    app.state.worker = worker_task = None
+    # (kept in locals too: in tests a second server can start on the same app before the first one stops)
+    elected: Scheduler | None = None
+    lease_task = None
+    if loops:
+        elected = Scheduler(Leases(db), worker_name(settings.instance_id), scheduled, role=settings.role)
+        await elected.tick()  # the leader at once when no other process holds the lease
+        lease_task = asyncio.create_task(elected.run_forever(), name="scheduler-lease")
+    app.state.background = elected
+    worker: Worker | None = None
+    worker_task = None
     if settings.role in ("all", "worker"):
         from argus.jobs import handlers  # noqa: F401  (registers the kinds of job)
 
-        app.state.worker = Worker(app.state.jobs, app, instance_id=settings.instance_id, role=settings.role,
-                                  concurrency=settings.worker_concurrency)  # fmt: skip
-        worker_task = asyncio.create_task(app.state.worker.run_forever(), name="job-worker")
+        worker = Worker(app.state.jobs, app, instance_id=settings.instance_id, role=settings.role,
+                        concurrency=settings.worker_concurrency)  # fmt: skip
+        worker_task = asyncio.create_task(worker.run_forever(), name="job-worker")
+    app.state.worker = worker
     event_bus.subscribe_all(ws_dispatcher)
     try:
         yield
     finally:
-        if worker_task is not None:
-            await app.state.worker.drain()  # unfinished jobs go back to the queue for another worker
+        if worker is not None and worker_task is not None:
+            await worker.drain()  # unfinished jobs go back to the queue for another worker
             worker_task.cancel()
             await asyncio.gather(worker_task, return_exceptions=True)
         ratelimit.use_memory()  # the database is closed below
-        background = [
-            t
-            for t in (
-                scheduler_task,
-                janitor_task,
-                notifier_task,
-                report_task,
-                exposure_task,
-                remediation_task,
-                watch_task,
-                subject_watch_task,
-                fingerprint_task,
-                brand_task,
-                config_task,
-                vault_task,
-                backup_task,
-                alerts_task,
-                closures_task,
-                customer_emails_task,
-                key_expiry_task,
-                source_health_task,
-                retention_task,
-                audit_stream_task,
-                integrity_task,
-            )
-            if t
-        ]
+        if elected is not None:
+            await elected.stop()  # its checks stop and a standby takes over at once
+        background = [t for t in (lease_task, config_task, vault_task) if t]
         for task in background:
             task.cancel()
         await asyncio.gather(*background, return_exceptions=True)
-        if exposure_task is None:
-            await app.state.exposure_monitor.sources.close()
-            await app.state.exposure_monitor.darkweb.close()
+        await app.state.exposure_monitor.sources.close()  # (reopened if used again; closing twice is harmless)
+        await app.state.exposure_monitor.darkweb.close()
         event_bus.unsubscribe_all(ws_dispatcher)
         runs = [t for t in PLAYBOOK_RUNS.values() if not t.done()]
         for task in runs:

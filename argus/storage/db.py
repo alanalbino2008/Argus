@@ -1323,6 +1323,19 @@ class JobWorkerRow(Base):
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class LeaseRow(Base):
+    """A lease one process holds at a time (1.203.0): ``scheduler`` is held by the process running the scheduled
+    background checks. It is renewed every few seconds; a lease not renewed in time can be taken by another."""
+
+    __tablename__ = "leases"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    holder: Mapped[str] = mapped_column(String(160))
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    info: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 

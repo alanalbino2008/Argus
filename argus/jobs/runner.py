@@ -1,8 +1,11 @@
-"""``argus --worker``: a process that runs queued jobs and serves nothing (1.201.0).
+"""``argus --worker`` and ``argus --scheduler``: processes that serve nothing.
 
-It starts the server's state exactly as the web server does (``ARGUS_ROLE=worker`` leaves out the website and
-the scheduled background checks) and runs until it gets SIGTERM or SIGINT, then finishes or gives back the jobs
-it is running before it exits.
+Both start the server's state exactly as the web server does and run until they get SIGTERM or SIGINT.
+
+* ``--worker`` (1.201.0, ``ARGUS_ROLE=worker``) runs queued jobs only. On stopping it finishes, or gives back,
+  the jobs it is running.
+* ``--scheduler`` (1.203.0, ``ARGUS_ROLE=scheduler``) runs the scheduled background checks only, while it is
+  the elected leader (see ``argus.jobs.leader``). On stopping it gives up the lease so a standby takes over.
 """
 
 from __future__ import annotations
@@ -16,6 +19,14 @@ logger = logging.getLogger("argus.jobs")
 
 
 async def run_worker(stop: asyncio.Event | None = None) -> int:
+    return await _run("worker", stop)
+
+
+async def run_scheduler(stop: asyncio.Event | None = None) -> int:
+    return await _run("scheduler", stop)
+
+
+async def _run(role: str, stop: asyncio.Event | None) -> int:
     from argus.core.settings import get_settings
 
     get_settings.cache_clear()  # ARGUS_ROLE was set just before
@@ -27,9 +38,16 @@ async def run_worker(stop: asyncio.Event | None = None) -> int:
         with contextlib.suppress(NotImplementedError, RuntimeError):  # Windows has no signal handlers
             loop.add_signal_handler(sig, stop.set)
     async with lifespan(app):
-        worker = app.state.worker
-        logger.info("Worker %s is running %d job(s) at a time", worker.id if worker else "-",
-                    worker.concurrency if worker else 0)  # fmt: skip
+        if role == "worker":
+            worker = app.state.worker
+            logger.info("Worker %s is running %d job(s) at a time", worker.id if worker else "-",
+                        worker.concurrency if worker else 0)  # fmt: skip
+        else:
+            background = app.state.background
+            logger.info("Scheduler %s is %s", background.holder if background else "-",
+                        "running the scheduled checks" if background and background.leader
+                        else "standing by for the scheduled checks")  # fmt: skip
         await stop.wait()
-        logger.info("Stopping: finishing or giving back the jobs this worker is running")
+        logger.info("Stopping: %s", "finishing or giving back the jobs this worker is running" if role == "worker"
+                    else "stopping the scheduled checks and giving up the lease")  # fmt: skip
     return 0

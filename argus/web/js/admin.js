@@ -240,7 +240,7 @@ async function viewSources() {
 }
 
 // 1.201.0: the durable job queue: what is waiting, running and failed, and the workers taking the work.
-const JOB_KINDS = { "source_health.check": "Data source check" };
+const JOB_KINDS = { "source_health.check": "Data source check", "scan.run": "Scan" };
 const JOB_STATUS = { queued: ["", "Waiting"], running: ["ok", "Running"], done: ["ok", "Done"], failed: ["critical", "Failed"], dead: ["critical", "Gave up"], cancelled: ["", "Cancelled"] };
 const jobKind = (k) => JOB_KINDS[k] || k;
 const jobPill = (s) => { const [cls, label] = JOB_STATUS[s] || ["", s]; return html`<span class="pill ${cls}">${label}</span>`; };
@@ -267,8 +267,22 @@ async function viewJobs() {
     <dl class="kv"><dt>Waiting</dt><dd>${c.queued}${c.queued && d.oldest_wait_seconds > 60 ? html` <span class="muted small">(oldest for ${Math.round(d.oldest_wait_seconds / 60)} min)</span>` : ""}</dd>
       <dt>Running</dt><dd>${c.running}</dd><dt>Done (last 7 days)</dt><dd>${c.done}</dd><dt>Failed</dt><dd>${c.failed + c.dead}</dd><dt>Cancelled</dt><dd>${c.cancelled}</dd></dl></div>
     <div class="card card-pad" style="margin-bottom:16px"><h2>Workers</h2>${workers}</div>
+    ${scheduledCard(d.scheduler)}
     <div class="card card-pad" style="margin-bottom:16px"><h2>Running now</h2>${running}</div>
     <div class="card card-pad"><h2>Failed</h2>${failures}</div>`);
+}
+
+// 1.203.0: one server at a time is elected to run the scheduled checks (monitors, reports, alerts...).
+const LOOP_NAMES = { "monitor-scheduler": "Scheduled scans", "notification-dispatcher": "Notifications", "report-scheduler": "Scheduled reports", "owner-alerts": "Owner alerts", "retention": "Data retention", "source-health": "Data source checks", "backups": "Backups", "crashed-scan-janitor": "Stopped-scan cleanup", "account-watcher": "Account watches", "subject-watch": "Person watches", "brand-watcher": "Brand watches", "fingerprint-watcher": "Fingerprint watches", "exposure-monitor": "Exposure checks", "audit-streams": "Audit log streaming", "closed-workspaces": "Closed workspaces", "customer-emails": "Customer emails", "integrity-check": "Data integrity check", "key-expiry": "API key expiry", "remediation-clock": "Remediation deadlines" };
+function scheduledCard(sc) {
+  if (!sc) return "";
+  const who = !sc.live ? html`<span class="pill critical">Not running</span> No server is running the scheduled checks. Start a web server or <code>argus --scheduler</code>: one is elected to run them.`
+    : sc.leader ? html`<span class="pill ok">This server</span> ${sc.holder}${sc.since ? html` <span class="muted small">since ${timeAgo(sc.since)}</span>` : ""}`
+    : html`<span class="pill ok">Another server</span> ${sc.holder}${sc.since ? html` <span class="muted small">since ${timeAgo(sc.since)}</span>` : ""}${sc.standby ? html`<div class="muted small">This server (${sc.this}) stands by and takes over within about half a minute if it stops.</div>` : ""}`;
+  const loops = sc.loops.length ? sc.loops.map((n) => LOOP_NAMES[n] || n).join(", ") : "—";
+  return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Scheduled checks</h2>
+    <p class="muted small">Monitors, scheduled reports, alerts and the other regular checks run on one server at a time, chosen automatically. If it stops, another takes over.</p>
+    <dl class="kv"><dt>Run by</dt><dd>${who}</dd><dt>Checks</dt><dd class="small">${loops}</dd></dl></div>`;
 }
 
 // Wait for a queued job to finish (polling, as live job events arrive in a later release).

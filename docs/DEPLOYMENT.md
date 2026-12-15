@@ -593,6 +593,23 @@ With Helm, `workers.enabled: true` adds a worker Deployment (`workers.replicas`,
 `workers.resources`). The API pods then run with `ARGUS_ROLE=api` and, with `workers.scans: true` (the default),
 every scan runs on the workers.
 
+**Scheduled checks on one process (1.203.0).** The scheduled background checks (monitors, scheduled reports,
+alerts, retention, the source check and the rest) run on one process at a time. The processes that may run them
+(`all`, `api` and the new `scheduler` role) elect a leader through a lease in the database: the leader renews it
+every 10 seconds; the others stand by and take over within about half a minute if it stops renewing (at once if
+it shuts down cleanly). A leader that finds its lease taken stops its checks straight away. On SQLite the one
+server is always the leader.
+
+* `ARGUS_ROLE=scheduler`, started with `argus --scheduler`: the scheduled checks only, no website and no jobs.
+  Run two for a standby.
+* `ARGUS_SCHEDULED_CHECKS` (default `true`): set it to `false` on the web servers when `argus --scheduler`
+  processes run the checks, so the web servers never do.
+
+**Owner console → Background work → Scheduled checks** shows which server runs them and since when; the
+Overview's health checks report "Running on <server>" or an error when no server holds the lease. With Helm,
+`scheduler.enabled: true` adds a scheduler Deployment (`scheduler.replicas`, default 2) and sets
+`ARGUS_SCHEDULED_CHECKS=false` on the web pods.
+
 Per-key rate limits are enforced per pod: scan launches (`ARGUS_SCANS_PER_MINUTE`) and API
 requests (`ARGUS_API_REQUESTS_PER_MINUTE`, `config.apiRequestsPerMinute`). The effective limit is
 therefore that value × replicas.

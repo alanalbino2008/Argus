@@ -267,6 +267,18 @@ workers:
   # Shutting down, a worker hands its scans over at once; other jobs get up to 20 s to finish.
   terminationGracePeriodSeconds: 45
 
+# ---------------------------------------------------------------------------- scheduler (1.203.0)
+# The scheduled checks (monitors, scheduled reports, alerts, retention...) run on one pod at a time, elected
+# through a lease in the database. Off: one of the web pods is elected. On: small separate pods run them and
+# the web pods leave them alone (ARGUS_SCHEDULED_CHECKS=false), so scaling the web pods doesn't touch them.
+scheduler:
+  enabled: false
+  replicas: 2                    # one runs the checks, the other stands by
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 768Mi}
+  terminationGracePeriodSeconds: 30
+
 # ---------------------------------------------------------------------------- scheduling
 resources:
   requests: {cpu: 250m, memory: 384Mi}
