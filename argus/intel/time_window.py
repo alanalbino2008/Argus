@@ -23,7 +23,7 @@ Dates are typed and shown DD/MM/YYYY; the API and the stored note's data keep th
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -39,7 +39,7 @@ _DAYS = {"minute": 0, "min": 0, "hour": 0, "hr": 0, "day": 1, "week": 7, "month"
 
 def window(since: str, until: str, today: date | None = None) -> tuple[date, date]:
     """The window from two typed dates (DD/MM/YYYY, or YYYY-MM-DD). Raises ValueError with what is wrong."""
-    today = today or datetime.now(timezone.utc).date()
+    today = today or datetime.now(UTC).date()
     try:
         start = parse_day(since)
     except ValueError as exc:

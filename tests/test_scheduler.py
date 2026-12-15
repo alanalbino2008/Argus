@@ -7,7 +7,7 @@ check on PostgreSQL that two processes never both hold the scheduler lease.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -20,7 +20,7 @@ from tests.test_billing import fake_stripe  # noqa: F401 - the stand-in for Stri
 from tests.test_jobs import task_names
 from tests.test_owner_console import clock, console, set_up, sign_in  # noqa: F401 - fixtures
 
-T0 = datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -99,7 +99,7 @@ async def test_a_leader_that_loses_its_lease_stops_its_loops(pods, monkeypatch):
     first = Scheduler(a, "pod-a", [counting_loop("alerts", runs)], role="all")
     assert await first.tick()
     await asyncio.sleep(0)
-    later = datetime.now(timezone.utc) + timedelta(seconds=L.TTL + 1)
+    later = datetime.now(UTC) + timedelta(seconds=L.TTL + 1)
     assert await b.acquire(SCHEDULER, "pod-b", now=later)  # pod-a was too slow to renew
     task = first.tasks["alerts"]
     assert not await first.tick() and task.cancelled() and not first.tasks

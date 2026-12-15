@@ -3,7 +3,7 @@ Stripe), what a plan allows, seats and invitations."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -131,7 +131,7 @@ def test_an_ended_plan_is_read_only_but_data_can_leave(server, clock):  # noqa: 
     async def expire():
         billing = await server.app.state.workspace_billing.get(ws)
         await server.app.state.subscribers.update(billing["account_id"],
-                                                  valid_until=datetime.now(timezone.utc) - timedelta(days=1))  # fmt: skip
+                                                  valid_until=datetime.now(UTC) - timedelta(days=1))  # fmt: skip
 
     server.portal.call(expire)
     hosted.forget()

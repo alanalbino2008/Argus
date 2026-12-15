@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 from argus.core.models import Entity, EntityType
@@ -12,7 +12,7 @@ from argus.modules.base import BaseModule
 from tests.test_billing import fake_stripe  # noqa: F401 - the stand-in for Stripe
 from tests.test_owner_console import OWNER, clock, console, set_up, sign_in  # noqa: F401 - fixtures
 
-NOON = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+NOON = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
 
 class Finds(BaseModule):

@@ -7,7 +7,7 @@ import binascii
 import ipaddress
 import logging
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -197,13 +197,13 @@ def cooldown(last_run_at: str | None, seconds: float, what: str) -> None:
     """Refuse a manual run that comes too soon after the last one (it spends third-party credits)."""
     if not last_run_at or seconds <= 0:
         return
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     try:
         last = datetime.fromisoformat(last_run_at)
     except ValueError:
         return
-    waited = (datetime.now(timezone.utc) - (last if last.tzinfo else last.replace(tzinfo=timezone.utc))).total_seconds()
+    waited = (datetime.now(UTC) - (last if last.tzinfo else last.replace(tzinfo=UTC))).total_seconds()
     if waited < seconds:
         from argus.observability import metrics
 

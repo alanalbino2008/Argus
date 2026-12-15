@@ -18,7 +18,7 @@ import logging
 import re
 import weakref
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import SecretStr, TypeAdapter, ValidationError
@@ -805,7 +805,7 @@ def updated(stored: dict[str, Any] | None, changes: dict[str, Any], box: Any) ->
     stored["values"] = values
     stored["sealed"] = box.seal(secrets, CONTEXT) if secrets else ""
     stored["secret_names"] = sorted(secrets)
-    stored["version"] = datetime.now(timezone.utc).isoformat()
+    stored["version"] = datetime.now(UTC).isoformat()
     return stored
 
 
@@ -829,5 +829,5 @@ def updated_plans(stored: dict[str, Any] | None, plans: dict[str, dict[str, Any]
             entry[key] = number
         current[plan] = entry
     stored["plans"] = current
-    stored["version"] = datetime.now(timezone.utc).isoformat()
+    stored["version"] = datetime.now(UTC).isoformat()
     return stored

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -368,7 +368,7 @@ def test_jira_channel_end_to_end_with_retries_never_duplicating(make_client):
     async def due_now():
         async with client.app.state.db.session() as s, s.begin():
             await s.execute(update(NotificationDeliveryRow).values(
-                next_attempt_at=datetime.now(timezone.utc) - timedelta(seconds=1)))  # fmt: skip
+                next_attempt_at=datetime.now(UTC) - timedelta(seconds=1)))  # fmt: skip
 
     client.portal.call(due_now)
     assert client.portal.call(client.app.state.notifier.tick) == 1  # the retry finds the issue, creates nothing

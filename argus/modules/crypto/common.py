@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus.core.models import Entity, EntityType, Relation, RelationType
@@ -44,7 +44,7 @@ def iso(timestamp: Any) -> str | None:
     if timestamp in (None, ""):
         return None
     if isinstance(timestamp, (int, float)):
-        return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
+        return datetime.fromtimestamp(timestamp, tz=UTC).isoformat()
     try:
         return datetime.fromisoformat(str(timestamp).replace("Z", "+00:00")).isoformat()
     except ValueError:

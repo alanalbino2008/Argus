@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -97,7 +97,7 @@ async def exposure_triaged(app: FastAPI, workspace_id: str, finding_ids: list[st
         elif status == "accepted":
             task = await repo.by_source(workspace_id, "exposure", finding_id)
             if task and task["status"] in ACTIVE:
-                until = datetime.now(timezone.utc) + timedelta(days=365)
+                until = datetime.now(UTC) + timedelta(days=365)
                 await repo.update(task["id"], workspace_id=workspace_id, by=by,
                                   changes={"status": "accepted", "accepted_until": until},
                                   note="The finding's risk was accepted on the Exposure page")  # fmt: skip

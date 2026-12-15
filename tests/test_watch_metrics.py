@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC
+
 import pytest
 
 from argus.intel import internet_search
@@ -104,9 +106,9 @@ async def test_refusals_are_counted_by_limit():
     assert refused.value.status_code == 429
     assert _value("argus_rate_limited_total", limit="test_limit") == before + 1
 
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     cooled = _value("argus_rate_limited_total", limit="brand_watch_cooldown")
     with pytest.raises(HTTPException):
-        cooldown(datetime.now(timezone.utc).isoformat(), 600, "brand watch")
+        cooldown(datetime.now(UTC).isoformat(), 600, "brand watch")
     assert _value("argus_rate_limited_total", limit="brand_watch_cooldown") == cooled + 1

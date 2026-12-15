@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -54,7 +54,7 @@ class FakeProvider:
         grant = self.codes.pop(data["code"], None)
         if grant is None or pkce_challenge(data["code_verifier"]) != grant["challenge"]:
             raise OidcError("token_exchange_failed", "invalid_grant")
-        now = int(datetime.now(timezone.utc).timestamp())  # real time: the test clock moves time.time
+        now = int(datetime.now(UTC).timestamp())  # real time: the test clock moves time.time
         claims = {"aud": self.client_id, "iat": now, "exp": now + 300, "nonce": grant["nonce"], **grant["claims"]}
         token = jwt.encode({k: v for k, v in claims.items() if v is not None}, self.key, algorithm="RS256",
                            headers={"kid": "k1"})  # fmt: skip

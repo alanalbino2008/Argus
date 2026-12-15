@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -16,7 +16,7 @@ EDITABLE = ("name", "tier", "data_access", "owner", "notes", "min_grade_override
 def _iso(value: datetime | None) -> str | None:
     if value is None:
         return None
-    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
 
 
 def _supplier(row: SupplierRow) -> dict[str, Any]:
@@ -48,7 +48,7 @@ class SupplierRepository:
     async def create(self, *, workspace_id: str, by: str, **fields: Any) -> dict[str, Any]:
         row = SupplierRow(
             id=f"sup_{secrets.token_hex(8)}", workspace_id=workspace_id, created_by=by,
-            created_at=datetime.now(timezone.utc), **fields,
+            created_at=datetime.now(UTC), **fields,
         )  # fmt: skip
         async with self.db.session() as s, s.begin():
             s.add(row)

@@ -40,7 +40,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
@@ -61,6 +61,7 @@ from argus.accounts.alerts import OwnerAlerts
 from argus.accounts.mailer import Mailer
 from argus.accounts.owner import box as owner_box
 from argus.api import remediation_hooks, scan_jobs
+from argus.api import v2 as api_v2
 from argus.api.account_auth_routes import router as account_auth_router
 from argus.api.account_routes import router as account_router
 from argus.api.analyst_routes import router as analyst_router
@@ -802,6 +803,7 @@ app.include_router(integrity_router)
 app.include_router(csp_router)
 app.include_router(quota_router)
 register_scim_errors(app)
+api_v2.install(app)  # /api/v2 (preview, 1.207.0) with problem-details errors on its paths
 
 
 @app.exception_handler(QuotaExceeded)
@@ -1489,7 +1491,7 @@ async def _seed_exposure_demo(app: FastAPI, workspace_id: str, by: str) -> None:
     )  # fmt: skip
     if watch is None:  # already loaded
         return
-    findings = demo_findings(DEMO_TARGET, datetime.now(timezone.utc))
+    findings = demo_findings(DEMO_TARGET, datetime.now(UTC))
     sources = {"breach_catalogue": {"status": "ok", "found": 3}, "domain_search": {"status": "ok", "found": 5},
                "stealer_logs": {"status": "ok", "found": 1}, "ransomware": {"status": "ok", "found": 1}}  # fmt: skip
     await repo.record_check(watch, findings, status="ok", message="Demonstration data (fictional)", sources=sources,
@@ -1857,7 +1859,7 @@ async def internet_search_pivot(
                 )
     except internet_search.SearchError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError) as exc:
         raise HTTPException(status_code=502, detail=f"{name} could not be reached; try again later") from exc
     await audit(
         request, ws.principal, "investigation.internet_search", inv_id,
@@ -2231,7 +2233,7 @@ async def websocket_stream(websocket: WebSocket, inv_id: str):
 def _event_json(kind: str, inv_id: str, data: dict[str, Any]) -> str:
     """Same wire format as engine events relayed by :func:`ws_dispatcher`."""
     return json.dumps(
-        {"type": kind, "investigation_id": inv_id, "data": data, "timestamp": datetime.now(timezone.utc).isoformat()}
+        {"type": kind, "investigation_id": inv_id, "data": data, "timestamp": datetime.now(UTC).isoformat()}
     )
 
 

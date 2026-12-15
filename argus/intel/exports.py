@@ -31,7 +31,7 @@ import re
 import zipfile
 from collections import Counter
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 MAX_UPLOAD = 100 * 1024 * 1024  # exports with photos and videos are larger: ask for the one without
@@ -68,7 +68,7 @@ def _fix(value: Any) -> str:
 def _year(value: Any) -> str:
     if isinstance(value, (int, float)) and value > 0:
         try:
-            return str(datetime.fromtimestamp(value, tz=timezone.utc).year)
+            return str(datetime.fromtimestamp(value, tz=UTC).year)
         except (OverflowError, OSError, ValueError):
             return ""
     m = re.search(r"(19|20)\d{2}", str(value or ""))

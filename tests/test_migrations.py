@@ -1,6 +1,6 @@
 """Schema migrations: fresh upgrade, model/migration drift, legacy adoption, downgrade."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from alembic import command
@@ -124,9 +124,7 @@ async def test_acknowledged_alerts_become_resolved(db):
     """Before 1.81, acknowledging an alert was how it was dealt with: those alerts become 'resolved'."""
     async with db.engine.begin() as conn:
         await conn.run_sync(lambda c: command.upgrade(alembic_config(c), "0032"))
-        acknowledged_at = datetime(
-            2026, 11, 1, tzinfo=timezone.utc
-        )  # a datetime: PostgreSQL's driver will not take text
+        acknowledged_at = datetime(2026, 11, 1, tzinfo=UTC)  # a datetime: PostgreSQL's driver will not take text
         for alert_id, acknowledged, by in (("alert_done", acknowledged_at, "dana"), ("alert_new", None, None)):
             await conn.execute(text(
                 "INSERT INTO alerts (id, workspace_id, investigation_id, previous_investigation_id, target, severity, "

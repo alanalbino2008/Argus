@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
 
@@ -15,7 +15,7 @@ from argus.accounts import stripe_billing as stripe
 from argus.core.settings import Settings
 
 SECRET = "whsec_test_secret"
-PERIOD_END = int((datetime.now(timezone.utc) + timedelta(days=30)).timestamp())
+PERIOD_END = int((datetime.now(UTC) + timedelta(days=30)).timestamp())
 
 
 # ---------------------------------------------------------------------------- a stand-in for Stripe
@@ -174,11 +174,7 @@ def test_what_is_on_sale_and_how_stripe_is_spoken_to():
     assert form == [("mode", "subscription"), ("line_items[0][price]", "p"), ("line_items[0][quantity]", "1"),
                     ("metadata[account_id]", "acc_1"), ("flag", "true")]  # fmt: skip
     old_api = {"current_period_end": PERIOD_END, "status": "active"}
-    assert (
-        stripe.period_end(old_api)
-        == stripe.period_end(subscription())
-        == datetime.fromtimestamp(PERIOD_END, tz=timezone.utc)
-    )
+    assert stripe.period_end(old_api) == stripe.period_end(subscription()) == datetime.fromtimestamp(PERIOD_END, tz=UTC)
     assert not stripe.enabled(settings)
 
 
@@ -187,7 +183,7 @@ def account(c, plan="trial", status="trialing"):
     """A workspace's billing account (what choosing a plan creates)."""
     made = c.portal.call(lambda: c.app.state.subscribers.create(
         email="jane@example.org", name="Jane", password_hash="", plan=plan, status=status,
-        valid_until=datetime.now(timezone.utc) + timedelta(days=14)))  # fmt: skip
+        valid_until=datetime.now(UTC) + timedelta(days=14)))  # fmt: skip
     return made["id"]
 
 
@@ -204,7 +200,7 @@ def test_subscribing_renewing_failing_and_cancelling(service, fake_stripe):
     assert deliver(c, done).json()["duplicate"] is True  # re-sent: applied once only
     got = c.get(f"/api/accounts/{acc}").json()
     assert (got["plan"], got["status"], got["billing_reference"]) == ("personal", "active", "cus_1")
-    assert got["valid_until"].startswith(datetime.fromtimestamp(PERIOD_END, tz=timezone.utc).date().isoformat())
+    assert got["valid_until"].startswith(datetime.fromtimestamp(PERIOD_END, tz=UTC).date().isoformat())
 
     # an upgrade mid-month: the bigger allowance is there straight away
     balance = lambda: c.get(f"/api/accounts/{acc}/credits").json()  # noqa: E731
@@ -219,14 +215,14 @@ def test_subscribing_renewing_failing_and_cancelling(service, fake_stripe):
     deliver(c, event("customer.subscription.updated", fake_stripe.subscriptions["sub_1"]))
     got = c.get(f"/api/accounts/{acc}").json()
     until = datetime.fromisoformat(got["valid_until"])
-    assert got["status"] == "past_due" and until >= datetime.now(timezone.utc) + timedelta(days=6)
+    assert got["status"] == "past_due" and until >= datetime.now(UTC) + timedelta(days=6)
 
     # cancelled at the end of the period: Stripe sends "deleted" when the period is over
     ended = subscription(status="canceled", price="price_pro", account_id=acc, ended_at=int(time.time()))
     fake_stripe.subscriptions["sub_1"] = ended
     deliver(c, event("customer.subscription.deleted", ended))
     got = c.get(f"/api/accounts/{acc}").json()
-    assert got["status"] == "cancelled" and datetime.fromisoformat(got["valid_until"]) <= datetime.now(timezone.utc)
+    assert got["status"] == "cancelled" and datetime.fromisoformat(got["valid_until"]) <= datetime.now(UTC)
     actions = [e["action"] for e in c.get("/api/audit?limit=100").json()]
     assert "billing.subscription" in actions
     assert all(h.get("Authorization") == "Bearer sk_test_argus" for *_x, h in fake_stripe.calls)

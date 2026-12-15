@@ -21,7 +21,7 @@ import base64
 import gzip
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -269,7 +269,7 @@ async def record(name: str, kind: EntityType, value: str, http: Any) -> dict[str
     started = time.monotonic()
     result = await run_source(cls, kind, value, recorder)
     return {"module": name, "type": kind.value, "value": value, "argus": __version__,
-            "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "recorded_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "seconds": round(time.monotonic() - started, 1), "found_then": found_count(result),
             "errors_then": result["errors"], "exchanges": recorder.exchanges}  # fmt: skip
 

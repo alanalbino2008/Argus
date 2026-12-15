@@ -14,7 +14,7 @@ can measure a shadow in a photo. Atmospheric refraction is included near the hor
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 COMPASS = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
@@ -30,7 +30,7 @@ def sun_position(lat: float, lon: float, when: datetime) -> dict[str, Any]:
         raise ValueError("latitude must be -90..90 and longitude -180..180")
     if when.tzinfo is None:
         raise ValueError("the time must include its time zone (or be UTC)")
-    utc = when.astimezone(timezone.utc)
+    utc = when.astimezone(UTC)
     jd = utc.timestamp() / 86400.0 + 2440587.5  # Julian day
     t = (jd - 2451545.0) / 36525.0  # Julian centuries since J2000
 

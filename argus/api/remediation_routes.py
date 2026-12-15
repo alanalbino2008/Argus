@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -83,7 +83,7 @@ def _repo(request: Request) -> Any:
 
 
 def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 async def _fields_for(request: Request, ws: WorkspaceContext, source: Source) -> dict[str, Any]:
@@ -161,7 +161,7 @@ async def list_tasks(
     )
     return {
         "tasks": tasks,
-        "metrics": metrics(every, datetime.now(timezone.utc)),
+        "metrics": metrics(every, datetime.now(UTC)),
         "policy": await repo.policy(workspace_id=ws.id),
         "assignees": people,
         "me": ws.principal.name,
@@ -238,7 +238,7 @@ async def update_task(task_id: str, body: UpdateTask, request: Request, ws: Work
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
     changes = body.model_dump(exclude_unset=True, exclude={"note"})
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if "assignee" in changes:
         changes["assignee"] = (changes["assignee"] or "").strip() or None
     if changes.get("due_at"):

@@ -30,7 +30,7 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
@@ -510,8 +510,8 @@ def event_date(value: str) -> tuple[str | None, bool]:
             moment = datetime.strptime(value.strip()[: len(datetime(2000, 1, 1).strftime(fmt))], fmt)
         except ValueError:
             continue
-        if 1800 <= moment.year <= datetime.now(timezone.utc).year + 1:
-            return moment.replace(tzinfo=timezone.utc).isoformat(), approx
+        if 1800 <= moment.year <= datetime.now(UTC).year + 1:
+            return moment.replace(tzinfo=UTC).isoformat(), approx
     return None, False
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -24,7 +24,7 @@ from tests.test_billing import fake_stripe  # noqa: F401 - the stand-in for Stri
 from tests.test_modules_offline import FakeResponse, FakeSession
 from tests.test_owner_console import clock, console, set_up, sign_in  # noqa: F401 - fixtures
 
-NOW = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture

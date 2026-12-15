@@ -21,7 +21,7 @@ import hashlib
 import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -213,7 +213,7 @@ def siem_record(event: dict[str, Any]) -> dict[str, Any]:
     """A flat record (for Sentinel tables and Splunk searches); the full event goes in ``Details``."""
     alert, report = event.get("alert") or {}, event.get("report") or {}
     return {
-        "TimeGenerated": event.get("occurred_at") or datetime.now(timezone.utc).isoformat(),
+        "TimeGenerated": event.get("occurred_at") or datetime.now(UTC).isoformat(),
         "EventType": event["type"],
         "EventId": event["id"],
         "Severity": alert.get("severity") or "",

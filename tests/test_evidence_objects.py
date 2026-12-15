@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import unquote
 from xml.sax.saxutils import escape
 
@@ -83,7 +83,7 @@ class FakeS3:
         if payload != (hashlib.sha256(body).hexdigest() if body else EMPTY_SHA256):
             return False
         extra = {h: request.headers[h] for h in signed if h not in ("host", "x-amz-date", "x-amz-content-sha256")}
-        when = datetime.strptime(request.headers["x-amz-date"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        when = datetime.strptime(request.headers["x-amz-date"], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
         expected = sign(request.method, request.headers["Host"], unquote(request.raw_path.split("?")[0]),
                         dict(request.query), extra, payload, access_key=ACCESS, secret_key=SECRET, region=REGION,
                         now=when)  # fmt: skip
@@ -108,7 +108,7 @@ class FakeS3:
                 return web.Response(status=200)
             return self._list(request.query)
         if request.method == "PUT":
-            self.objects[key] = (body, datetime.now(timezone.utc))
+            self.objects[key] = (body, datetime.now(UTC))
             return web.Response(status=200)
         if request.method == "GET":
             found = self.objects.get(key)
@@ -180,7 +180,7 @@ async def new_case_row(cases: CaseRepository, workspace: str = "ws_default") -> 
 def test_requests_are_signed_as_aws_documents():
     """AWS's own Signature Version 4 examples for S3 (GET with a range, PUT with a body, a bucket listing)."""
     kw = {"access_key": "AKIAIOSFODNN7EXAMPLE", "secret_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-          "region": "us-east-1", "now": datetime(2013, 5, 24, tzinfo=timezone.utc)}  # fmt: skip
+          "region": "us-east-1", "now": datetime(2013, 5, 24, tzinfo=UTC)}  # fmt: skip
     host = "examplebucket.s3.amazonaws.com"
 
     def signature(*args) -> str:

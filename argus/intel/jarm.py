@@ -278,13 +278,13 @@ def _version_code(version: str) -> str:
 async def _probe(connect_host: str, port: int, payload: bytes, timeout: float) -> bytes | None:
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(connect_host, port), timeout)
-    except (OSError, asyncio.TimeoutError):
+    except (TimeoutError, OSError):
         return None
     try:
         writer.write(payload)
         await asyncio.wait_for(writer.drain(), timeout)
         return await asyncio.wait_for(reader.read(READ_BYTES), timeout)
-    except (OSError, asyncio.TimeoutError):
+    except (TimeoutError, OSError):
         return None
     finally:
         writer.close()

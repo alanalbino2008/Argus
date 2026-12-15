@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 import pytest
@@ -48,7 +48,7 @@ def test_an_expired_key_is_refused_like_a_wrong_one(client):
     key = _key(client, expires_in_days=30)
     assert 29.9 < key["expires_in_days"] <= 30 and not key["expired"]
     assert client.get("/api/me", headers=_as(client, key["key"])).status_code == 200
-    past = datetime.now(timezone.utc) - timedelta(seconds=1)
+    past = datetime.now(UTC) - timedelta(seconds=1)
     client.portal.call(partial(_set, client.app.state.db, key["id"], expires_at=past))
     refused = client.get("/api/me", headers=_as(client, key["key"]))
     assert refused.status_code == 401 and "expired" not in refused.text.lower()  # the caller learns nothing
@@ -106,7 +106,7 @@ def test_a_maximum_lifetime_policy(make_client):
 def test_the_report_and_the_expiry_warning(client):
     soon = _key(client, expires_in_days=3)
     forever = _key(client)
-    long_ago = datetime.now(timezone.utc) - timedelta(days=120)
+    long_ago = datetime.now(UTC) - timedelta(days=120)
     client.portal.call(partial(_set, client.app.state.db, forever["id"], last_used_at=long_ago))
     report = client.get("/api/keys/report").json()
     assert [k["id"] for k in report["expiring"]] == [soon["id"]]

@@ -131,7 +131,7 @@ class DarkWebSources:
                     data = await asyncio.to_thread(json.loads, raw)
                 except ValueError as exc:
                     raise SourceError("The dark-web provider did not return JSON") from exc
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise SourceError("Timed out") from exc
         except aiohttp.ClientError as exc:
             raise SourceError(f"Could not connect ({type(exc).__name__})") from exc

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from sqlalchemy import update
@@ -26,7 +26,7 @@ def _second_session(c, user):
 async def _idle(db, user_id, minutes):
     async with db.session() as s, s.begin():
         await s.execute(update(SessionRow).where(SessionRow.user_id == user_id)
-                        .values(last_seen_at=datetime.now(timezone.utc) - timedelta(minutes=minutes)))  # fmt: skip
+                        .values(last_seen_at=datetime.now(UTC) - timedelta(minutes=minutes)))  # fmt: skip
 
 
 def test_an_idle_session_ends(make_client):

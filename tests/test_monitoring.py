@@ -1,7 +1,7 @@
 """Drift detection, diff API, monitors and the scheduler (end-to-end, offline)."""
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import update
@@ -104,7 +104,7 @@ def _make_due(client, monitor_id):
             await s.execute(
                 update(MonitorRow)
                 .where(MonitorRow.id == monitor_id)
-                .values(next_run_at=datetime.now(timezone.utc) - timedelta(minutes=1))
+                .values(next_run_at=datetime.now(UTC) - timedelta(minutes=1))
             )
 
     client.portal.call(due)

@@ -9,7 +9,7 @@ person was told.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -71,8 +71,8 @@ async def preflight(body: PreflightRequest, request: Request, ws: WorkspaceConte
     recent = None
     for row in await request.app.state.repo.list_investigations(workspace_id=ws.id, target=target, limit=10):
         created = datetime.fromisoformat(row["created_at"])
-        created = created if created.tzinfo else created.replace(tzinfo=timezone.utc)
-        if row["target"].lower() == target.lower() and datetime.now(timezone.utc) - created < timedelta(days=1):
+        created = created if created.tzinfo else created.replace(tzinfo=UTC)
+        if row["target"].lower() == target.lower() and datetime.now(UTC) - created < timedelta(days=1):
             recent = {"id": row["id"], "status": row["status"], "created_at": row["created_at"]}
             break
     return {

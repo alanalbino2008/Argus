@@ -1,0 +1,14 @@
+{
+  "python": "3.13.18",
+  "database": "sqlite",
+  "units": {
+    "graph.build_10k": 2.935,
+    "graph.to_dict_10k": 1.07,
+    "query.type_filter": 0.242,
+    "query.traversal": 0.935,
+    "evidence.seal_8mb": 0.118,
+    "evidence.open_8mb": 0.118,
+    "db.list_investigations_5k": 0.114,
+    "jobs.enqueue_claim_finish_200": 22.508
+  }
+}

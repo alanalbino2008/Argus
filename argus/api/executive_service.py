@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from argus.intel.exposure import summarise
@@ -17,7 +17,7 @@ async def collect(app: Any, workspace_id: str, days: int) -> dict[str, Any]:
     from argus.api.rating_routes import ensure_history
     from argus.api.supplier_routes import supplier_view
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     since = now - timedelta(days=days)
 
     # Suppliers first: their domains are someone else's attack surface, not yours.
@@ -106,11 +106,11 @@ async def issue_board_report(
     from argus.reports.data import new_report_id
     from argus.reports.service import default_issuer
 
-    summary = assess(await collect(app, workspace["id"], days), datetime.now(timezone.utc), days)
+    summary = assess(await collect(app, workspace["id"], days), datetime.now(UTC), days)
     branding = await app.state.reports.branding(workspace["id"], default_org=default_issuer(workspace))
     base = app.state.settings.public_url
     verify_url = f"{base.rstrip('/')}/api/reports/verify/<sha256>" if base else None
-    report_id, generated_at = new_report_id(), datetime.now(timezone.utc)
+    report_id, generated_at = new_report_id(), datetime.now(UTC)
     pdf = await anyio.to_thread.run_sync(lambda: render_board_pdf(
         summary, branding=branding, report_id=report_id, workspace=str(workspace.get("name") or workspace["id"]),
         tlp=tlp, prepared_for=prepared_for, generated_at=generated_at, generator=f"Argus {__version__}",

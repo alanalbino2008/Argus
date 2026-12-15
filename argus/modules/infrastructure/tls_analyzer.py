@@ -14,7 +14,7 @@ import contextlib
 import logging
 import ssl
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from cryptography import x509
@@ -39,7 +39,7 @@ def _name_attr(name: x509.Name, oid: x509.ObjectIdentifier) -> str | None:
 def parse_certificate(der: bytes, now: datetime | None = None) -> dict[str, Any]:
     """Extract investigator-relevant facts from a DER-encoded X.509 certificate."""
     cert = x509.load_der_x509_certificate(der)
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     not_before, not_after = cert.not_valid_before_utc, cert.not_valid_after_utc
 
     try:

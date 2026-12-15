@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -12,7 +12,7 @@ from argus.storage.db import AiUsageRow, Database
 
 
 def _month_start(now: datetime | None = None) -> datetime:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
@@ -26,7 +26,7 @@ class AiUsageRepository:
             s.add(AiUsageRow(id=f"ai_{secrets.token_hex(8)}", workspace_id=workspace_id, task=task[:16],
                              model=(model or "")[:100], via=(via or "")[:16], input_tokens=int(input_tokens or 0),
                              output_tokens=int(output_tokens or 0), cost_usd=cost_usd, credits=int(credits or 0),
-                             created_at=datetime.now(timezone.utc)))  # fmt: skip
+                             created_at=datetime.now(UTC)))  # fmt: skip
 
     async def month(self, now: datetime | None = None, *, workspace_id: str | None = None) -> dict[str, Any]:
         """This month's AI requests: totals, by task, by model, and the workspaces that used most."""

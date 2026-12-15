@@ -36,7 +36,7 @@ import secrets
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
@@ -240,7 +240,7 @@ def create(passphrase: str) -> tuple[dict[str, Any], str, bytes]:
     code = new_recovery_code()
     record = {"version": 1, "passphrase": _wrap(normalise(passphrase), data_key),
               "recovery": _wrap(_recovery_secret(code), data_key), "state": "encrypting",
-              "created_at": datetime.now(timezone.utc).isoformat()}  # fmt: skip
+              "created_at": datetime.now(UTC).isoformat()}  # fmt: skip
     return record, code, data_key
 
 

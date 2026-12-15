@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.207.0] — Python 3.12, the first of API v2, and benchmarks
+
+### Added
+- **API v2 (preview)** under `/api/v2`, the API Argus 2.0 is built on: `GET /api/v2`, `/api/v2/investigations`
+  and `/api/v2/cases`.
+  - **Cursor pages** (`data`, `next_cursor`) cut on a fixed order, so items added while paging never shift a page.
+  - **RFC 9457 problem details** (`application/problem+json`) for every v2 error.
+  - An **`Argus-API-Version: 2`** header on every v2 response.
+  - v1 is unchanged.
+- **Benchmarks** (`benchmarks/run.py`): building and querying a large graph, sealing evidence, listing scans and
+  the job queue, in units of the computer's own speed. CI runs them against `benchmarks/baseline.json` and fails
+  on anything 2.5 times slower.
+
+### Changed
+- **Python 3.12 or newer** is needed to install Argus (tested on 3.12, 3.13 and 3.14). The Docker image and
+  Helm chart already run 3.12. The Python client (`clients/python`) still supports 3.10 and newer.
+
 ## [1.206.0] — Evidence files in object storage
 
 ### Added

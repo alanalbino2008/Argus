@@ -22,7 +22,6 @@ a sensitive word, is high; parked and dormant names are low; defensive registrat
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import re
 from dataclasses import dataclass, field
@@ -166,7 +165,7 @@ async def web_profile(http: Any, name: str) -> WebProfile:
                 body = await _read(resp, MAX_PAGE_BYTES)
                 final = str(resp.url)
                 status = resp.status
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+        except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as exc:
             last_error = type(exc).__name__
             continue
         html = body.decode("utf-8", errors="replace")
@@ -179,7 +178,7 @@ async def web_profile(http: Any, name: str) -> WebProfile:
                 icon = await _read(icon_resp, MAX_ICON_BYTES + 1)
             if icon_resp.status == 200 and sniff_image(icon) and len(icon) <= MAX_ICON_BYTES:
                 profile.favicon_sha256 = hashlib.sha256(icon).hexdigest()
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+        except (TimeoutError, aiohttp.ClientError, OSError, ValueError):
             pass
         return profile
     return WebProfile(False, error=last_error or "unreachable")

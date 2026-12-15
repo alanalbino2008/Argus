@@ -9,7 +9,7 @@ import ipaddress
 import json
 import secrets
 from collections.abc import Iterable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from sqlalchemy import delete, func, select, text, update
@@ -57,17 +57,17 @@ def allowed_from(networks: builtins.list[str] | None, client_ip: str | None) -> 
 
 
 def _aware(value: datetime | None) -> datetime | None:
-    return value if value is None or value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value is None or value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(value: datetime | None) -> str | None:
     if value is None:
         return None
-    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
 
 
 class ApiKeyRepository:
@@ -124,7 +124,7 @@ class ApiKeyRepository:
                 return None, "network"
             last = row.last_used_at
             if last is not None and last.tzinfo is None:
-                last = last.replace(tzinfo=timezone.utc)
+                last = last.replace(tzinfo=UTC)
             if last is None or _now() - last > LAST_USED_RESOLUTION:  # avoid a write per request
                 await s.execute(update(ApiKeyRow).where(ApiKeyRow.id == row.id).values(last_used_at=_now()))
                 await s.commit()
@@ -438,7 +438,7 @@ class TicketStore:
             ).first()
         if row is None:
             return None
-        expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
+        expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
         if expires < _now():
             return None
         return Principal(key_id=row.key_id, name=row.name, role=Role(row.role)), row.workspace_id

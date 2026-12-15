@@ -17,7 +17,7 @@ alerted on (``ArgusIntegrityProblems``). Checking reads everything once; it neve
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import inspect, select, text
@@ -103,7 +103,7 @@ async def run(app_state: Any) -> dict[str, Any]:
                    _check("evidence", [], skipped, time.monotonic(), skipped=True)]  # fmt: skip
     else:
         checks += [await audit_chain(app_state.audit), await evidence(db, app_state.cases)]
-    return {"ok": all(c["ok"] for c in checks), "checked_at": datetime.now(timezone.utc).isoformat(),
+    return {"ok": all(c["ok"] for c in checks), "checked_at": datetime.now(UTC).isoformat(),
             "problems": sum(c["count"] for c in checks), "checks": checks}  # fmt: skip
 
 

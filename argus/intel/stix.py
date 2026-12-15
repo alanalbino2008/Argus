@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import ipaddress
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import stix2
@@ -40,8 +40,8 @@ ARGUS_IDENTITY = stix2.Identity(
     name="Argus OSINT",
     identity_class="system",
     description="Autonomous OSINT reconnaissance and graph link analysis platform",
-    created=datetime(2025, 1, 1, tzinfo=timezone.utc),
-    modified=datetime(2025, 1, 1, tzinfo=timezone.utc),
+    created=datetime(2025, 1, 1, tzinfo=UTC),
+    modified=datetime(2025, 1, 1, tzinfo=UTC),
 )
 MARKING = stix2.TLP_AMBER
 
@@ -53,7 +53,7 @@ def _parse_time(value: Any) -> datetime | None:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).astimezone(UTC)
 
 
 def _sdo_id(kind: str, *parts: str) -> str:
@@ -183,7 +183,7 @@ def build_bundle(investigation: Investigation, graph: IntelligenceGraph) -> stix
         )
         objects[pattern.id] = pattern
 
-    published = investigation.completed_at or datetime.now(timezone.utc)
+    published = investigation.completed_at or datetime.now(UTC)
     skipped = ", ".join(f"{n} {t}" for t, n in sorted(unsupported.items())) or "none"
     report = stix2.Report(
         id=_sdo_id("report", inv_id),

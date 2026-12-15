@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from aiohttp import web
@@ -241,13 +241,11 @@ async def test_transient_failures_back_off_then_give_up(repo):
         assert row["attempts"] == attempt
         if attempt < 3:
             assert row["status"] == "pending"
-            due = datetime.fromisoformat(row["next_attempt_at"]) - datetime.now(timezone.utc)
+            due = datetime.fromisoformat(row["next_attempt_at"]) - datetime.now(UTC)
             assert timedelta(seconds=BACKOFF_SECONDS[attempt - 1] * 0.75) < due  # backed off
             async with repo.db.session() as s, s.begin():  # time passes
                 await s.get(NotificationDeliveryRow, row["id"])
-                await s.execute(
-                    NotificationDeliveryRow.__table__.update().values(next_attempt_at=datetime.now(timezone.utc))
-                )
+                await s.execute(NotificationDeliveryRow.__table__.update().values(next_attempt_at=datetime.now(UTC)))
     assert row["status"] == "failed" and row["last_status_code"] == 503
     health = await repo.get_channel(channel["id"], workspace_id=WS)
     assert health["health"] == "failing" and health["consecutive_failures"] == 3
@@ -269,7 +267,7 @@ async def test_permanent_errors_are_not_retried_and_retry_after_is_honoured(repo
     dispatcher.transport = FakeTransport([Result(False, True, 429, "slow down", retry_after=900)])
     await dispatcher.tick()
     row = next(d for d in await repo.deliveries(workspace_id=WS) if d["event_id"] == "evt_b")
-    due = datetime.fromisoformat(row["next_attempt_at"]) - datetime.now(timezone.utc)
+    due = datetime.fromisoformat(row["next_attempt_at"]) - datetime.now(UTC)
     assert timedelta(seconds=880) < due < timedelta(seconds=901)
 
 
@@ -550,9 +548,7 @@ async def test_old_deliveries_are_purged(repo):
     await NotificationDispatcher(repo, Settings(instance_id="a"), FakeTransport([])).tick()
     async with repo.db.session() as s, s.begin():
         await s.execute(
-            NotificationDeliveryRow.__table__.update().values(
-                created_at=datetime.now(timezone.utc) - timedelta(days=31)
-            )
+            NotificationDeliveryRow.__table__.update().values(created_at=datetime.now(UTC) - timedelta(days=31))
         )
     assert await repo.purge() == 1
     async with repo.db.session() as s:

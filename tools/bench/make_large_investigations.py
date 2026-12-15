@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import random
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from argus.core.graph import IntelligenceGraph
 from argus.core.models import Entity, Investigation, InvestigationStatus, Relation, ScanConfig
@@ -67,7 +67,7 @@ async def main(path: str, sizes: list[int]) -> None:
             name=f"Benchmark {size}",
             config=ScanConfig(target="big.example", target_type=E.DOMAIN),
             status=InvestigationStatus.COMPLETED,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(UTC),
             node_count=graph.node_count,
             edge_count=graph.edge_count,
         )

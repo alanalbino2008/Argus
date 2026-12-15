@@ -546,6 +546,9 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Python 3.12 or newer (1.207.0).** A source install (`pip install .`) needs Python 3.12, 3.13 or 3.14. The
+Docker image and Helm chart already run 3.12, so nothing changes for them.
+
 **Evidence in object storage (1.206.0).** Captured pages and uploaded files can go to an S3-compatible bucket
 instead of the database: `ARGUS_EVIDENCE_STORE=s3` with `ARGUS_S3_ENDPOINT`, `ARGUS_S3_BUCKET`,
 `ARGUS_S3_REGION` (default `us-east-1`), `ARGUS_S3_ACCESS_KEY_ID`, `ARGUS_S3_SECRET_ACCESS_KEY`,

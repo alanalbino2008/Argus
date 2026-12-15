@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus.core.engine import ArgusEngine
@@ -50,7 +50,7 @@ async def _import_into_case(app: Any, spec: dict[str, Any], inv_id: str, workspa
 
 
 async def _end(app: Any, inv: Any, status: InvestigationStatus, reason: str = "") -> None:
-    inv.status, inv.completed_at = status, datetime.now(timezone.utc)
+    inv.status, inv.completed_at = status, datetime.now(UTC)
     if reason:
         inv.errors.append(reason)
     await app.state.repo.save_investigation(inv)

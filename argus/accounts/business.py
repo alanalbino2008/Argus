@@ -18,7 +18,7 @@ customers' cases.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from argus.accounts.connectors import LABELS
@@ -48,14 +48,14 @@ def monthly(price: dict[str, Any] | None) -> float | None:
 
 
 def _week(day: datetime) -> datetime:
-    start = day.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    start = day.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     return start - timedelta(days=start.weekday())
 
 
 def summary(accounts: list[dict[str, Any]], ledger: list[dict[str, Any]], *, plan_prices: dict[str, Any],
             pack_prices: dict[int, Any], days: int, trial_days: int, now: datetime | None = None,
             payments: list[dict[str, Any]] | None = None) -> dict[str, Any]:  # fmt: skip
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     by_id = {a["id"]: a for a in accounts}
 
     # ------------------------------------------------------------ customers

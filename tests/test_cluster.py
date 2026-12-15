@@ -8,7 +8,7 @@ with ARGUS_TEST_DATABASE_URL, on PostgreSQL.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import update
@@ -53,7 +53,7 @@ async def age_heartbeat(db: Database, inv_id: str, seconds: float) -> None:
         await s.execute(
             update(InvestigationRow)
             .where(InvestigationRow.id == inv_id)
-            .values(heartbeat_at=datetime.now(timezone.utc) - timedelta(seconds=seconds))
+            .values(heartbeat_at=datetime.now(UTC) - timedelta(seconds=seconds))
         )
 
 

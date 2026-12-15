@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -95,7 +95,7 @@ def _rescan(client, graph, status=InvestigationStatus.COMPLETED):
     """A later scan of the demo target (not stored: only the previous one needs to be)."""
     inv = client.portal.call(client.app.state.repo.get_investigation, DEMO_ID).model_copy(deep=True)
     inv.id, inv.status = "inv_rescan", status
-    inv.created_at = datetime.now(timezone.utc) + timedelta(minutes=1)
+    inv.created_at = datetime.now(UTC) + timedelta(minutes=1)
     return _Engine(inv, graph)
 
 

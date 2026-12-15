@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from argus.core import csvsafe
 from argus.core.graph import IntelligenceGraph
@@ -47,7 +47,7 @@ def test_the_exposure_export_neutralises_and_keeps_the_reference(make_client):
     w = c.portal.call(lambda: repo.create_watch(workspace_id="ws_default", scope="selector", domain="Acme",
                                                 by="t", basis="Our brand, monitored by the SOC"))  # fmt: skip
     hit = {"title": HOSTILE, "onion": "http://abc.onion/t/1", "snippet": "dump", "date": "2026-11-01"}
-    finding = darkweb_findings("Acme", [hit], datetime(2026, 11, 20, tzinfo=timezone.utc))
+    finding = darkweb_findings("Acme", [hit], datetime(2026, 11, 20, tzinfo=UTC))
     c.portal.call(lambda: repo.record_check(w, finding, status="ok", message="", sources={}))
     rows = list(csv.reader(io.StringIO(c.get("/api/exposure/export.csv").text)))
     assert rows[0][-1] == "Reference" and rows[1][-1] == "http://abc.onion/t/1"  # the link survives export

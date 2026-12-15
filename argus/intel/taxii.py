@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import ipaddress
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus.intel.stix import ARGUS_IDENTITY, ARGUS_NAMESPACE, MARKING
@@ -96,10 +96,10 @@ def _stamp(value: str | None) -> str:
     try:
         moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
-        moment = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        moment = datetime(2025, 1, 1, tzinfo=UTC)
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    moment = moment.astimezone(timezone.utc)
+        moment = moment.replace(tzinfo=UTC)
+    moment = moment.astimezone(UTC)
     return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
 

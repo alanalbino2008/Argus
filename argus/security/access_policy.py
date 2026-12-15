@@ -13,7 +13,7 @@ short cache (``CACHE_SECONDS``), so a change reaches every replica within half a
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus.storage.db import AccessPolicyRow, Database
@@ -46,7 +46,7 @@ class AccessPolicies:
     async def set(self, workspace_id: str, networks: list[str], by: str) -> dict[str, Any]:
         async with self.db.session() as s, s.begin():
             row = await s.get(AccessPolicyRow, workspace_id)
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if row is None:
                 s.add(
                     AccessPolicyRow(workspace_id=workspace_id, allowed_networks=networks, updated_at=now, updated_by=by)

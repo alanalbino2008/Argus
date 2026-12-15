@@ -24,7 +24,7 @@ import csv
 import io
 import re
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from defusedxml import ElementTree as SafeET
@@ -136,7 +136,7 @@ def parse_when(value: Any, time_value: Any = None) -> str | None:
                 continue
         if moment is None:
             return None
-    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).isoformat()
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).isoformat()
 
 
 def _money(value: Any) -> float | None:
@@ -229,7 +229,7 @@ def _excel_date(value: str) -> str | None:
         return None
     from datetime import timedelta
 
-    return (datetime(1899, 12, 30, tzinfo=timezone.utc) + timedelta(days=serial)).isoformat()
+    return (datetime(1899, 12, 30, tzinfo=UTC) + timedelta(days=serial)).isoformat()
 
 
 def table(data: bytes, filename: str) -> list[list[str]]:

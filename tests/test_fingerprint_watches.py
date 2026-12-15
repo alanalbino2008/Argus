@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -142,7 +142,7 @@ def test_claim_is_exclusive(watch_client):
     c, _ = watch_client
     watch = _watch(c).json()
     repo = c.app.state.fingerprint_watches
-    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    now = datetime.now(UTC) + timedelta(seconds=1)
     assert [w["id"] for w in c.portal.call(repo.due, now)] == [watch["id"]]
     assert c.portal.call(repo.claim, watch["id"], now) is True
     assert c.portal.call(repo.claim, watch["id"], now) is False  # a second replica gets nothing

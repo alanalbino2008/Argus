@@ -11,7 +11,7 @@ ones they accept through the ordinary case endpoints.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -113,7 +113,7 @@ async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str,
         "task": task, "via": answer["via"], "model": answer.get("model"), "cut_off": answer.get("cut_off", False),
         "credits": answer.get("credits"), "material": material.summary(),
         "result": check(task, answer["output"], material, items),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }  # fmt: skip
     return result, {**details, "model": answer.get("model")}
 

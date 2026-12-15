@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 from urllib.parse import quote, unquote
 
@@ -26,7 +26,7 @@ UID_RE = re.compile(r"^\s*(?P<name>[^<(]*?)\s*(?:\((?P<comment>[^)]*)\))?\s*<(?P
 
 
 def _date(value: str) -> str | None:
-    return datetime.fromtimestamp(int(value), tz=timezone.utc).date().isoformat() if value.isdigit() else None
+    return datetime.fromtimestamp(int(value), tz=UTC).date().isoformat() if value.isdigit() else None
 
 
 def parse_index(text: str) -> list[dict[str, Any]]:

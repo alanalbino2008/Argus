@@ -6,6 +6,7 @@ import asyncio
 import io
 import threading
 import time
+from datetime import UTC
 
 import pytest
 from PIL import Image
@@ -298,7 +299,7 @@ def test_an_anonymous_case_searches_passively_through_its_route(make_client):
 
 
 async def _make_due(db, sid):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from sqlalchemy import update
 
@@ -306,7 +307,7 @@ async def _make_due(db, sid):
 
     async with db.session() as s, s.begin():
         await s.execute(update(SubjectRow).where(SubjectRow.id == sid)
-                        .values(next_watch_at=datetime.now(timezone.utc) - timedelta(minutes=1)))  # fmt: skip
+                        .values(next_watch_at=datetime.now(UTC) - timedelta(minutes=1)))  # fmt: skip
 
 
 def test_the_weekly_watch_searches_again_and_alerts_without_naming_anyone(sj):

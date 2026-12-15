@@ -8,6 +8,7 @@ import ipaddress
 import os
 import re
 import sys
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -530,7 +531,7 @@ def compare_leads_cli(cases_path: str, cassette_path: str, *, replay: bool, budg
 
 
 async def _compare_leads(cases: list[dict[str, Any]], cassette: Any, budget: int) -> dict[str, Any]:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from fastapi import HTTPException
 
@@ -569,7 +570,7 @@ async def _compare_leads(cases: list[dict[str, Any]], cassette: Any, budget: int
                 requests += int(((inv.http_stats if inv else {}) or {}).get("requests") or 0)
             return data, names, requests
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         if cassette.replay:
             return await compare.run(cases, load, cassette, None, None, budget=budget, at=now)
         per_case: list[dict[str, Any]] = []

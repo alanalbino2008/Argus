@@ -15,7 +15,6 @@ sender), then marks it reported. Argus keeps checking the domain and records whe
 
 from __future__ import annotations
 
-import asyncio
 import ipaddress
 from typing import Any
 
@@ -68,7 +67,7 @@ async def _rdap(http: Any, path: str) -> dict[str, Any] | None:
             if resp.status != 200:
                 return None
             data = await resp.json(content_type=None)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+    except (TimeoutError, aiohttp.ClientError, OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
 

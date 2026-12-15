@@ -6,6 +6,7 @@ and the team's tags have already recorded: nothing is looked up.
 
 from __future__ import annotations
 
+from datetime import UTC
 from typing import Any, Literal
 
 import anyio
@@ -216,7 +217,7 @@ async def issue_brand_report(
 ) -> dict[str, Any]:  # fmt: skip
     """Render, fingerprint and register a brand-protection report (one code path for the API and schedules)."""
     import hashlib
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from argus import __version__
     from argus.intel.brand_metrics import summarise
@@ -234,7 +235,7 @@ async def issue_brand_report(
     branding = await app.state.reports.branding(workspace["id"], default_org=default_issuer(workspace))
     base = app.state.settings.public_url
     verify_url = f"{base.rstrip('/')}/api/reports/verify/<sha256>" if base else None
-    report_id, generated_at = new_report_id(), datetime.now(timezone.utc)
+    report_id, generated_at = new_report_id(), datetime.now(UTC)
     pdf = await anyio.to_thread.run_sync(lambda: render_brand_pdf(
         summary, branding=branding, report_id=report_id, workspace=str(workspace.get("name") or workspace["id"]),
         tlp=tlp, prepared_for=prepared_for, generated_at=generated_at, generator=f"Argus {__version__}",

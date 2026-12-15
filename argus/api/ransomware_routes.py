@@ -5,7 +5,7 @@ monitor. Only metadata is handled — victim, group, date, sector, country — n
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
@@ -32,7 +32,7 @@ async def ransomware_hub(
     newly appeared groups, and ecosystem stats."""
     sources = request.app.state.exposure_monitor.sources
     store = request.app.state.app_state
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     empty = {
         "capabilities": {"ransomware": bool(sources.ransomware_feed)},
         "stats": R.stats([], now), "facets": {"groups": [], "sectors": [], "countries": []},

@@ -14,7 +14,7 @@ saving; doing the arithmetic in UTC would shift it to 07:00 or 09:00 for half th
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
@@ -50,7 +50,7 @@ def validate(frequency: str, weekday: int | None, day_of_month: int | None, hour
 def _localise(day: date, at: time, tz: ZoneInfo) -> datetime:
     """Local wall time -> aware datetime: DST gaps shift one hour later, folds use the first occurrence."""
     local = datetime.combine(day, at, tzinfo=tz).replace(fold=0)
-    roundtrip = local.astimezone(timezone.utc).astimezone(tz)
+    roundtrip = local.astimezone(UTC).astimezone(tz)
     if roundtrip.replace(tzinfo=None) != local.replace(tzinfo=None):  # in a gap: move to the gap's end
         return roundtrip
     return local
@@ -89,7 +89,7 @@ def next_run(
     for day in _candidates(frequency, weekday, day_of_month, local_after.date() - timedelta(days=1)):
         moment = _localise(day, at, tz)
         if moment > after:
-            return moment.astimezone(timezone.utc)
+            return moment.astimezone(UTC)
     raise ScheduleError("No run time could be computed")  # pragma: no cover - the candidates never end
 
 

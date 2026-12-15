@@ -213,7 +213,7 @@ async def geocode_item(case_id: str, item_id: str, request: Request, ws: Workspa
             if resp.status != 200:
                 raise HTTPException(status_code=502, detail=f"The address service answered {resp.status}")
             found = await resp.json(content_type=None)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError) as exc:
         raise HTTPException(status_code=502, detail="The address service could not be reached") from exc
     if not isinstance(found, list) or not found:
         raise HTTPException(status_code=404, detail="The address could not be found on the map")
@@ -268,7 +268,7 @@ async def map_tile(request: Request, z: int = Path(ge=0, le=19), x: int = Path(g
                     or not resp.headers.get("Content-Type", "").startswith("image/")
                 ):
                     raise HTTPException(status_code=502, detail="The map service did not return an image")
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+        except (TimeoutError, aiohttp.ClientError, OSError) as exc:
             raise HTTPException(status_code=502, detail="The map service could not be reached") from exc
         data = body
         _remember(_tiles, (z, x, y), data, TILE_CACHE)

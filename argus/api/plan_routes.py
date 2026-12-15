@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -250,7 +250,7 @@ async def _billing_account(request: Request, ws: WorkspaceContext, billing: dict
     if found is not None:  # the same person, again: their trial was used, their payments stay theirs
         account, made = found[0], False
     else:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         account = await subscribers.create(
             email=email, name=user.get("name") or email, password_hash="!",  # noqa: S106 - no password: never signs in itself
             plan="trial", status="trialing" if trial else "cancelled",
@@ -424,7 +424,7 @@ async def invite(request: Request, ws: WorkspaceContext, email: str, role: str) 
     """Invite someone without an account: they may sign up, and join this workspace when they do."""
     store = request.app.state.app_state
     key = _invite_key(email)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     pending = [i for i in (await store.get(key) or {}).get("invites", [])
                if i["workspace_id"] != ws.id and datetime.fromisoformat(i["expires"]) > now]  # fmt: skip
     pending.append({"workspace_id": ws.id, "role": role, "by": ws.principal.name,
@@ -448,7 +448,7 @@ async def _inviter_name(request: Request, ws: WorkspaceContext) -> str:
 
 async def pending_invites(request: Request, email: str) -> list[dict[str, Any]]:
     data = await request.app.state.app_state.get(_invite_key(email)) or {}
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return [i for i in data.get("invites", []) if datetime.fromisoformat(i["expires"]) > now]
 
 

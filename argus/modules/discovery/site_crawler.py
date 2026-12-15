@@ -239,7 +239,7 @@ class SiteCrawlerModule(BaseModule):
                 await asyncio.sleep(delay)
             try:
                 status, _kind, html, location = await self._fetch(session, url, config)
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+            except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
                 self.report_error(host, exc)
                 continue
             if location:
@@ -346,7 +346,7 @@ class SiteCrawlerModule(BaseModule):
                 if resp.status != 200:
                     return None
                 data = await read_limited(resp, MAX_DOCUMENT)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        except (TimeoutError, aiohttp.ClientError, ValueError):
             return None
         if not data:
             return None

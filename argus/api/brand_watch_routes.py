@@ -8,7 +8,7 @@ alerts on new ones. Domains the organisation owns can be listed so they are neve
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -203,10 +203,10 @@ async def takedown_reported(watch_id: str, domain: str, request: Request, ws: Wo
     record = await _takedown(request, ws, watch_id, domain)
     if record.get("status") not in ("drafted", "reported"):
         raise HTTPException(status_code=409, detail=f"This takedown is {record.get('status')}")
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     changed = await _repo(request).put_takedown(
-        watch_id, ws.id, domain, {"status": "reported", "reported_at": datetime.now(timezone.utc).isoformat(),
+        watch_id, ws.id, domain, {"status": "reported", "reported_at": datetime.now(UTC).isoformat(),
                                   "reported_by": ws.principal.name},
         {"event": "reported", "by": ws.principal.name},
     )  # fmt: skip
@@ -248,7 +248,7 @@ def _day(value: Any) -> datetime | None:
         moment = datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
     except ValueError:
         return None
-    return moment.replace(tzinfo=timezone.utc) if moment and moment.tzinfo is None else moment
+    return moment.replace(tzinfo=UTC) if moment and moment.tzinfo is None else moment
 
 
 @router.post("/brand-watches/{watch_id}/lookalikes/{domain}/case", status_code=201)

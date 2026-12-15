@@ -8,7 +8,7 @@ as it was captured.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
@@ -53,7 +53,7 @@ async def inspect_evidence_file(capture_id: str, name: str, request: Request, ws
     try:
         return await asyncio.wait_for(asyncio.to_thread(inspect_file, name, media, data, source_url=source),
                                       INSPECT_TIMEOUT)  # fmt: skip
-    except asyncio.TimeoutError as exc:
+    except TimeoutError as exc:
         raise HTTPException(status_code=422, detail="The file took too long to read; it may be malformed") from exc
 
 
@@ -91,5 +91,5 @@ async def sun_tool(
 ):
     """Where the sun was at a place and time: compare with the shadows in a photo."""
     if at.tzinfo is None:
-        at = at.replace(tzinfo=timezone.utc)
+        at = at.replace(tzinfo=UTC)
     return sun_position(lat, lon, at)

@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from argus.accounts import owner as owner_mod
@@ -37,7 +37,7 @@ SUMMARY_EVENTS = ("account.signup", "billing.subscription", "billing.refund",
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class OwnerAlerts:

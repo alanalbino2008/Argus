@@ -18,7 +18,7 @@ import asyncio
 import hashlib
 import logging
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -972,7 +972,7 @@ async def confirm_candidate(case_id: str, subject_id: str, candidate_id: str, bo
     async def record(session, row, decision):
         if not decision or decision.get("repeat"):
             return
-        moment = datetime.now(timezone.utc)
+        moment = datetime.now(UTC)
         reasons = "; ".join(decision.get("agree") or []) or "confirmed by the investigator"
         session.add(
             CaseItemRow(
@@ -1322,9 +1322,9 @@ async def reject_candidate(case_id: str, subject_id: str, candidate_id: str, bod
                 item.kind = "note"
                 item.title = f"Withdrawn attribution: {item.title}"[:300]
                 item.body = f"Withdrawn by {ws.principal.name} on {decision['decided_at']}. {body.note}\nPrevious decision: {item.body}"
-                item.updated_at = datetime.now(timezone.utc)
+                item.updated_at = datetime.now(UTC)
         parent = await session.get(CaseRow, row.case_id)
-        parent.updated_at = datetime.now(timezone.utc)
+        parent.updated_at = datetime.now(UTC)
 
     subject, cand = await request.app.state.subjects.change(subject_id, apply, related=withdraw)
     if cand is None:
@@ -1390,7 +1390,7 @@ async def reopen_candidate(case_id: str, subject_id: str, candidate_id: str, req
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 # ---------------------------------------------------------------------------- timeline, associates, AI dossier
@@ -1809,7 +1809,7 @@ async def challenge_candidate(case_id: str, subject_id: str, candidate_id: str, 
                                 detail=exc.detail) from exc  # fmt: skip
         found = disconfirm.namesakes(query, (answer.get("web") or {}).get("results") or [], cand)
     result = disconfirm.challenge(cand, data, found)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     result["at"] = now.isoformat()
     if body.save:
         title, text = disconfirm.as_note(result, subject["name"], now.date())
@@ -1899,7 +1899,7 @@ async def subject_next_checks(case_id: str, subject_id: str, request: Request, w
 async def _keep_leading(request: Request, ws: WorkspaceContext, case_id: str, subject_id: str, candidate_id: str,
                         result: dict[str, Any]) -> None:  # fmt: skip
     """Keep which possibility leads on the finding, shown next to it."""
-    last = {"leading": result["leading"], "why": result["why"], "at": datetime.now(timezone.utc).isoformat(),
+    last = {"leading": result["leading"], "why": result["why"], "at": datetime.now(UTC).isoformat(),
             "by": ws.principal.name, "item_id": result.get("item_id")}  # fmt: skip
     await _hypotheses(request, ws, case_id, subject_id, candidate_id, lambda h: h.update(last=last))
 
@@ -1920,7 +1920,7 @@ async def weigh_hypotheses(case_id: str, subject_id: str, candidate_id: str, bod
     if body.save:
         _open(case)
     result = _weighed(data, candidate_id, subject["name"])
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if body.save:
         title, text = H.as_note(result, now.date())
         item = await request.app.state.cases.add_item(
@@ -1945,7 +1945,7 @@ async def add_hypothesis_evidence(case_id: str, subject_id: str, candidate_id: s
 
     try:
         item = H.new_evidence(body.text, body.supports, body.strength, body.source, by=ws.principal.name,
-                              at=datetime.now(timezone.utc).isoformat(), eid=f"hx_{secrets.token_hex(6)}",
+                              at=datetime.now(UTC).isoformat(), eid=f"hx_{secrets.token_hex(6)}",
                               reliability=body.reliability)  # fmt: skip
     except H.EvidenceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -2209,7 +2209,7 @@ async def review_finding(case_id: str, subject_id: str, candidate_id: str, body:
     async def keep(session: Any, row: SubjectRow, cand: dict[str, Any] | None) -> None:
         if not cand:
             return
-        moment = datetime.now(timezone.utc)
+        moment = datetime.now(UTC)
         review = cand["review"]
         title, text = R.as_note(cand, row.name, review)
         session.add(CaseItemRow(id=review["item_id"], case_id=row.case_id, kind="note", title=title, body=text[:5000],
@@ -2592,7 +2592,7 @@ async def remove_lead_page(case_id: str, subject_id: str, candidate: str, reques
 
 def _date_ok(value: str) -> bool:
     try:
-        return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)
+        return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC) <= datetime.now(UTC)
     except ValueError:
         return False
 

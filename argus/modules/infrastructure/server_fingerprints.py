@@ -13,7 +13,6 @@ countless unrelated servers, so the relations carry low confidence.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import AsyncIterator
 from typing import ClassVar
@@ -134,7 +133,7 @@ class SshFingerprintModule(_FingerprintModule):
         except ConnectionRefusedError:
             self.report_ok()  # closed now: a finding, not a failure
             return
-        except (OSError, asyncio.TimeoutError, ssh_fingerprint.SshProtocolError) as exc:
+        except (TimeoutError, OSError, ssh_fingerprint.SshProtocolError) as exc:
             self.report_error(f"ssh:{port}", exc)
             return
         self.report_ok()

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus.intel.executive import redact
@@ -72,6 +72,6 @@ async def evidence_context(app: Any, workspace_id: str) -> dict[str, Any]:
         "suppliers": suppliers,
         "monitors": await state.monitors.list_monitors(workspace_id=workspace_id),
         "channels": await state.notifications.list_channels(workspace_id=workspace_id),
-        "remediation": remediation_metrics(tasks, datetime.now(timezone.utc)) if tasks else None,
+        "remediation": remediation_metrics(tasks, datetime.now(UTC)) if tasks else None,
         "policy": await remediation.policy(workspace_id=workspace_id),
     }

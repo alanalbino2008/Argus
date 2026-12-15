@@ -23,7 +23,7 @@ import re
 import time
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus.core.settings import Settings
@@ -124,7 +124,7 @@ class ExposureMonitor:
 
     # ------------------------------------------------------------------ one check
     async def check(self, watch: dict[str, Any]) -> dict[str, Any]:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         report: dict[str, Any] = {}
         findings: list[Finding] = []
         supplier_ids: dict[str, str] = {}

@@ -146,7 +146,7 @@ class DnsReconModule(BaseModule):
                             label="SPF Record",
                         )
 
-            except dns.resolver.NXDOMAIN:  # noqa: PERF203 - isolate each record type
+            except dns.resolver.NXDOMAIN:
                 nonexistent = True
                 self.report_ok()  # an authoritative answer, not a failure
                 continue

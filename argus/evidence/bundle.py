@@ -12,7 +12,7 @@ import io
 import json
 import re
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus import __version__
@@ -57,7 +57,7 @@ def _safe(name: str) -> str:
 def build_bundle(case: dict[str, Any], items: list[dict[str, Any]], captures: list[dict[str, Any]],
                  *, by: str) -> bytes:  # fmt: skip
     """``captures``: each with ``manifest``, ``digest``, ``files`` {name: (media, bytes)}, ``custody`` and ``token``."""
-    exported = datetime.now(timezone.utc)
+    exported = datetime.now(UTC)
     buffer = io.BytesIO()
     sums: list[str] = []
 

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 from urllib.parse import urlencode
 
@@ -86,7 +86,7 @@ def fec_groups(name: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _ec_date(value: Any) -> str:
     m = re.search(r"-?\d+", str(value or ""))
-    return datetime.fromtimestamp(int(m.group(0)) / 1000, tz=timezone.utc).date().isoformat() if m else ""
+    return datetime.fromtimestamp(int(m.group(0)) / 1000, tz=UTC).date().isoformat() if m else ""
 
 
 def ec_groups(name: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

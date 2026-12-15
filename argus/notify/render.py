@@ -15,7 +15,7 @@ from __future__ import annotations
 import html
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.message import EmailMessage
 from typing import Any
 
@@ -25,7 +25,7 @@ MAX_PATHS = 3
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _link(public_url: str | None, path: str) -> str | None:

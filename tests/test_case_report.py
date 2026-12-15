@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from argus.reports.case_html import case_report_html, network_svg
 from tests.test_cases import client, keys, new_case  # noqa: F401  (the fixture is used by name)
@@ -88,7 +88,7 @@ def test_who_can_export_it(client):  # noqa: F811
 def test_an_empty_case_and_a_big_chart():
     case = {"id": "case_x", "title": "Empty", "purpose": "A legitimate purpose", "status": "open"}
     page = case_report_html(case, items=[], captures=[], network={}, timeline=[], scans=[], by="me",
-                            generated_at=datetime(2026, 11, 20, tzinfo=timezone.utc))  # fmt: skip
+                            generated_at=datetime(2026, 11, 20, tzinfo=UTC))  # fmt: skip
     assert "Nothing dated yet" in page and "No evidence" in page and "<svg" not in page
     nodes = [{"id": f"n{i}", "label": f"Node {i}", "type": "person", "degree": i % 7} for i in range(400)]
     edges = [{"from": f"n{i}", "to": f"n{(i * 7) % 400}", "confidence": "likely"} for i in range(400)]

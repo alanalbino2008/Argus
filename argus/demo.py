@@ -16,7 +16,7 @@ Load it with ``argus --load-demo`` (or ``POST /api/demo`` as an admin).
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from argus.core.graph import IntelligenceGraph
@@ -705,7 +705,7 @@ def build_demo(
     latest, earlier = demo_ids(workspace_id)
     inv_id = earlier if previous else latest
     graph = _build(inv_id, previous)
-    finished = datetime.now(timezone.utc) - (timedelta(days=30) if previous else timedelta())
+    finished = datetime.now(UTC) - (timedelta(days=30) if previous else timedelta())
     investigation = Investigation(
         id=inv_id,
         name=f"Demo: {DEMO_TARGET} (fictional organisation{', 30 days earlier' if previous else ''})",

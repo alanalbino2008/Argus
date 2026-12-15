@@ -16,7 +16,7 @@ Computed from what the watches recorded; nothing is looked up.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
 
@@ -31,7 +31,7 @@ def _when(value: Any) -> datetime | None:
         moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _days(delta: timedelta) -> float:
@@ -46,7 +46,7 @@ def summarise(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """``watches``: (full watch view, first-seen by name, details by name), as the brand-watch repository gives."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     start = now - timedelta(days=days)
     weeks = max(1, (days + 6) // 7)
     new_by_week = [0] * weeks

@@ -6,7 +6,7 @@ provider client (auth, caps, the SSRF guard, tolerant JSON parsing) and the cons
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from aiohttp import web
@@ -16,7 +16,7 @@ from argus.intel.breach_sources import SourceError, SourceUnavailable
 from argus.intel.darkweb import DarkWebSources
 from argus.intel.exposure import darkweb_findings, paste_findings
 
-NOW = datetime(2026, 11, 20, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 20, tzinfo=UTC)
 RECENT = (NOW - timedelta(days=5)).isoformat()
 OLD = "2019-01-01"
 

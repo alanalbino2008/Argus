@@ -17,7 +17,6 @@ that turns out to be a sign-in screen gives nothing.
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import re
@@ -159,7 +158,7 @@ async def read_profile_page(session: HttpClient, url: str, handle: str, platform
             if resp.status != 200 or "html" not in resp.headers.get("Content-Type", "html"):
                 return None
             body = await read_limited(resp, MAX_PAGE)
-    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+    except (TimeoutError, aiohttp.ClientError, ValueError):
         return None
     if not body:
         return None

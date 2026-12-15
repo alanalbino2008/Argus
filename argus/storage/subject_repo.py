@@ -11,7 +11,7 @@ import asyncio
 import copy
 import secrets
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -22,13 +22,13 @@ from argus.storage.db import Database, SubjectRow
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(value: datetime | None) -> str | None:
     if value is None:
         return None
-    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
 
 
 VERDICT_ORDER = {"likely": 0, "possible": 1, "weak": 2, "unlikely": 3}
@@ -155,7 +155,7 @@ class SubjectRepository:
             due = row.next_watch_at
             if not row.watch or due is None:
                 return False
-            if (due if due.tzinfo else due.replace(tzinfo=timezone.utc)) > _now():
+            if (due if due.tzinfo else due.replace(tzinfo=UTC)) > _now():
                 return False
             row.next_watch_at = _now() + timedelta(days=every_days)
             return True

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 import pytest
@@ -16,7 +16,7 @@ from argus.intel.paths import find_attack_paths
 from argus.intel.remediation import comparable, due_date, metrics, transition_error, verification
 from argus.notify import render
 
-NOW = datetime(2026, 11, 15, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, 12, tzinfo=UTC)
 SCOPE = {"max_depth": 3, "passive_only": False, "modules": None}
 
 
@@ -153,18 +153,18 @@ def test_scans_verify_fixes_and_catch_regressions(client):
 def test_accepting_a_risk_needs_a_reason_and_an_end_date_and_expires(client):
     (latest, _, now_paths), _ = demo_paths()
     task = track(client, latest.id, next(iter(now_paths))).json()
-    until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    until = (datetime.now(UTC) + timedelta(days=30)).isoformat()
     url = f"/api/remediation/{task['id']}"
     assert client.patch(url, json={"status": "accepted", "note": "Legacy box, decommissioned in Q1"}).status_code == 422
     assert client.patch(url, json={"status": "accepted", "accepted_until": until}).status_code == 422
-    too_long = (datetime.now(timezone.utc) + timedelta(days=500)).isoformat()
+    too_long = (datetime.now(UTC) + timedelta(days=500)).isoformat()
     assert (
         client.patch(url, json={"status": "accepted", "accepted_until": too_long, "note": "Legacy box"}).status_code
         == 422
     )
     accepted = client.patch(url, json={"status": "accepted", "accepted_until": until, "note": "Legacy box, gone in Q1"})
     assert accepted.json()["status"] == "accepted" and accepted.json()["closed_at"]
-    later = datetime.now(timezone.utc) + timedelta(days=31)
+    later = datetime.now(UTC) + timedelta(days=31)
     assert client.portal.call(client.app.state.remediation.expire_acceptances, later) == 1
     reopened = client.get(url).json()
     assert reopened["status"] == "open" and reopened["events"][-1]["text"] == "Risk acceptance expired: decide again"
@@ -175,7 +175,7 @@ def test_overdue_tasks_are_announced_once(client):
     ids = list(now_paths)[:2]
     for pid in ids:
         task = track(client, latest.id, pid).json()
-        past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         client.patch(f"/api/remediation/{task['id']}", json={"due_at": past})
     clock = client.app.state.remediation_clock
     assert client.portal.call(clock.tick)["alerts"] == 1

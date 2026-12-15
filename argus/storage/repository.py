@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from collections import OrderedDict
 from collections.abc import Iterable, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import anyio
@@ -139,7 +139,7 @@ class InvestigationRepository:
             await s.execute(
                 update(InvestigationRow)
                 .where(InvestigationRow.id == investigation_id)
-                .values(owner=owner, heartbeat_at=datetime.now(timezone.utc), cancel_requested=False)
+                .values(owner=owner, heartbeat_at=datetime.now(UTC), cancel_requested=False)
             )
 
     async def heartbeat(self, investigation_id: str) -> bool:
@@ -148,7 +148,7 @@ class InvestigationRepository:
             await s.execute(
                 update(InvestigationRow)
                 .where(InvestigationRow.id == investigation_id)
-                .values(heartbeat_at=datetime.now(timezone.utc))
+                .values(heartbeat_at=datetime.now(UTC))
             )
             flag = await s.scalar(
                 select(InvestigationRow.cancel_requested).where(InvestigationRow.id == investigation_id)
@@ -186,7 +186,7 @@ class InvestigationRepository:
 
     async def active_scans(self, stale_seconds: float) -> list[dict[str, Any]]:
         """Scans running anywhere in the cluster (owner alive = heartbeat within ``stale_seconds``)."""
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)
+        cutoff = datetime.now(UTC) - timedelta(seconds=stale_seconds)
         async with self.db.session() as s:
             rows = (
                 await s.execute(
@@ -229,7 +229,7 @@ class InvestigationRepository:
         Scans in ``exclude`` (running locally right now) are never touched.
         """
         skip = set(exclude)
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=stale_seconds) if stale_seconds is not None else None
+        cutoff = datetime.now(UTC) - timedelta(seconds=stale_seconds) if stale_seconds is not None else None
         everything = owned_by is None and stale_seconds is None
 
         def dead(row: InvestigationRow) -> bool:
@@ -249,7 +249,7 @@ class InvestigationRepository:
                 .all()
             )
             rows = [r for r in candidates if dead(r)]
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             for row in rows:
                 data = dict(row.data)
                 data["status"] = InvestigationStatus.FAILED.value
@@ -463,12 +463,12 @@ def _table(model: type[Any]) -> Table:
 
 def _aware(value: datetime) -> datetime:
     """SQLite returns naive datetimes; everything Argus stores is UTC."""
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _iso(value: datetime | None) -> str | None:
     if value is None:
         return None
     if value.tzinfo is None:  # SQLite drops tzinfo; values are always stored in UTC
-        value = value.replace(tzinfo=timezone.utc)
+        value = value.replace(tzinfo=UTC)
     return value.isoformat()

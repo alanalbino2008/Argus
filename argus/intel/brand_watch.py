@@ -28,7 +28,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import aiohttp
@@ -212,7 +212,7 @@ async def crtsh(http: Any, brand: str) -> list[Certificate]:
             if resp.status != 200:
                 raise SourceFailed(f"crt.sh answered {resp.status}")
             rows = await resp.json(content_type=None)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as exc:
         raise SourceFailed(f"crt.sh could not be reached ({type(exc).__name__})") from exc
     if not isinstance(rows, list):
         raise SourceFailed("crt.sh sent an unexpected answer")
@@ -236,7 +236,7 @@ async def certspotter(http: Any, name: str, key: str) -> list[Certificate]:
             if resp.status != 200:
                 raise SourceFailed(f"Cert Spotter answered {resp.status}")
             rows = await resp.json(content_type=None)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as exc:
         raise SourceFailed(f"Cert Spotter could not be reached ({type(exc).__name__})") from exc
     certs = []
     for row in rows if isinstance(rows, list) else []:
@@ -284,7 +284,7 @@ def _recent(value: str, now: datetime) -> bool:
     except ValueError:
         return False
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
+        moment = moment.replace(tzinfo=UTC)
     return now - moment <= FRESH
 
 
@@ -350,7 +350,7 @@ class BrandWatcher:
         """Fingerprints of the brand's own pages; None when the stored ones are still current."""
         urls = watch.get("reference_urls") or [f"https://{watch['domain']}/"]
         stored = watch.get("visual_refs") or []
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         fresh = [
             r
             for r in stored
@@ -439,7 +439,7 @@ class BrandWatcher:
             record = records.get(name) or {}
             gone, misses = takedown.went_down(triaged[name], web_checked, int(record.get("misses") or 0))
             if gone:
-                stamp = datetime.now(timezone.utc).isoformat()
+                stamp = datetime.now(UTC).isoformat()
                 await self.repo.put_takedown(watch["id"], None, name, {"status": "down", "down_at": stamp, "misses": misses},
                                              {"event": "down", "by": "Argus", "verdict": triaged[name]["verdict"]})  # fmt: skip
                 down.append(replace(to_check[name], severity="low", verdict="taken_down",
@@ -557,7 +557,7 @@ class BrandWatcher:
             return {"watch_id": watch["id"], "status": status, "new": 0, "alert": None}
 
         baseline = not watch.get("baselined")
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         lookalike_findings = findings_from(certs, domain, watch.get("allow") or [], candidates)
         already = await self.repo.known_names(watch["id"], [f.name for f in lookalike_findings])
         fresh: list[Finding] = [f for f in lookalike_findings if f.name not in already]

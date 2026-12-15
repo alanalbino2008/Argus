@@ -7,7 +7,7 @@ assessed in the same workspace** (a supplier portfolio, a client base), never wi
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -37,7 +37,7 @@ async def rate(app: Any, inv: Investigation, graph: Any = None) -> dict[str, Any
     rating = compute_rating(graph, find_attack_paths(graph)["paths"])
     if inv.status == InvestigationStatus.COMPLETED:
         assessed = inv.completed_at or inv.created_at
-        assessed = assessed if assessed.tzinfo else assessed.replace(tzinfo=timezone.utc)
+        assessed = assessed if assessed.tzinfo else assessed.replace(tzinfo=UTC)
         await ratings.save(investigation_id=inv.id, workspace_id=inv.workspace_id, target=inv.config.target,
                            rating=rating, assessed_at=assessed)  # fmt: skip
     return {**rating, "target": inv.config.target.lower(), "investigation_id": inv.id}
@@ -119,5 +119,5 @@ async def portfolio(request: Request, ws: WorkspaceContext = VIEWER):
         "organisations": rows,
         "distribution": distribution,
         "median": sorted(scores.values())[len(scores) // 2] if scores else None,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }

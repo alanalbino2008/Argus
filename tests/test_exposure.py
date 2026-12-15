@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from aiohttp import web
@@ -26,7 +26,7 @@ from argus.intel.exposure import (
 from argus.intel.exposure_monitor import ExposureMonitor
 from argus.notify import render
 
-NOW = datetime(2026, 11, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, tzinfo=UTC)
 RECENT = (NOW - timedelta(days=30)).isoformat()
 CATALOGUE = {
     "FreshLeak": {"Name": "FreshLeak", "Title": "Fresh Leak", "BreachDate": "2026-10-01", "AddedDate": RECENT,
@@ -274,7 +274,7 @@ def test_baseline_alerts_only_on_serious_findings_then_every_new_one(client):
     # The next check finds an infostealer infection and a leak-site post.
     sources.stealer = {"carol": ["vpn.acme.com"]}
     sources.posts = {
-        "Acme Corp": [{"victim": "Acme Corp", "group": "akira", "discovered": datetime.now(timezone.utc).isoformat()}]
+        "Acme Corp": [{"victim": "Acme Corp", "group": "akira", "discovered": datetime.now(UTC).isoformat()}]
     }
     client.post(f"/api/exposure/watches/{created.json()['id']}/check")
     [outcome] = client.portal.call(monitor.tick)
@@ -312,7 +312,7 @@ def test_suppliers_are_swept_for_breaches_and_ransomware(client):
                 "authorized": True}  # fmt: skip
     assert client.post("/api/suppliers", json=supplier).status_code == 201
     sources.posts = {
-        "acme.com": [{"victim": "acme.com", "group": "akira", "discovered": datetime.now(timezone.utc).isoformat()}]
+        "acme.com": [{"victim": "acme.com", "group": "akira", "discovered": datetime.now(UTC).isoformat()}]
     }
     [outcome] = client.portal.call(monitor.tick)
     assert outcome["new"] == 2
@@ -337,7 +337,7 @@ def selector_watch(client, selector="Project Falcon", **extra):
 
 def test_a_selector_watch_covers_the_dark_web_pastes_and_leak_feeds(client):
     sources = FakeSources()
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     sources.posts = {"Project Falcon": [{"victim": "Project Falcon", "group": "akira", "discovered": now}]}
     darkweb = FakeDarkWeb()
     darkweb.index_hits = [{"title": "Falcon database dump", "onion": "http://abc123.onion/t/9",
@@ -517,7 +517,7 @@ async def test_closed_findings_are_purged_after_the_retention_period(tmp_path):
     assert await repo.purge(older_than_days=365) == 0
     async with db.session() as s, s.begin():
         row = await s.get(ExposureFindingRow, f["id"])
-        row.resolved_at = datetime.now(timezone.utc) - timedelta(days=400)
+        row.resolved_at = datetime.now(UTC) - timedelta(days=400)
     assert await repo.purge(older_than_days=365) == 1
     await db.dispose()
 

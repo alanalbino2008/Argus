@@ -117,7 +117,7 @@ class BreachSources:
                     except ValueError:
                         data = None
                 return _Answer(resp.status, data, resp.headers.get("Retry-After"))
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise SourceError("Timed out") from exc
         except aiohttp.ClientError as exc:
             raise SourceError(f"Could not connect ({type(exc).__name__})") from exc

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -14,7 +14,7 @@ from argus.intel.lookalike_triage import WebProfile
 from argus.notify.render import alert_event
 
 RED = {"X-Argus-Workspace": "red-team"}
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 
 
 def _cert(*names, days_ago=1, source="crt.sh"):
@@ -150,7 +150,7 @@ def test_outages_are_partial_or_retried(bw):
     listed = c.get("/api/brand-watches").json()[0]
     assert listed["last_status"] == "error" and "502" in listed["last_message"] and not listed["baselined"]
     next_run = datetime.fromisoformat(listed["next_run_at"])
-    assert next_run - datetime.now(timezone.utc) <= timedelta(hours=1, minutes=1)  # retried soon, not tomorrow
+    assert next_run - datetime.now(UTC) <= timedelta(hours=1, minutes=1)  # retried soon, not tomorrow
     # Only crt.sh down: partial, Cert Spotter still checked, it becomes the baseline.
     state["exact_fail"] = None
     _due(c, watch["id"])
@@ -192,7 +192,7 @@ def test_claim_is_exclusive(bw):
     c, _ = bw
     watch = c.post("/api/brand-watches", json={"domain": "acmebank.com"}).json()
     repo = c.app.state.brand_watches
-    moment = datetime.now(timezone.utc) + timedelta(seconds=1)
+    moment = datetime.now(UTC) + timedelta(seconds=1)
     assert c.portal.call(repo.claim, watch["id"], moment) is True
     assert c.portal.call(repo.claim, watch["id"], moment) is False
 

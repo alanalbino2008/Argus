@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from PIL import Image as PILImage
@@ -56,7 +56,7 @@ def clean_chart(png: bytes) -> bytes:
 
 
 def _frame(case_title: str, kind: str) -> Callable[[Any, Any], None]:
-    stamp = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+    stamp = datetime.now(UTC).strftime("%d/%m/%Y %H:%M UTC")
 
     def draw(c: Any, doc: Any) -> None:
         c.saveState()

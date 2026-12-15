@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from sqlalchemy import select, update
 
 from argus.storage.db import AlertRow, CaseRow, InvestigationRow
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 DEMO = "inv_demo_acme"
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from sqlalchemy import delete, func, select
@@ -23,7 +23,7 @@ from argus.storage.db import (
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _ws(row: WorkspaceRow, role: str | None = None) -> dict[str, Any]:

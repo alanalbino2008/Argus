@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 import pytest
@@ -93,7 +93,7 @@ def test_no_self_approval_single_use_and_bound_to_the_action(team):
 async def _expire(db, approval_id):
     async with db.session() as s, s.begin():
         await s.execute(update(ApprovalRow).where(ApprovalRow.id == approval_id)
-                        .values(expires_at=datetime.now(timezone.utc) - timedelta(minutes=1)))  # fmt: skip
+                        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1)))  # fmt: skip
 
 
 def test_approvals_expire_and_can_be_rejected(team):

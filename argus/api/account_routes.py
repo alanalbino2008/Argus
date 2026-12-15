@@ -8,7 +8,7 @@ there while *Charge for Argus on this server* (``ARGUS_HOSTED_PLANS``) is on.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -63,7 +63,7 @@ async def update_account(account_id: str, body: AccountUpdate, request: Request,
     repo = _service(request)
     changes = body.model_dump(exclude_none=True)
     if "valid_until" in changes and changes["valid_until"].tzinfo is None:
-        changes["valid_until"] = changes["valid_until"].replace(tzinfo=timezone.utc)
+        changes["valid_until"] = changes["valid_until"].replace(tzinfo=UTC)
     account = await repo.update(account_id, **changes)
     if account is None:
         raise HTTPException(status_code=404, detail="Account not found")

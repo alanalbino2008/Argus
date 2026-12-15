@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -37,7 +37,7 @@ async def executive_overview(
     if days not in PERIODS:
         raise HTTPException(status_code=422, detail="The period is 30, 90 or 180 days")
     raw = await collect(request.app, ws.id, days)
-    return assess(raw, datetime.now(timezone.utc), days)
+    return assess(raw, datetime.now(UTC), days)
 
 
 @router.post("/report")

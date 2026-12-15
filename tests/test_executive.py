@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pypdf import PdfReader
@@ -11,7 +11,7 @@ from pypdf import PdfReader
 from argus.intel.executive import assess, redact, remediation_area, score_change, supplier_area
 from argus.notify import render
 
-NOW = datetime(2026, 11, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, tzinfo=UTC)
 
 
 def raw(**over):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import struct
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from PIL import Image, ImageDraw, ImageStat
@@ -309,20 +309,20 @@ def test_a_pdf_shows_its_history_and_dangers():
 
 # ---------------------------------------------------------------------------- the sun
 def test_the_sun_matches_published_positions():
-    noon = sun_position(51.5007, -0.1246, datetime(2024, 6, 21, 12, 0, tzinfo=timezone.utc))
+    noon = sun_position(51.5007, -0.1246, datetime(2024, 6, 21, 12, 0, tzinfo=UTC))
     assert abs(noon["azimuth"] - 179) < 1.5 and abs(noon["elevation"] - 62) < 0.5  # NOAA calculator
     assert noon["shadow_direction"] == "N" and 0.5 < noon["shadow_ratio"] < 0.56
-    winter = sun_position(51.5007, -0.1246, datetime(2024, 12, 21, 12, 0, tzinfo=timezone.utc))
+    winter = sun_position(51.5007, -0.1246, datetime(2024, 12, 21, 12, 0, tzinfo=UTC))
     assert 14.5 < winter["elevation"] < 15.5 and winter["shadow_ratio"] > 3.5  # long winter shadows
     sydney = sun_position(-33.86, 151.21, datetime(2024, 12, 21, 13, 0, tzinfo=timezone(timedelta(hours=11))))
     assert (
         sydney["sun_direction"] in ("N", "NNW", "NW") and sydney["elevation"] > 70
     )  # southern summer: sun to the north
-    night = sun_position(51.5, -0.12, datetime(2024, 1, 1, tzinfo=timezone.utc))
+    night = sun_position(51.5, -0.12, datetime(2024, 1, 1, tzinfo=UTC))
     assert night["sun_up"] is False and night["shadow_ratio"] is None and "night" in night["summary"]
     assert compass(359) == "N" and compass(225) == "SW"
     with pytest.raises(ValueError, match="latitude"):
-        sun_position(91, 0, datetime(2024, 1, 1, tzinfo=timezone.utc))
+        sun_position(91, 0, datetime(2024, 1, 1, tzinfo=UTC))
     with pytest.raises(ValueError, match="time zone"):
         sun_position(0, 0, datetime(2024, 1, 1))
 

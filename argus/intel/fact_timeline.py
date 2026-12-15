@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any
 
@@ -96,18 +96,18 @@ def parse_date(value: Any) -> tuple[datetime, str] | None:
     text = value.strip()
     try:
         if _YEAR.match(text):
-            moment, precision = datetime(int(text), 1, 1, tzinfo=timezone.utc), "year"
+            moment, precision = datetime(int(text), 1, 1, tzinfo=UTC), "year"
         elif _MONTH.match(text):
-            moment, precision = datetime(int(text[:4]), int(text[5:7]), 1, tzinfo=timezone.utc), "month"
+            moment, precision = datetime(int(text[:4]), int(text[5:7]), 1, tzinfo=UTC), "month"
         elif _DAY.match(text):
-            moment, precision = datetime.fromisoformat(text).replace(tzinfo=timezone.utc), "day"
+            moment, precision = datetime.fromisoformat(text).replace(tzinfo=UTC), "day"
         else:
             moment, precision = datetime.fromisoformat(text.replace("Z", "+00:00")), "time"
     except ValueError:
         return None
     if not 1900 <= moment.year <= 2200:  # placeholders such as 0001 or 9999, never a real event
         return None
-    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)), precision
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)), precision
 
 
 def _get(metadata: dict[str, Any], path: tuple[str, ...]) -> Any:
@@ -183,7 +183,7 @@ def scan_changes(scans: list[tuple[Investigation, IntelligenceGraph]]) -> list[d
         for (old_inv, old_graph), (new_inv, new_graph) in pairwise(runs):
             diff = compare(old_graph, new_graph)
             when = new_inv.completed_at or new_inv.created_at
-            when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+            when = when if when.tzinfo else when.replace(tzinfo=UTC)
             for key, verb in (("added", "appeared"), ("removed", "disappeared")):
                 groups: dict[str, list[dict[str, Any]]] = diff.get(key) or {}
                 total = sum(len(v) for v in groups.values())

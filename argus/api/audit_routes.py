@@ -5,7 +5,7 @@ See :mod:`argus.security.audit_export` and :mod:`argus.security.audit_stream`.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -59,7 +59,7 @@ async def export_audit(
     log = request.app.state.audit
     rows = await log.export(workspace_id=None if scope == "all" else ws.id, since=since, until=until,
                             action=action, actor_id=actor_id)  # fmt: skip
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stamp = now.strftime("%Y%m%d-%H%M%S")
     await audit(request, ws.principal, "audit.export", ws.id,
                 details={"format": format, "entries": len(rows), "scope": scope, "since": since, "until": until,

@@ -26,7 +26,7 @@ Metrics follow common vulnerability-management reporting:
 from __future__ import annotations
 
 import statistics
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 STATUSES = ("open", "in_progress", "fixed", "verified", "accepted")
@@ -52,7 +52,7 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
 def _utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def due_date(severity: str, created: datetime, sla_days: dict[str, int] | None = None) -> datetime:

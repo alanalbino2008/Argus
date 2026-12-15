@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import UTC
 
 import pytest
 
@@ -129,7 +130,7 @@ def test_cancelling_a_waiting_scan(make_client, fan):
 def test_a_crashed_worker_s_scan_is_carried_on_by_another(make_client, monkeypatch):
     """Chaos: the state a worker leaves when it dies mid-scan (killed: nothing more written), then a healthy
     worker takes the scan over."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from sqlalchemy import update
 
@@ -155,7 +156,7 @@ def test_a_crashed_worker_s_scan_is_carried_on_by_another(make_client, monkeypat
         await repo.claim(inv_id, "dead-pod")
         async with c.app.state.db.session() as s, s.begin():  # its lease ran out
             await s.execute(update(JobRow).where(JobRow.id == claimed.id)
-                            .values(lease_until=datetime.now(timezone.utc) - timedelta(seconds=1)))  # fmt: skip
+                            .values(lease_until=datetime.now(UTC) - timedelta(seconds=1)))  # fmt: skip
 
     c.portal.call(crash_midway)
     from argus.api import server

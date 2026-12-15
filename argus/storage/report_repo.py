@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from sqlalchemy import delete, select
@@ -17,13 +17,13 @@ _KEEP: Any = object()  # "leave the logo as it is"
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(value: datetime | None) -> str | None:
     if value is None:
         return None
-    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
 
 
 def _report(row: ReportRow) -> dict[str, Any]:
@@ -123,7 +123,7 @@ class ReportRepository:
             row = await s.get(ReportFileRow, report_id)
         if row is None or (workspace_id is not None and row.workspace_id != workspace_id):
             return None
-        expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
+        expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
         return (row.filename, row.pdf) if expires > _now() else None
 
     async def purge_files(self) -> int:

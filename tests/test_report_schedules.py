@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pypdf import PdfReader
@@ -15,7 +15,7 @@ from argus.reports.schedule import ScheduleError, describe, next_run, validate
 from argus.storage.db import ReportFileRow, ReportScheduleRow
 from tests.test_reports import _text
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def u(*args: int) -> datetime:

@@ -22,7 +22,7 @@ import secrets
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from argus.core.graph import IntelligenceGraph
@@ -303,7 +303,7 @@ def build_report_data(
     attack = map_investigation(graph)
     return ReportData(
         report_id=new_report_id(),
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
         target=target,
         options=options,
         branding=branding,

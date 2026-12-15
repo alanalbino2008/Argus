@@ -2,7 +2,7 @@
 
 import asyncio
 import ssl
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from cryptography import x509
@@ -17,7 +17,7 @@ from argus.core.models import Entity, EntityType, ScanConfig
 from argus.modules.analytics.graph_analyzer import GraphIntelligenceAnalyzer
 from argus.modules.infrastructure.tls_analyzer import TlsAnalyzerModule, parse_certificate
 
-NOW = datetime(2026, 6, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 6, 1, tzinfo=UTC)
 
 
 def make_cert(cn="localhost", sans=("www.localhost", "api.localhost"), days=(-30, 60)):

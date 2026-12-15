@@ -119,7 +119,7 @@ async def community_platforms(http: Any) -> list[Platform]:
                 raise ValueError("the catalog has no usable sites")
             _state.platforms, _state.skipped, _state.source, _state.error = platforms, skipped, source, None
             logger.info("Username catalog: %d community sites (%d skipped) from %s", len(platforms), skipped, source)
-        except (OSError, ValueError, asyncio.TimeoutError) as exc:  # network, JSON, file and HTTP errors
+        except (TimeoutError, OSError, ValueError) as exc:  # network, JSON, file and HTTP errors
             _state.error = f"{type(exc).__name__}: {str(exc)[:160]}"
             logger.warning("Username catalog unavailable (%s); using the built-in sites only", _state.error)
         except Exception as exc:  # aiohttp and anything else a hostile server provokes

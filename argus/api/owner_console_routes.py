@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import shutil
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import formatdate
 from typing import Any, Literal
@@ -187,7 +187,7 @@ async def console_overview(request: Request):
     summary = None
     if s.hosted_plans:
         accounts = await request.app.state.subscribers.overview()
-        ledger = await request.app.state.credits.since(datetime.now(timezone.utc) - timedelta(days=30))
+        ledger = await request.app.state.credits.since(datetime.now(UTC) - timedelta(days=30))
         summary = business.summary(accounts, ledger, plan_prices={}, pack_prices={}, days=30, trial_days=s.trial_days,
                                    payments=await request.app.state.subscribers.payments(limit=10_000))  # fmt: skip
     return {"version": __version__, "health": await health(request.app),
@@ -241,7 +241,7 @@ async def check_sources_now(request: Request):
         return {"job": running}  # already asked for: the same check
     sources = request.app.state.source_health
     last = (await sources.state()).get("last_run")
-    if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) < timedelta(minutes=5):
+    if last and datetime.now(UTC) - datetime.fromisoformat(last) < timedelta(minutes=5):
         raise HTTPException(429, "The sources were checked less than 5 minutes ago")
     queued = await queue.enqueue(SOURCE_HEALTH_CHECK, requested_by="owner", **defaults(SOURCE_HEALTH_CHECK))
     await audit(request, OWNER, "owner.source_health_check", "sources", details={"job": queued["id"]})

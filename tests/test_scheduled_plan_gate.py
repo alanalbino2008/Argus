@@ -4,7 +4,7 @@ soon as a plan allows them."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from argus.accounts import features, hosted
 from argus.core.models import ScanConfig
@@ -33,7 +33,7 @@ def _expire(server, ws):  # noqa: F811
     async def go():
         billing = await server.app.state.workspace_billing.get(ws)
         await server.app.state.subscribers.update(billing["account_id"],
-                                                  valid_until=datetime.now(timezone.utc) - timedelta(days=1))  # fmt: skip
+                                                  valid_until=datetime.now(UTC) - timedelta(days=1))  # fmt: skip
 
     server.portal.call(go)
 
@@ -42,7 +42,7 @@ def _renew(server, ws):  # noqa: F811
     async def go():
         billing = await server.app.state.workspace_billing.get(ws)
         await server.app.state.subscribers.update(billing["account_id"],
-                                                  valid_until=datetime.now(timezone.utc) + timedelta(days=10))  # fmt: skip
+                                                  valid_until=datetime.now(UTC) + timedelta(days=10))  # fmt: skip
 
     server.portal.call(go)
 
@@ -60,7 +60,7 @@ def test_which_workspaces_may_run_scheduled_work(server, clock):  # noqa: F811
     assert _allowed(server, ws) is True
 
     async def closing():
-        await server.app.state.workspaces.mark_closing(ws, "sam@example.test", datetime.now(timezone.utc))
+        await server.app.state.workspaces.mark_closing(ws, "sam@example.test", datetime.now(UTC))
 
     server.portal.call(closing)
     assert _allowed(server, ws) is False  # closing

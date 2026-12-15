@@ -30,7 +30,7 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -231,7 +231,7 @@ class AccountWatcher:
             async with client(self.settings, route) as http:
                 seen = await observe(http, watch["platform"], watch["handle"])
                 result = await self._apply(watch, case, seen, http)
-        except (OSError, aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        except (TimeoutError, OSError, aiohttp.ClientError) as exc:
             result = {"status": "error", "message": f"The check failed ({type(exc).__name__})", "snapshot": None,
                       "missing_count": watch["missing_count"], "changes": [], "exists": None, "baseline": False}  # fmt: skip
         capture_id = None
@@ -241,7 +241,7 @@ class AccountWatcher:
         saved = await self.repo.record(watch["id"], capture_id=capture_id, **result)
         if recheck_soon:
             await self.repo.update(watch["id"], watch["case_id"],
-                                   next_check_at=datetime.now(timezone.utc) + RECHECK_MISSING)  # fmt: skip
+                                   next_check_at=datetime.now(UTC) + RECHECK_MISSING)  # fmt: skip
         if result["changes"]:
             await self._report(watch, result["changes"], capture_id)
         return saved or watch
@@ -305,7 +305,7 @@ class AccountWatcher:
             if changes[0]["field"] != "exists" else f"{watch['platform']} @{watch['handle']}: {changes[0]['after']}"[:300],
             body="\n".join(describe(c) for c in changes),
             data={"watch_id": watch["id"], "changes": changes, "capture_id": capture_id},
-            occurred_at=datetime.now(timezone.utc),
+            occurred_at=datetime.now(UTC),
         )  # fmt: skip
         await self.audit.record(WATCHER, "account_watch.change", watch["id"],
                                 details={"case": watch["case_id"], "platform": watch["platform"],

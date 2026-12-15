@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from argus.accounts import business
 from tests import test_billing
@@ -12,7 +12,7 @@ from tests.test_billing import account, deliver, event, subscription
 
 fake_stripe, service = test_billing.fake_stripe, test_billing.service  # the same fixtures
 
-NOW = datetime(2026, 11, 19, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 
 
 def acc(i, plan="personal", status="active", *, created=30, until=20, locked=None, allowance=(None, 0, 0)):
@@ -88,7 +88,7 @@ def test_the_dashboard_endpoints(service, fake_stripe):
     deliver(c, event("customer.subscription.created", fake_stripe.subscriptions["sub_1"]))
     c.portal.call(lambda: c.app.state.subscribers.create(
         email="=cmd|evil@example.org", name="", password_hash="", plan="trial", status="trialing",
-        valid_until=datetime.now(timezone.utc) + timedelta(days=14)))  # fmt: skip
+        valid_until=datetime.now(UTC) + timedelta(days=14)))  # fmt: skip
     c.post(f"/api/accounts/{acc_id}/credits", json={"amount": 25, "kind": "adjustment", "detail": "goodwill"})
 
     summary = c.get("/api/business/summary?days=30").json()

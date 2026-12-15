@@ -144,7 +144,7 @@ class Transport:
                         except ValueError:
                             data = None
                 return Reply(resp.status, _retry_after(resp.headers.get("Retry-After")), data)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return Result(
                 False, True, error=f"Timed out after {self.settings.notify_timeout_seconds:g}s waiting for {host}"
             )

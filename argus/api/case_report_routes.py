@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import anyio
@@ -37,7 +37,7 @@ async def readiness_of(request: Request, case_id: str, items: list[dict[str, Any
     subjects = request.app.state.subjects
     people = [{"id": s["id"], "name": s["name"], "data": await subjects.data(s["id"]) or {}}
               for s in await subjects.for_case(case_id)]  # fmt: skip
-    return readiness.assess(people, items, captures, datetime.now(timezone.utc).isoformat())
+    return readiness.assess(people, items, captures, datetime.now(UTC).isoformat())
 
 
 @router.get("/cases/{case_id}/readiness")
@@ -88,7 +88,7 @@ async def case_report(case_id: str, request: Request, ws: WorkspaceContext = VIE
     subjects = request.app.state.subjects
     people = [p for p in [await subjects.get(s["id"], case_id) for s in await subjects.for_case(case_id)] if p]
     ready = await readiness_of(request, case_id, items, captures)
-    generated_at = datetime.now(timezone.utc)
+    generated_at = datetime.now(UTC)
     signer = await report_signer(request)
     page = await anyio.to_thread.run_sync(
         lambda: case_report_html(

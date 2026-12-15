@@ -6,7 +6,7 @@ import csv
 import io
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,7 @@ import pytest
 from argus.intel.compliance import BY_ID, CHECKS, FRAMEWORKS, assess_framework, evaluate
 from argus.intel.exposure import KINDS
 
-NOW = datetime(2026, 11, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, tzinfo=UTC)
 PATH_RULES = set(re.findall(r'rule="([a-z_]+)"', (Path(__file__).parents[1] / "argus/intel/paths.py").read_text()))
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -11,7 +11,7 @@ from argus.api.account_routes import SERVICE
 from tests.test_billing import fake_stripe  # noqa: F401 - the stand-in for Stripe
 from tests.test_owner_console import OWNER, clock, console, set_up, sign_in  # noqa: F401 - fixtures
 
-NOON = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+NOON = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture

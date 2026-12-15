@@ -21,7 +21,7 @@ Stripe sends customers their own receipts and failed-payment emails (turn them o
 from __future__ import annotations
 
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -232,7 +232,7 @@ async def _subscription(request: Request, account: dict[str, Any], sub: dict[str
     if plan:
         changes["seats"] = seats
     until = stripe.period_end(sub)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if status == "past_due":
         until = max(until or now, now + GRACE)  # keep working while the payment is retried
     elif status == "cancelled":

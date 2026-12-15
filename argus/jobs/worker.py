@@ -15,7 +15,7 @@ import socket
 import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus.jobs.queue import Job, JobQueue, off_enqueue, on_enqueue
@@ -100,7 +100,7 @@ class Worker:
         self._nudges: dict[str, asyncio.Event] = {}  # set by a pushed cancel: look at the job now (1.204.0)
         self._wake = asyncio.Event()
         self._draining = False
-        self.started_at = datetime.now(timezone.utc)
+        self.started_at = datetime.now(UTC)
 
     def kinds_now(self) -> list[str]:
         return sorted(self.kinds if self.kinds is not None else KINDS)

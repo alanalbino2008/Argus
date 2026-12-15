@@ -19,12 +19,11 @@ Prices are set in Stripe and shown as Stripe has them.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import aiohttp
@@ -90,7 +89,7 @@ async def call(settings: Settings, method: str, path: str, data: dict[str, Any] 
             params=_form(data or {}) if method == "GET" else None, headers=headers,
         ) as resp:  # fmt: skip
             body = await resp.json(content_type=None)
-    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+    except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
         raise BillingError(503, "Stripe could not be reached; try again shortly") from exc
     if resp.status >= 400:
         message = (body.get("error") or {}).get("message") if isinstance(body, dict) else None
@@ -137,7 +136,7 @@ def period_end(subscription: dict[str, Any]) -> datetime | None:
         stamp = items[0].get("current_period_end") if items else None
     if subscription.get("status") == "canceled" and subscription.get("ended_at"):
         stamp = subscription["ended_at"]
-    return datetime.fromtimestamp(int(stamp), tz=timezone.utc) if stamp else None
+    return datetime.fromtimestamp(int(stamp), tz=UTC) if stamp else None
 
 
 def subscription_quantity(subscription: dict[str, Any]) -> int:

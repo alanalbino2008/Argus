@@ -7,7 +7,7 @@ Only a full owner session (password and code) reaches the console's other endpoi
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -130,7 +130,7 @@ async def require_owner(request: Request, *, fresh: bool = False) -> dict[str, A
         raise HTTPException(status_code=401, detail="Sign in to the owner console")
     if fresh:
         confirmed = session["confirmed_at"]
-        if confirmed is None or confirmed + CONFIRM_FOR < datetime.now(timezone.utc):
+        if confirmed is None or confirmed + CONFIRM_FOR < datetime.now(UTC):
             raise HTTPException(status_code=401, detail="Enter a code from your authenticator app to confirm",
                                 headers={"X-Argus-Confirm": "code"})  # fmt: skip
     return session
@@ -138,8 +138,8 @@ async def require_owner(request: Request, *, fresh: bool = False) -> dict[str, A
 
 async def _locked(request: Request) -> dict[str, Any] | None:
     owner = await request.app.state.owner.get()
-    if owner and owner["locked_until"] and owner["locked_until"] > datetime.now(timezone.utc):
-        minutes = max(1, int((owner["locked_until"] - datetime.now(timezone.utc)).total_seconds() // 60) + 1)
+    if owner and owner["locked_until"] and owner["locked_until"] > datetime.now(UTC):
+        minutes = max(1, int((owner["locked_until"] - datetime.now(UTC)).total_seconds() // 60) + 1)
         raise HTTPException(status_code=423, detail=f"Too many wrong attempts: the console is locked for {minutes} "
                                                     "more minute(s)")  # fmt: skip
     return owner
@@ -205,7 +205,7 @@ async def owner_setup_start(body: SetupStart, request: Request):
     email = await _setup_checks(request, body)
     secret = totp.new_secret()
     box = owner_mod.box(request.app.state.settings)
-    expires = (datetime.now(timezone.utc) + SETUP_TTL).isoformat()
+    expires = (datetime.now(UTC) + SETUP_TTL).isoformat()
     await request.app.state.app_state.set(PENDING_KEY, {"sealed": box.seal({"secret": secret, "expires": expires},
                                                                            "owner-setup")})  # fmt: skip
     uri = totp.provisioning_uri(secret, email, issuer=f"Argus ({request.url.hostname})")
@@ -223,7 +223,7 @@ async def owner_setup_finish(body: SetupFinish, request: Request, response: Resp
         data = box.open(pending["sealed"], "owner-setup") if pending else None
     except Exception:  # noqa: BLE001 - an unreadable pending set-up is the same as none
         data = None
-    if not data or datetime.fromisoformat(data["expires"]) < datetime.now(timezone.utc):
+    if not data or datetime.fromisoformat(data["expires"]) < datetime.now(UTC):
         raise HTTPException(status_code=400, detail="Set-up took too long: start again")
     problem = weakness(body.password, email)
     if problem:
@@ -243,7 +243,7 @@ async def owner_setup_finish(body: SetupFinish, request: Request, response: Resp
     ip, agent = _who(request)
     token = await request.app.state.owner.new_session("full", _ttl(settings), ip, agent)
     _set_cookie(request, response, token, _ttl(settings))
-    await request.app.state.owner.update(last_login_at=datetime.now(timezone.utc))
+    await request.app.state.owner.update(last_login_at=datetime.now(UTC))
     await audit(request, OWNER, "owner.setup", "owner", details={"email": email, "ip": ip})
     await owner_mod.alert(request.app, email, "Owner console set up", [f"You set up the owner console from {ip}."])
     return {"recovery_codes": codes}
@@ -282,7 +282,7 @@ async def owner_verify(body: Code, request: Request, response: Response):
     if full is None:
         raise HTTPException(status_code=401, detail="Start again with your email and password")
     _set_cookie(request, response, full, _ttl(settings))
-    await request.app.state.owner.update(failed=0, last_login_at=datetime.now(timezone.utc))
+    await request.app.state.owner.update(failed=0, last_login_at=datetime.now(UTC))
     ip, agent = _who(request)
     await audit(request, OWNER, "owner.sign_in", "owner", details={"ip": ip, "with": kind})
     lines = [f"Signed in from {ip} ({agent})."]
@@ -396,7 +396,7 @@ async def owner_authenticator_start(request: Request):
     owner = await request.app.state.owner.get() or {}
     secret = totp.new_secret()
     box = owner_mod.box(request.app.state.settings)
-    expires = (datetime.now(timezone.utc) + SETUP_TTL).isoformat()
+    expires = (datetime.now(UTC) + SETUP_TTL).isoformat()
     await request.app.state.app_state.set(PENDING_KEY, {"sealed": box.seal({"secret": secret, "expires": expires},
                                                                            "owner-setup")})  # fmt: skip
     uri = totp.provisioning_uri(secret, owner.get("email", "owner"), issuer=f"Argus ({request.url.hostname})")
@@ -412,7 +412,7 @@ async def owner_authenticator_finish(body: Code, request: Request):
         data = box.open(pending["sealed"], "owner-setup") if pending else None
     except Exception:  # noqa: BLE001
         data = None
-    if not data or datetime.fromisoformat(data["expires"]) < datetime.now(timezone.utc):
+    if not data or datetime.fromisoformat(data["expires"]) < datetime.now(UTC):
         raise HTTPException(status_code=400, detail="That took too long: start again")
     if totp.verify(data["secret"], body.code) is None:
         raise HTTPException(status_code=422, detail="That code doesn't match the new authenticator")

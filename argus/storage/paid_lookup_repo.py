@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, delete, func, or_, select, update
@@ -14,7 +14,7 @@ STALE = timedelta(hours=1)  # a reservation never settled (the server stopped mi
 
 
 def month_start(now: datetime | None = None) -> datetime:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
@@ -29,7 +29,7 @@ class PaidLookupRepository:
 
     async def used(self, workspace_id: str, provider: str, now: datetime | None = None) -> int:
         """Lookups this month: charged, plus any still in progress."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         async with self.db.session() as s:
             q = select(func.count(PaidLookupRow.id)).where(self._counted(workspace_id, provider, now))
             return int((await s.execute(q)).scalar() or 0)
@@ -37,7 +37,7 @@ class PaidLookupRepository:
     async def reserve(self, workspace_id: str, provider: str, limit: int, now: datetime | None = None) -> str | None:
         """Reserve one lookup; None when the month's ``limit`` is reached (0: no limit). The reservation is
         written first and counted after, so two searches at once can never both take the last lookup."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         lookup_id = f"pl_{secrets.token_hex(8)}"
         async with self.db.session() as s, s.begin():
             s.add(PaidLookupRow(id=lookup_id, workspace_id=workspace_id, provider=provider[:32], status="reserved",

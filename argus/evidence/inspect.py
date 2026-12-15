@@ -28,7 +28,7 @@ import io
 import re
 import struct
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from defusedxml import ElementTree as SafeXML
@@ -227,7 +227,7 @@ def _gps(raw: dict[str, Any]) -> dict[str, Any] | None:
         out["camera_facing"] = round(direction, 1)
     try:
         h, m, s = (float(x) for x in raw["GPSTimeStamp"])
-        day = datetime.strptime(str(raw["GPSDateStamp"]).strip("\x00"), "%Y:%m:%d").replace(tzinfo=timezone.utc)
+        day = datetime.strptime(str(raw["GPSDateStamp"]).strip("\x00"), "%Y:%m:%d").replace(tzinfo=UTC)
         out["time_utc"] = (day + timedelta(hours=h, minutes=m, seconds=s)).isoformat()
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         pass
@@ -321,7 +321,7 @@ def _image(data: bytes, media: str, report: Report) -> None:
                 report.finding("notice", f"The camera clock and the GPS disagree by {gap / 60:.0f} minutes. Clocks drift, "
                                          "but a large gap can mean the date was changed.")  # fmt: skip
         else:
-            hours = (taken.replace(tzinfo=timezone.utc) - gps_time).total_seconds() / 3600
+            hours = (taken.replace(tzinfo=UTC) - gps_time).total_seconds() / 3600
             if abs(hours) <= 14:
                 report.add("Dates", "Camera time zone (from GPS)", f"UTC{round(hours * 4) / 4:+g}")
     when = (datetime.fromisoformat(gps["time_utc"]) if gps and gps.get("time_utc")

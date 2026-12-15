@@ -14,7 +14,7 @@ import logging
 import random
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from argus.core.settings import Settings
@@ -129,7 +129,7 @@ class NotificationDispatcher:
         if kind == "webhook":
             in_use = [secrets.get("signing_secret", "")]
             until = _parse(secrets.get("previous_until"))
-            if secrets.get("previous_secret") and until and until > datetime.now(timezone.utc):
+            if secrets.get("previous_secret") and until and until > datetime.now(UTC):
                 in_use.append(secrets["previous_secret"])
             headers = sign_headers(in_use, msg_id, raw)
         return await self.transport.post(url, raw, headers)
@@ -159,14 +159,14 @@ class NotificationDispatcher:
             metrics.NOTIFICATIONS.labels(kind, "delivered").inc()
             created = _parse(delivery["created_at"])
             if created:
-                elapsed = (datetime.now(timezone.utc) - created).total_seconds()
+                elapsed = (datetime.now(UTC) - created).total_seconds()
                 metrics.NOTIFICATION_LATENCY.labels(kind).observe(max(0.0, elapsed))
             return
         attempts = delivery["attempts"]  # includes this attempt: claiming increments the stored count
         error = result.error or "Delivery failed"
         if result.retryable and attempts < self.settings.notify_max_attempts:
             delay = result.retry_after if result.retry_after is not None else backoff(attempts)
-            at = datetime.now(timezone.utc) + timedelta(seconds=delay)
+            at = datetime.now(UTC) + timedelta(seconds=delay)
             await self.repo.record_retry(
                 delivery["id"], channel["id"], instance, error=error, status_code=result.status_code, at=at
             )

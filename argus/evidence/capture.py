@@ -39,7 +39,7 @@ import signal
 import sys
 import tempfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 from urllib.parse import urljoin, urlsplit
 
@@ -218,7 +218,7 @@ async def fetch(url: str, settings: Settings, proxy: GuardProxy) -> dict[str, An
                 if exc.status == 403:
                     raise CaptureError("Only pages on the public internet can be captured") from exc
                 raise CaptureError("The route could not reach the page (is the Tor or proxy service running?)") from exc
-            except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            except (TimeoutError, aiohttp.ClientError) as exc:
                 raise CaptureError(f"Could not load the page ({type(exc).__name__})") from exc
     raise CaptureError("Too many redirects")
 
@@ -275,7 +275,7 @@ class _DevTools:
         await self.ws.send_str(json.dumps(message))
         try:
             reply = await asyncio.wait_for(future, timeout)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             self._pending.pop(msg_id, None)
             raise CaptureError(f"The browser did not answer {method} within {timeout:g} seconds") from exc
         if "error" in reply:
@@ -313,7 +313,7 @@ async def _devtools_url(proc: asyncio.subprocess.Process, timeout: float = BROWS
         remaining = deadline - asyncio.get_running_loop().time()
         try:
             line = await asyncio.wait_for(proc.stderr.readline(), max(remaining, 0.01))
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             last = " / ".join(t.strip() for t in seen[-3:] if t.strip())[-200:] or "no output"
             raise CaptureError(f"The browser did not start within {timeout:g} seconds (last output: {last})") from exc
         if not line:
@@ -354,7 +354,7 @@ async def _until_loaded(dt: _DevTools, notes: list[str]) -> None:
             return
         try:
             event = await asyncio.wait_for(dt.events.get(), remaining)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             continue
         method = event.get("method")
         if method == "Page.javascriptDialogOpening":
@@ -435,7 +435,7 @@ async def render(url: str, browser: str, settings: Settings, proxy: GuardProxy |
                         await dt.call("Browser.close", page=False, timeout=5)
                 finally:
                     await dt.close()
-        except (CaptureError, asyncio.TimeoutError, aiohttp.ClientError, OSError, KeyError) as exc:
+        except (TimeoutError, CaptureError, aiohttp.ClientError, OSError, KeyError) as exc:
             notes.append(f"The browser could not finish ({type(exc).__name__}: {str(exc)[:120]})")
         finally:
             _stop(proc)
@@ -590,7 +590,7 @@ async def capture_url(url: str, settings: Settings, route: EgressRoute | None = 
 
 
 async def _capture(url: str, settings: Settings, route: EgressRoute | None, proxy: GuardProxy) -> Capture:
-    captured_at = datetime.now(timezone.utc).isoformat()
+    captured_at = datetime.now(UTC).isoformat()
     page = await fetch(url, settings, proxy)
     warnings: list[str] = []
     files: dict[str, tuple[str, bytes]] = {}
@@ -631,7 +631,7 @@ async def _capture(url: str, settings: Settings, route: EgressRoute | None, prox
     token = None
     try:
         token = await trusted_timestamp(digest, settings)
-    except (aiohttp.ClientError, asyncio.TimeoutError, CaptureError, OSError) as exc:  # a bonus, not required
+    except (TimeoutError, aiohttp.ClientError, CaptureError, OSError) as exc:  # a bonus, not required
         warnings.append(f"The timestamp authority did not answer ({type(exc).__name__})")
     if settings.evidence_timestamp_url and token is None and not any("timestamp" in w for w in warnings):
         warnings.append("The timestamp authority refused the request")
@@ -642,12 +642,12 @@ async def capture_upload(filename: str, media_type: str, data: bytes, settings: 
     """Evidence the investigator already has (a screenshot of a private chat, a PDF, a photo)."""
     safe = os.path.basename(filename).replace("\x00", "")[:200] or "upload.bin"
     files = {safe: (media_type or "application/octet-stream", data)}
-    manifest, digest = build({"kind": "upload", "original_filename": safe, "captured_at": datetime.now(timezone.utc).isoformat(),
+    manifest, digest = build({"kind": "upload", "original_filename": safe, "captured_at": datetime.now(UTC).isoformat(),
                               "method": "upload", "note": note[:500]}, files)  # fmt: skip
     warnings: list[str] = []
     token = None
     try:
         token = await trusted_timestamp(digest, settings)
-    except (aiohttp.ClientError, asyncio.TimeoutError, CaptureError, OSError) as exc:
+    except (TimeoutError, aiohttp.ClientError, CaptureError, OSError) as exc:
         warnings.append(f"The timestamp authority did not answer ({type(exc).__name__})")
     return Capture(manifest, digest, files, token, warnings)

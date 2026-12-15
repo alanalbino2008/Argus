@@ -10,7 +10,7 @@ evidence files are only ever *downloaded* (``Content-Disposition: attachment``) 
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
@@ -170,7 +170,7 @@ def _safety(request: Request, egress: str, mode: str) -> str:
 
 
 def _aware(value: datetime | None) -> datetime | None:
-    return value.replace(tzinfo=timezone.utc) if value and value.tzinfo is None else value
+    return value.replace(tzinfo=UTC) if value and value.tzinfo is None else value
 
 
 # ---------------------------------------------------------------------------- cases
@@ -179,7 +179,7 @@ async def list_cases(request: Request, ws: WorkspaceContext = VIEWER):
     cases = await _repo(request).list_cases(workspace_id=ws.id, who=ws.principal.name)
     months = request.app.state.settings.case_review_months
     if months:  # keep only what's still needed: untouched for months, a case is due for review
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=months * 30)).isoformat()
+        cutoff = (datetime.now(UTC) - timedelta(days=months * 30)).isoformat()
         for case in cases:
             case["review_due"] = bool(case.get("updated_at") and case["updated_at"] < cutoff)
     return cases
@@ -421,6 +421,6 @@ async def export_bundle(case_id: str, request: Request, ws: WorkspaceContext = A
                          "custody": await repo.custody(c["id"]), "token": await repo.timestamp_token(c["id"])})  # fmt: skip
     data = build_bundle(case, await repo.items(case_id), captures, by=ws.principal.name)
     await audit(request, ws.principal, "case.export", case_id, details={"captures": len(captures), "bytes": len(data)})
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    stamp = datetime.now(UTC).strftime("%Y%m%d")
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="argus-case-{case_id}-{stamp}.zip"'})  # fmt: skip

@@ -159,7 +159,7 @@ class FingerprintWatcher:
             health = await self.repo.record(watch["id"], status="error", message=str(exc.detail))
             await self._report_health(watch, health, str(exc.detail))
             return {"watch_id": watch["id"], "status": "error", "new": 0, "alert": None}
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+        except (TimeoutError, aiohttp.ClientError, OSError):
             metrics.WATCH_SOURCE_ERRORS.labels(name).inc()
             health = await self.repo.record(watch["id"], status="error", message=f"{name} could not be reached")
             await self._report_health(watch, health, f"{name} could not be reached")

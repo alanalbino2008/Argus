@@ -28,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any
 from urllib.parse import urlsplit
@@ -129,7 +129,7 @@ class KnownDetailsError(ValueError):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # ---------------------------------------------------------------------------- normalising what is known
@@ -508,7 +508,7 @@ AGE_COSTS = ((20, 20), (10, 10))  # (years, points)
 
 
 def _this_year() -> int:
-    return datetime.now(timezone.utc).year
+    return datetime.now(UTC).year
 
 
 def record_age(facts: dict[str, Any]) -> tuple[int, int] | None:
@@ -1727,10 +1727,10 @@ def _moment(day: str) -> tuple[datetime, str] | None:
     parts = day.split("-")
     try:
         if len(parts) == 1:
-            return datetime(int(parts[0]), 1, 1, tzinfo=timezone.utc), "year"
+            return datetime(int(parts[0]), 1, 1, tzinfo=UTC), "year"
         if len(parts) == 2:
-            return datetime(int(parts[0]), int(parts[1]), 1, tzinfo=timezone.utc), "month"
-        return datetime(int(parts[0]), int(parts[1]), int(parts[2]), tzinfo=timezone.utc), "day"
+            return datetime(int(parts[0]), int(parts[1]), 1, tzinfo=UTC), "month"
+        return datetime(int(parts[0]), int(parts[1]), int(parts[2]), tzinfo=UTC), "day"
     except ValueError:
         return None
 

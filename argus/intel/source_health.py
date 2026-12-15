@@ -31,7 +31,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from argus.core.http import HttpClient
@@ -91,7 +91,7 @@ PROBES: dict[str, Probe] = {
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 async def check_source(
@@ -116,7 +116,7 @@ async def check_source(
     try:
         await asyncio.wait_for(consume(), timeout=timeout * cls.timeout_factor)
         raised = ""
-    except asyncio.TimeoutError:
+    except TimeoutError:
         raised = f"took longer than {timeout * cls.timeout_factor:.0f} s"
     except asyncio.CancelledError:
         raise

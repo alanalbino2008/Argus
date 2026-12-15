@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select, update
@@ -23,7 +23,7 @@ from tests.conftest import database_url
 from tests.test_billing import fake_stripe  # noqa: F401 - the stand-in for Stripe
 from tests.test_owner_console import clock, console, set_up, sign_in  # noqa: F401 - fixtures
 
-T0 = datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -186,7 +186,7 @@ async def test_two_workers_never_take_the_same_job(pods):
 
 async def test_summary_and_health(pods):
     q, _ = pods
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     summary = await q.summary(now=now)
     assert summary["counts"]["queued"] == 0 and Q.health(summary)["status"] == "ok"
     await q.enqueue("demo", now=now - timedelta(minutes=10))
@@ -341,7 +341,7 @@ async def test_a_job_lost_to_another_worker_is_dropped(pods, kinds):
         await asyncio.wait_for(started.wait(), 5)
         async with q.db.session() as s, s.begin():  # as if this worker had stalled past its lease
             await s.execute(update(JobRow).where(JobRow.id == job["id"])
-                            .values(lease_until=datetime.now(timezone.utc) - timedelta(seconds=1)))  # fmt: skip
+                            .values(lease_until=datetime.now(UTC) - timedelta(seconds=1)))  # fmt: skip
         assert await other.recover_expired() == 1
         taken = await other.claim("fastpod", ["long"], 60)
         assert taken is not None

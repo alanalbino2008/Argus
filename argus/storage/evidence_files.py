@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -119,7 +119,7 @@ async def _download(db: Database, objects: EvidenceObjects, row: EvidenceFileRow
 async def sweep(db: Database, objects: EvidenceObjects, *, now: datetime | None = None,
                 grace: timedelta = GRACE) -> int:  # fmt: skip
     """Delete objects under ``evidence/`` that no file points to and that are older than ``grace``."""
-    cutoff = (now or datetime.now(timezone.utc)) - grace
+    cutoff = (now or datetime.now(UTC)) - grace
     deleted = 0
     page: list[str] = []
 
@@ -155,13 +155,13 @@ class Sweeper:
         while True:
             try:
                 self.last = {
-                    "at": datetime.now(timezone.utc).isoformat(),
+                    "at": datetime.now(UTC).isoformat(),
                     "deleted": await sweep(self.db, self.objects),
                 }
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - the store is down: try again next time
-                self.last = {"at": datetime.now(timezone.utc).isoformat(), "error": type(exc).__name__}
+                self.last = {"at": datetime.now(UTC).isoformat(), "error": type(exc).__name__}
                 logger.warning("The evidence object sweep failed (%s); it runs again in an hour", type(exc).__name__)
             await asyncio.sleep(SWEEP_EVERY)
 

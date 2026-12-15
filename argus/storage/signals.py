@@ -86,7 +86,7 @@ class Signals:
         for listener in list(self._listeners.get(topic, [])):
             try:
                 listener(data)
-            except Exception:  # noqa: PERF203 - one broken listener must not keep the signal from the others
+            except Exception:
                 logger.exception("A listener for %s signals failed", topic)
 
     def _resync(self) -> None:

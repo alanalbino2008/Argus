@@ -29,7 +29,7 @@ import json
 import re
 import zipfile
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from argus.intel.crypto import find_addresses
@@ -410,7 +410,7 @@ def read_meta_chat(d: dict[str, Any], other: str) -> dict[str, Any]:
     for m in msgs:
         who = _fix(m["sender_name"])
         ts = m.get("timestamp_ms")
-        when = datetime.fromtimestamp(ts / 1000, tz=timezone.utc) if isinstance(ts, (int, float)) else None
+        when = datetime.fromtimestamp(ts / 1000, tz=UTC) if isinstance(ts, (int, float)) else None
         messages.append((who, when.date().isoformat() if when else "", ""))
         if who != chosen:
             continue

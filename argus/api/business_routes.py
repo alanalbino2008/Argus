@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -43,7 +43,7 @@ async def business_summary(request: Request, days: int = Query(30, ge=7, le=365)
     repo = _service(request)
     settings = request.app.state.settings
     accounts = await repo.overview()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ledger = await request.app.state.credits.since(now - timedelta(days=days))
     plans = await _prices(settings)
     out = business.summary(accounts, ledger, plan_prices=plans, pack_prices={}, days=days,
@@ -99,6 +99,6 @@ async def business_accounts_csv(request: Request, q: str = Query("", max_length=
     for a in found:
         writer.writerow([_cell(a.get(c)) for c in columns])
     await audit(request, principal, "business.export_accounts", "accounts", details={"rows": len(found)})
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="argus-accounts-{stamp}.csv"'})  # fmt: skip

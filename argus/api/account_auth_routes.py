@@ -22,7 +22,7 @@ import hmac
 import logging
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -178,7 +178,7 @@ async def _email_code(request: Request, token: str, user: dict[str, Any]) -> Non
     """A fresh 6-digit code to the account's email; only its hash is kept, sealed in the session."""
     await _limit(_mail_limiter, user["id"], "emails")
     code = f"{secrets.randbelow(10**6):06d}"
-    expires = (datetime.now(timezone.utc) + SIGN_IN_TTL).isoformat()
+    expires = (datetime.now(UTC) + SIGN_IN_TTL).isoformat()
     sealed = _box(request).seal({"code": _code_hash(code), "expires": expires, "tries": 0}, "signup-email")
     await _users(request).set_session_secret(token, sealed)
     await _send(request, user["email"], f"Your Argus code: {code}",
@@ -210,8 +210,8 @@ async def _wrong(request: Request, user: dict[str, Any], what: str) -> HTTPExcep
 
 def _locked(secrets_: dict[str, Any]) -> None:
     until = secrets_.get("locked_until")
-    if until and until > datetime.now(timezone.utc):
-        minutes = max(1, int((until - datetime.now(timezone.utc)).total_seconds() // 60) + 1)
+    if until and until > datetime.now(UTC):
+        minutes = max(1, int((until - datetime.now(UTC)).total_seconds() // 60) + 1)
         raise HTTPException(status_code=423, detail=f"Too many wrong attempts: try again in {minutes} minute(s)")
 
 
@@ -341,7 +341,7 @@ async def verify_email(body: Code, request: Request, response: Response):
         pending = _box(request).open(sealed, "signup-email") if sealed else None
     except Exception:  # noqa: BLE001 - unreadable is the same as none
         pending = None
-    if not pending or datetime.fromisoformat(pending["expires"]) < datetime.now(timezone.utc):
+    if not pending or datetime.fromisoformat(pending["expires"]) < datetime.now(UTC):
         raise HTTPException(status_code=400, detail="That code has expired: ask for a new one")
     if pending["tries"] >= EMAIL_CODE_TRIES:
         raise HTTPException(status_code=429, detail="Too many wrong codes: ask for a new one")
@@ -463,7 +463,7 @@ async def password_reset(body: ResetRequest, request: Request):
     if found and request.app.state.settings.smtp_host:
         user = found[0]
         token = secrets.token_urlsafe(32)
-        expires = (datetime.now(timezone.utc) + RESET_TTL).isoformat()
+        expires = (datetime.now(UTC) + RESET_TTL).isoformat()
         await request.app.state.app_state.set(_reset_key(token),
                                               {"user_id": user["id"], "expires": expires})  # fmt: skip
         link = f"{public_base_url(request)}/?reset={token}"
@@ -479,7 +479,7 @@ async def password_reset_confirm(body: ResetConfirm, request: Request):
     key = _reset_key(body.token)
     store = request.app.state.app_state
     pending = await store.get(key)
-    if not pending or datetime.fromisoformat(pending["expires"]) < datetime.now(timezone.utc):
+    if not pending or datetime.fromisoformat(pending["expires"]) < datetime.now(UTC):
         raise HTTPException(status_code=400, detail="This link has expired: ask for a new one")
     user = await _users(request).get(pending["user_id"])
     if user is None:
@@ -541,7 +541,7 @@ async def confirm_code(body: Code, request: Request, principal: Principal = Depe
 async def require_fresh_code(request: Request) -> None:
     """A code from the authenticator app in the last 10 minutes (sign-in counts)."""
     mfa_at = (getattr(request.state, "user", None) or {}).get("mfa_at")
-    if not mfa_at or datetime.fromisoformat(mfa_at) + CONFIRM_FOR < datetime.now(timezone.utc):
+    if not mfa_at or datetime.fromisoformat(mfa_at) + CONFIRM_FOR < datetime.now(UTC):
         raise HTTPException(status_code=401, detail="Enter a code from your authenticator app to confirm",
                             headers={"X-Argus-Confirm": "code"})  # fmt: skip
 

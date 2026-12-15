@@ -8,7 +8,7 @@ are written to the audit log with the number of addresses disclosed.
 from __future__ import annotations
 
 import io
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -175,7 +175,7 @@ async def check_now(watch_id: str, request: Request, ws: WorkspaceContext = ANAL
         raise HTTPException(
             status_code=409, detail="This is demonstration data; it is not checked against live sources"
         )
-    await repo.update_watch(watch_id, workspace_id=ws.id, next_check_at=datetime.now(timezone.utc), enabled=True)
+    await repo.update_watch(watch_id, workspace_id=ws.id, next_check_at=datetime.now(UTC), enabled=True)
     await audit(request, ws.principal, "exposure.check", watch_id)
     _kick(request)
     return {"status": "queued", "watch_id": watch_id}

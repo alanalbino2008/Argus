@@ -22,7 +22,7 @@ import logging
 import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -148,7 +148,7 @@ class S3Store:
             for attempt in range(RETRIES):
                 headers = sign(method, host, path, params, {"content-length": str(len(body))} if body else {},
                                payload_hash, access_key=self._access, secret_key=self._secret, region=self.region,
-                               now=datetime.now(timezone.utc))  # fmt: skip
+                               now=datetime.now(UTC))  # fmt: skip
                 try:
                     async with self._client().request(method, url, headers=headers, data=body or None) as r:
                         data = await r.read()
@@ -162,7 +162,7 @@ class S3Store:
                         last = ObjectStoreError(
                             f"The object store failed {op}: HTTP {r.status} {_code(data, r.status)}".rstrip()
                         )
-                except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+                except (TimeoutError, aiohttp.ClientError, OSError) as exc:
                     last = ObjectStoreError(f"The object store didn't answer {op} ({type(exc).__name__})")
                 if attempt < RETRIES - 1:
                     await asyncio.sleep(BACKOFF * 3**attempt)
@@ -196,7 +196,7 @@ class S3Store:
                     continue
                 stamp = (item.findtext(f"{S3_NS}LastModified") or "").replace("Z", "+00:00")
                 yield ListedObject(key[len(self.prefix):], int(item.findtext(f"{S3_NS}Size") or 0),
-                                   datetime.fromisoformat(stamp) if stamp else datetime.now(timezone.utc))  # fmt: skip
+                                   datetime.fromisoformat(stamp) if stamp else datetime.now(UTC))  # fmt: skip
             token = root.findtext(f"{S3_NS}NextContinuationToken")
             if (root.findtext(f"{S3_NS}IsTruncated") or "").lower() != "true" or not token:
                 return

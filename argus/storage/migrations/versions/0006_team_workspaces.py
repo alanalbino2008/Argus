@@ -15,7 +15,7 @@ workspace so nothing is lost or exposed:
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from alembic import op
@@ -48,7 +48,7 @@ def upgrade() -> None:
                 "id": DEFAULT,
                 "name": "Default",
                 "slug": "default",
-                "created_at": datetime.now(timezone.utc),
+                "created_at": datetime.now(UTC),
                 "created_by": "system",
             }
         ],

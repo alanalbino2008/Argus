@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import update
@@ -57,7 +57,7 @@ def test_the_life_of_an_alert(c):
 
 
 def test_response_times(c):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     quick, slow, noise, waiting = (_raise(c, s) for s in ("critical", "high", "low", "medium"))
 
     async def backdate():

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -56,7 +56,7 @@ def _expiry(request: Request, days: int | None) -> datetime | None:
         days = limit
     if days is not None and limit and days > limit:
         raise HTTPException(status_code=422, detail=f"Keys may live at most {limit} days on this server")
-    return datetime.now(timezone.utc) + timedelta(days=days) if days else None
+    return datetime.now(UTC) + timedelta(days=days) if days else None
 
 
 async def _own_key(request: Request, ws: WorkspaceContext, key_id: str) -> dict[str, Any]:

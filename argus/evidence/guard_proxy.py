@@ -134,7 +134,7 @@ class GuardProxy:
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), IDLE_TIMEOUT)
-        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ConnectionError):
+        except (TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError):
             writer.close()
             return
         if len(head) > MAX_HEADER:
@@ -165,7 +165,7 @@ class GuardProxy:
                 [*headers, b"Connection: close"]) + b"\r\n\r\n"  # fmt: skip
         try:
             connection = await self._connect(host, port)
-        except (OSError, asyncio.TimeoutError, UpstreamError) as exc:
+        except (TimeoutError, OSError, UpstreamError) as exc:
             self.log.failed.append(f"{host}:{port}: {exc}"[:200])
             await self._reply(writer, b"HTTP/1.1 502 Bad Gateway\r\n" + ROUTE_FAILED_HEADER.encode() + b": 1\r\n"
                               b"Content-Length: 0\r\nConnection: close\r\n\r\n")  # fmt: skip
@@ -192,7 +192,7 @@ class GuardProxy:
                     break
                 dst.write(chunk)
                 await dst.drain()
-        except (asyncio.TimeoutError, ConnectionError, OSError):
+        except (TimeoutError, ConnectionError, OSError):
             pass
         finally:
             with contextlib.suppress(Exception):

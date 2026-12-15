@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -87,7 +87,7 @@ def test_cases_due_for_review(make_client):
     async def age():
         async with c.app.state.db.session() as s, s.begin():
             row = await s.get(CaseRow, case["id"])
-            row.updated_at = datetime.now(timezone.utc) - timedelta(days=45)
+            row.updated_at = datetime.now(UTC) - timedelta(days=45)
 
     c.portal.call(age)
     assert c.get("/api/cases").json()[0]["review_due"] is True

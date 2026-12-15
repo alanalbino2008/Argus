@@ -7,7 +7,7 @@ and type safety.
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -80,7 +80,7 @@ class Entity(BaseModel):
     value: str = Field(description="Primary value / name / identifier")
     label: str = Field(description="Human-readable label for graph display")
     metadata: dict[str, Any] = Field(default_factory=dict, description="Arbitrary enriched attributes")
-    first_seen: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    first_seen: datetime = Field(default_factory=lambda: datetime.now(UTC))
     source_module: str = Field(default="core", description="Identifier of the module that discovered this entity")
     confidence: float = Field(default=1.0, ge=0.0, le=1.0, description="Confidence score of entity validity")
     depth: int = Field(default=0, ge=0, description="Hops from original investigation seed")
@@ -122,7 +122,7 @@ class Relation(BaseModel):
     label: str = Field(description="Display label on edge")
     metadata: dict[str, Any] = Field(default_factory=dict)
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
-    discovered_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    discovered_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @classmethod
     def create(
@@ -210,7 +210,7 @@ class Investigation(BaseModel):
     name: str
     config: ScanConfig
     status: InvestigationStatus = InvestigationStatus.INITIALIZING
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     completed_at: datetime | None = None
     node_count: int = 0
     edge_count: int = 0

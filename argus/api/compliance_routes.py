@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -22,7 +22,7 @@ STATUS_LABEL = {"met": "Met", "partial": "Partially met", "gap": "Gap", "not_ass
 
 
 async def _assess(request: Request, ws: WorkspaceContext) -> tuple[datetime, list[dict[str, Any]]]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ctx = await evidence_context(request.app, ws.id)
     return now, [assess_framework(f, ctx, now) for f in FRAMEWORKS]
 

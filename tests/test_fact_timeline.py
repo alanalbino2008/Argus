@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -37,7 +37,7 @@ def test_every_rule_names_its_source():
 
 
 def _inv(inv_id: str, target: str, minutes: int) -> Investigation:
-    created = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=minutes)
+    created = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=minutes)
     return Investigation(id=inv_id, name=inv_id, config=ScanConfig(target=target, target_type=EntityType.DOMAIN),
                          status=InvestigationStatus.COMPLETED, created_at=created, completed_at=created)  # fmt: skip
 

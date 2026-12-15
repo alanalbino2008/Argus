@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -39,7 +39,7 @@ def clean_tags(tags: list[str]) -> list[str]:
 
 def _view(row: EntityAnnotationRow) -> dict[str, Any]:
     data = row.data or {}
-    updated = row.updated_at if row.updated_at.tzinfo else row.updated_at.replace(tzinfo=timezone.utc)
+    updated = row.updated_at if row.updated_at.tzinfo else row.updated_at.replace(tzinfo=UTC)
     return {
         "entity_id": row.entity_id,
         "entity_type": row.entity_type,
@@ -82,7 +82,7 @@ class AnnotationRepository:
                     await bump(s, workspace_id)
                 return None
             data = {"value": value[:2000], "tags": tags, "note": note}
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if row is None:
                 count = int(
                     await s.scalar(select(func.count()).where(EntityAnnotationRow.workspace_id == workspace_id)) or 0

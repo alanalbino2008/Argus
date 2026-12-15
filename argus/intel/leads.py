@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Awaitable, Callable
+from datetime import UTC
 from typing import Any, Protocol
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
@@ -725,10 +726,10 @@ def _same_org(a: str, b: str) -> bool:
 
 
 def _ms_date(value: Any) -> str:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     try:
-        return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc).date().isoformat()
+        return datetime.fromtimestamp(int(value) / 1000, tz=UTC).date().isoformat()
     except (TypeError, ValueError, OverflowError, OSError):
         return ""
 

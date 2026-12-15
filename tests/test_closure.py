@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from argus.accounts import closure, hosted
 from argus.storage.db import AuditEventRow, EvidenceCaptureRow, EvidenceFileRow
@@ -27,7 +27,7 @@ def add_evidence(server, ws, case_id):  # noqa: F811
             s.add(EvidenceCaptureRow(id="cap_1", case_id=case_id, workspace_id=ws, kind="upload", url=None,
                                      title="Screenshot", note="", digest="d" * 64, manifest={"files": []},
                                      timestamp_token=b"tsr", warnings=[], captured_by="sam",
-                                     captured_at=datetime.now(timezone.utc)))  # fmt: skip
+                                     captured_at=datetime.now(UTC)))  # fmt: skip
             s.add(EvidenceFileRow(capture_id="cap_1", name="page.png", media_type="image/png", sha256="0" * 64,
                                   size=4, data=b"\x89PNG"))  # fmt: skip
 
@@ -74,7 +74,7 @@ def test_an_ended_plan_can_still_export_and_close(server, clock):  # noqa: F811
     async def expire():
         billing = await server.app.state.workspace_billing.get(ws["id"])
         await server.app.state.subscribers.update(billing["account_id"],
-                                                  valid_until=datetime.now(timezone.utc) - timedelta(days=1))  # fmt: skip
+                                                  valid_until=datetime.now(UTC) - timedelta(days=1))  # fmt: skip
 
     server.portal.call(expire)
     hosted.forget()
@@ -100,7 +100,7 @@ def test_closing_cancels_the_subscription_and_makes_it_read_only(server, clock):
     assert closed.status_code == 200 and closed.json()["subscription_cancelled"] is True
     assert ("DELETE", "/v1/subscriptions/sub_1") in [(m, p) for m, p, _f, _h in server.stripe.calls]
     until = datetime.fromisoformat(closed.json()["closing"]["delete_after"])
-    assert timedelta(days=13) < until - datetime.now(timezone.utc) <= timedelta(days=14)
+    assert timedelta(days=13) < until - datetime.now(UTC) <= timedelta(days=14)
     refused = b.post("/api/cases", json=CASE)
     assert refused.status_code == 409 and refused.headers["X-Argus-Plan"] == "closing"
     assert b.get("/api/cases").status_code == 200  # still readable
@@ -143,7 +143,7 @@ def test_the_data_is_deleted_after_the_waiting_time(server, clock):  # noqa: F81
     b.post("/api/workspace-data/close", json={"confirm": ws["name"]})
     state = server.app.state
     assert server.portal.call(state.closures.run_once) == []  # not yet
-    later = datetime.now(timezone.utc) + timedelta(days=15)
+    later = datetime.now(UTC) + timedelta(days=15)
     assert server.portal.call(state.closures.run_once, later) == [ws["id"]]
     assert server.portal.call(state.workspaces.get, ws["id"]) is None
     assert server.portal.call(state.users.find_by_email, "sam@example.test") is None

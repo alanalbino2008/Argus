@@ -41,7 +41,7 @@ import sqlite3
 import tarfile
 import tempfile
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -155,7 +155,7 @@ def create(settings: Any, folder: Path, backup_key: dict[str, Any], *, work_dir:
     except OSError as exc:
         raise BackupError(f"Can't use the backup folder {folder}: {exc.strerror or exc}") from exc
     work = Path(work_dir or db.parent)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     name = f"argus-backup-{now.strftime('%Y-%m-%d-%H%M%S')}{SUFFIX}"
     with tempfile.TemporaryDirectory(prefix="argus-backup-", dir=work) as tmp:
         tmpdir = Path(tmp)
@@ -196,7 +196,7 @@ def create(settings: Any, folder: Path, backup_key: dict[str, Any], *, work_dir:
 
 def _add_bytes(tar: tarfile.TarFile, name: str, data: bytes) -> None:
     info = tarfile.TarInfo(name)
-    info.size, info.mode, info.mtime = len(data), 0o600, int(datetime.now(timezone.utc).timestamp())
+    info.size, info.mode, info.mtime = len(data), 0o600, int(datetime.now(UTC).timestamp())
     tar.addfile(info, io.BytesIO(data))
 
 
@@ -385,7 +385,7 @@ def stage_restore(settings: Any, path: Path, password: str, known_revisions: set
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
-    (staging / "READY").write_text(datetime.now(timezone.utc).isoformat(), encoding="utf-8")
+    (staging / "READY").write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
     return _describe(manifest)
 
 
@@ -409,7 +409,7 @@ def apply_pending_restore(settings: Any) -> str | None:
     if not (staging / "READY").is_file():
         return None
     _key, key_file = key_material(settings)
-    aside = db.parent / f"before-restore-{datetime.now(timezone.utc).strftime('%Y-%m-%d-%H%M%S')}"
+    aside = db.parent / f"before-restore-{datetime.now(UTC).strftime('%Y-%m-%d-%H%M%S')}"
     aside.mkdir(parents=True)
     for suffix in ("", "-wal", "-shm"):
         current = db.with_name(db.name + suffix)

@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import anyio
@@ -73,7 +73,7 @@ async def import_data(case_id: str, request: Request, file: UploadFile = File(..
     files = {name: (file.content_type or "application/octet-stream", data),
              "records.json": ("application/json", json.dumps(records, separators=(",", ":")).encode())}  # fmt: skip
     manifest, digest = build({"kind": "upload", "original_filename": name, "method": "import", "note": note[:500],
-                              "captured_at": datetime.now(timezone.utc).isoformat(), "data_import": summary}, files)  # fmt: skip
+                              "captured_at": datetime.now(UTC).isoformat(), "data_import": summary}, files)  # fmt: skip
     warnings: list[str] = []
     token = None
     try:

@@ -16,7 +16,7 @@ the workspace (``GET /api/quota``); at 80% Settings shows a warning.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -51,7 +51,7 @@ class QuotaExceeded(Exception):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Quotas:
@@ -129,7 +129,7 @@ class Quotas:
                 InvestigationRow.workspace_id == workspace_id, InvestigationRow.created_at > since))  # fmt: skip
         if oldest is None:
             return 60
-        oldest = oldest if oldest.tzinfo else oldest.replace(tzinfo=timezone.utc)
+        oldest = oldest if oldest.tzinfo else oldest.replace(tzinfo=UTC)
         return max(60, int((oldest + timedelta(days=1) - _now()).total_seconds()) + 1)
 
     async def usage(self, workspace_id: str) -> dict[str, Any]:

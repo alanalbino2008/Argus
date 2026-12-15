@@ -14,7 +14,7 @@ These always work, whatever the plan: people can always take their data away and
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -80,7 +80,7 @@ async def export_data(request: Request, ws: WorkspaceContext = ADMIN):
     finally:
         _exporting.discard(ws.id)
     await audit(request, ws.principal, "workspace.exported", ws.id, details={"bytes": path.stat().st_size})
-    name = f"argus-{workspace.get('slug') or ws.id}-{datetime.now(timezone.utc):%Y%m%d}.zip"
+    name = f"argus-{workspace.get('slug') or ws.id}-{datetime.now(UTC):%Y%m%d}.zip"
     return FileResponse(path, media_type="application/zip", filename=name,
                         background=BackgroundTask(path.unlink, missing_ok=True))  # fmt: skip
 
@@ -121,7 +121,7 @@ async def close_workspace(body: Confirm, request: Request, ws: WorkspaceContext 
     account = await subscribers.get(billing["account_id"]) if billing["account_id"] else None
     cancelled = await _cancel_subscription(request, account)
     if account is not None:
-        await subscribers.update(account["id"], status="cancelled", valid_until=datetime.now(timezone.utc))
+        await subscribers.update(account["id"], status="cancelled", valid_until=datetime.now(UTC))
     user = await request.app.state.users.get(ws.principal.user_id or "") or {}
     closed = await request.app.state.workspaces.mark_closing(ws.id, user.get("email") or ws.principal.name,
                                                              closure.delete_after(request.app.state.settings))  # fmt: skip

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from argus.intel import ransomware as R
 
-NOW = datetime(2026, 11, 20, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 20, tzinfo=UTC)
 
 
 def _day(delta):
@@ -104,7 +104,7 @@ def test_the_hub_endpoint_returns_posts_stats_and_new_groups(client):
     assert out["new_groups"] == []  # the first look is a silent baseline, not "everything is new"
     assert out["posts"][0]["victim"] == "Acme Corp"
     # a group that appears afterwards is new — and every viewer sees it, not just the first
-    fresh = {"victim": "Y", "group": "freshcrew", "discovered": datetime.now(timezone.utc).date().isoformat()}
+    fresh = {"victim": "Y", "group": "freshcrew", "discovered": datetime.now(UTC).date().isoformat()}
     client.app.state.exposure_monitor.sources._posts = [*RAW, fresh]
     assert client.get("/api/ransomware").json()["new_groups"] == ["freshcrew"]
     assert client.get("/api/ransomware").json()["new_groups"] == ["freshcrew"]

@@ -12,6 +12,7 @@ rather than re-created, then upgraded normally.
 from __future__ import annotations
 
 import logging
+from datetime import UTC
 from pathlib import Path
 
 from alembic import command
@@ -108,11 +109,11 @@ def _counts(path: Path) -> dict[str, int]:
 def _snapshot(path: Path, current: str | None, head: str) -> Path:
     """A consistent copy of the database before it is migrated, next to it, readable by its owner only."""
     import sqlite3
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     folder = path.parent / "pre-upgrade"
     folder.mkdir(mode=0o700, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     out = folder / f"{path.stem}-{current or 'none'}-to-{head}-{stamp}.db"
     source = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:

@@ -23,7 +23,6 @@ Ranges are listed, never scanned: probing a whole block would touch every system
 
 from __future__ import annotations
 
-import asyncio
 import ipaddress
 import json
 from collections.abc import AsyncIterator
@@ -135,7 +134,7 @@ class NetworkRangesModule(BaseModule):
                 if resp.status != 200:
                     return None
                 body = await read_limited(resp, MAX_BODY)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+        except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
             self.report_error(url.split("/")[2], exc)
             return None
         if not body:

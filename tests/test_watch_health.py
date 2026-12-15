@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from argus.intel import internet_search, watch_health
 from argus.storage.db import FingerprintWatchRow
@@ -10,7 +10,7 @@ from tests.test_brand_watch import _due, bw  # noqa: F401  (fixture used by name
 from tests.test_brand_watch import _tick as _brand_tick
 from tests.test_fingerprint_watches import _tick, _watch, watch_client  # noqa: F401
 
-NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 25, 12, tzinfo=UTC)
 
 
 def test_the_health_state_machine():
@@ -50,7 +50,7 @@ def _health_alerts(c):
 async def _age(db, watch_id):
     async with db.session() as s, s.begin():
         row = await s.get(FingerprintWatchRow, watch_id)
-        row.data = {**row.data, "failing_since": (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()}
+        row.data = {**row.data, "failing_since": (datetime.now(UTC) - timedelta(days=8)).isoformat()}
 
 
 def test_fail_alert_pause_resume_recover(watch_client):  # noqa: F811

@@ -25,7 +25,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -70,7 +70,7 @@ def _aware(value: Any) -> datetime | None:
     if not value:
         return None
     when = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
-    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 def describe(account: dict[str, Any] | None) -> dict[str, Any]:
@@ -79,7 +79,7 @@ def describe(account: dict[str, Any] | None) -> dict[str, Any]:
         return {"chosen": False, "active": False, "plan": None, "label": "No plan yet", "status": None,
                 "valid_until": None, "features": [], "seats": 0}  # fmt: skip
     until = _aware(account.get("valid_until"))
-    active = account.get("status") in LIVE and bool(until and until > datetime.now(timezone.utc))
+    active = account.get("status") in LIVE and bool(until and until > datetime.now(UTC))
     plan = str(account.get("plan") or "trial")
     info = PLANS.get(plan, {})
     return {
@@ -184,7 +184,7 @@ async def check_seat(request: Request, workspace_id: str, members_now: int) -> N
 
 
 def trial_until(request: Request) -> datetime:
-    return datetime.now(timezone.utc) + timedelta(days=int(request.app.state.settings.trial_days))
+    return datetime.now(UTC) + timedelta(days=int(request.app.state.settings.trial_days))
 
 
 __all__ = ["SELLABLE", "charging", "check_seat", "describe", "forget", "gate", "state", "trial_until"]

@@ -28,7 +28,7 @@ import logging
 import time
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import aiohttp
@@ -367,7 +367,7 @@ class ArgusEngine:
                 )
                 if current.is_recording():
                     current.set_attributes({"argus.module.items": report.items, "argus.module.outcome": report.outcome})
-        except asyncio.TimeoutError:
+        except TimeoutError:
             stats.timed_out += 1
             report.outcome_override = "timeout"
             await self._record_failure(
@@ -512,7 +512,7 @@ class ArgusEngine:
             metrics.SCAN_DURATION.observe(time.monotonic() - started)
         inv = self.investigation
         inv.status = status
-        inv.completed_at = datetime.now(timezone.utc)
+        inv.completed_at = datetime.now(UTC)
         inv.node_count = self.graph.node_count
         inv.edge_count = self.graph.edge_count
         inv.module_stats = {name: s.as_dict() for name, s in self.module_stats.items()}

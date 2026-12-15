@@ -11,9 +11,12 @@ authors = [
 description = "Next-Generation Open Source Intelligence (OSINT) Platform & Graph Correlation Engine"
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "License :: Other/Proprietary License",
     "Private :: Do Not Upload",
     "Operating System :: OS Independent",
@@ -77,7 +80,7 @@ timeout = 120
 
 # ----------------------------------------------------------------------------- quality tooling
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 120
 extend-exclude = ["argus/web/vendor"]
 
@@ -98,6 +101,8 @@ ignore = [
     "B008",    # FastAPI's Depends()/Query() in argument defaults is the framework's idiom
     "S311",    # `random` is used for retry jitter, never for security
     "E501",    # long lines are handled by the formatter where it can
+    "UP042",   # (str, Enum) -> StrEnum changes what str() and f-strings print for stored values
+    "ASYNC109", # a `timeout` parameter is part of several public APIs (HTTP client, queue waits)
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -114,7 +119,7 @@ parametrize-names-type = "csv"
 quote-style = "double"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 plugins = ["pydantic.mypy"]
 warn_unused_ignores = true
 warn_redundant_casts = true

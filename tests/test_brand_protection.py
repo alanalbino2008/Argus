@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from pypdf import PdfReader
 
@@ -13,7 +13,7 @@ from argus.storage.notification_repo import _summary
 from tests.test_brand_watch import _cert, _tick, bw  # noqa: F401  (fixture used by name)
 from tests.test_lookalike_triage import WebProfile
 
-NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 
 
 def _iso(days_ago: float) -> str:

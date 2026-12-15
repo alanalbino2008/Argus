@@ -19,7 +19,7 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 import aiohttp
@@ -89,7 +89,7 @@ async def page_history_lookup(case_id: str, request: Request, url: str = Query(m
                 )
             text = await resp.text()
             rows = json.loads(text) if text.strip() else []  # no archived copies: an empty answer
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as exc:
         raise HTTPException(
             status_code=502, detail="The Internet Archive could not be reached; try again later"
         ) from exc
@@ -152,7 +152,7 @@ async def _notice(http: Any, wanted: str) -> dict[str, Any]:
             if resp.status != 200:
                 raise HTTPException(status_code=502, detail=f"Find a Tender answered {resp.status}: try again later")
             package = await resp.json(content_type=None)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as exc:
         raise HTTPException(status_code=502, detail="Find a Tender could not be reached; try again later") from exc
     facts = director_check.notice_facts(package if isinstance(package, dict) else {}, wanted)
     if not facts:
@@ -371,7 +371,7 @@ async def _from_archive(settings: Any, route: Any, url: str, why: str) -> tuple[
         async with client(settings, route) as http, http.get(endpoint, params=params) as resp:
             text = await resp.text() if resp.status == 200 else ""
         rows = json.loads(text) if text.strip() else []
-    except (page_history.HistoryError, aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+    except (TimeoutError, page_history.HistoryError, aiohttp.ClientError, OSError, ValueError) as exc:
         raise _SourceError(f"{why}; the Internet Archive could not be asked") from exc
     copies = [v for v in page_history.versions(rows if isinstance(rows, list) else [], base, target)["versions"]
               if v["status"] in (None, "200")]  # fmt: skip
@@ -468,7 +468,7 @@ async def _trace(app: Any, case: dict[str, Any], item_id: str, by: str, workspac
         logger.exception("Citation trace %s failed", item_id)
         trace.update(status="failed", steps=steps, verdict="failed",
                      verdict_text="The trace stopped with an error; the sources read so far are listed.")  # fmt: skip
-    trace["finished_at"] = datetime.now(timezone.utc).isoformat()
+    trace["finished_at"] = datetime.now(UTC).isoformat()
     title, body = citations.as_note(trace)
     await app.state.cases.update_item(item_id, case["id"], title=title, body=body, data={"trace": trace})
 
@@ -491,7 +491,7 @@ async def trace_citations(case_id: str, body: TraceRequest, request: Request, ws
     claim_facts = citations.facts(body.quote, terms)
     cited = citations.citations(doc, body.index)
     trace = {
-        "status": "running", "started_at": datetime.now(timezone.utc).isoformat(), "facts": claim_facts,
+        "status": "running", "started_at": datetime.now(UTC).isoformat(), "facts": claim_facts,
         "cited": cited, "steps": [], "verdict": None, "verdict_text": "Tracing…",
         "claim": {"quote": body.quote, "where": passage["where"], "link": passage["link"], "title": doc.title,
                   "url": evidence.get("url"), "capture_id": body.capture_id, "digest": evidence["digest"]},
@@ -546,7 +546,7 @@ async def _archived(settings: Any, route: Any, where: str, start: Any, end: Any)
                 )
             text = await resp.text()
             rows = json.loads(text) if text.strip() else []
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+    except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as exc:
         raise HTTPException(
             status_code=502, detail="The Internet Archive could not be reached; try again later"
         ) from exc
@@ -565,7 +565,7 @@ async def window_search(case_id: str, body: WindowSearch, request: Request, ws: 
         raise HTTPException(status_code=409, detail="Reopen the case to add to it")
     if not query and not where:
         raise HTTPException(status_code=422, detail="Give something to search for, or a site")
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     try:
         start, end = time_window.window(body.since, body.until, today)
         where = time_window.site(where) if where else ""
@@ -635,7 +635,7 @@ async def coverage_check(case_id: str, body: CoverageCheck, request: Request, ws
     accounts the results repeat, the gap the sources leave, and where to look next."""
     case = await _case(request, ws, case_id)
     settings = request.app.state.settings
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     try:
         q = coverage.question(body.role, body.organisation, body.when, body.person, body.site, today)
     except coverage.QuestionError as exc:
@@ -673,7 +673,7 @@ async def coverage_check(case_id: str, body: CoverageCheck, request: Request, ws
         calls = coverage.archive_queries(base, q)
         try:
             first, period = await asyncio.gather(*(_cdx(settings, route, *calls[k]) for k in ("first", "period")))
-        except (ConnectError, aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+        except (TimeoutError, ConnectError, aiohttp.ClientError, OSError, ValueError):
             return "the Internet Archive could not be reached"
         return coverage.archive(first, period, base, q)
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -385,7 +385,7 @@ def credits(make_client):
     c = make_client(hosted_plans="true", monitors_enabled="false")
     made = c.portal.call(lambda: c.app.state.subscribers.create(
         email="jane@example.org", name="Jane", password_hash="", plan="trial", status="trialing",
-        valid_until=datetime.now(timezone.utc) + timedelta(days=14)))  # fmt: skip
+        valid_until=datetime.now(UTC) + timedelta(days=14)))  # fmt: skip
     return c, made["id"]
 
 
@@ -410,10 +410,10 @@ def test_a_new_month_renews_the_allowance(credits):
 
     c, account_id = credits
     repo = c.app.state.credits
-    january = datetime(2027, 1, 15, tzinfo=timezone.utc)
+    january = datetime(2027, 1, 15, tzinfo=UTC)
     first = c.portal.call(partial(repo.charge, account_id, 30, "ai/summarise", now=january))
     assert first["allowance_remaining"] == 20
-    february = datetime(2027, 2, 2, tzinfo=timezone.utc)
+    february = datetime(2027, 2, 2, tzinfo=UTC)
     renewed = c.portal.call(partial(repo.balance, account_id, now=february))
     assert renewed["allowance_remaining"] == 50 and renewed["month"] == "2027-02"  # unused allowance doesn't carry over
     assert re.fullmatch(r"\d{4}-\d{2}", renewed["month"])

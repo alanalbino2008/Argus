@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -22,7 +22,7 @@ class Clock:
     """Authenticator codes are per 30 seconds and never accepted twice: tests move time on."""
 
     def __init__(self):
-        self.now = datetime.now(timezone.utc).timestamp()
+        self.now = datetime.now(UTC).timestamp()
 
     def code(self, secret):
         self.now += 31
@@ -206,9 +206,7 @@ def test_settings_change_live(console, clock, fake_stripe):  # noqa: F811
         from argus.storage.db import OwnerSessionRow
 
         async with c.app.state.db.session() as s, s.begin():
-            await s.execute(
-                update(OwnerSessionRow).values(confirmed_at=datetime.now(timezone.utc) - timedelta(hours=1))
-            )
+            await s.execute(update(OwnerSessionRow).values(confirmed_at=datetime.now(UTC) - timedelta(hours=1)))
 
     c.portal.call(age_sessions)
     stale = c.put("/api/owner/console/config", json={"values": {"trial_days": 30}})

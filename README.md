@@ -3,7 +3,7 @@
 [![CI](https://github.com/alanalbino2008/Argus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alanalbino2008/Argus/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/alanalbino2008/Argus/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/alanalbino2008/Argus/actions/workflows/codeql.yml)
 [![Coverage](https://img.shields.io/badge/coverage-87%25%20(gate%2085%25)-brightgreen)](#-testing--verification)
-[![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue?logo=python)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13%20%7C%203.14-blue?logo=python)](https://www.python.org/)
 [![Ruff](https://img.shields.io/badge/lint-ruff%20%2B%20bandit-261230)](https://docs.astral.sh/ruff/)
 [![mypy](https://img.shields.io/badge/types-mypy-2a6db2)](https://mypy-lang.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
@@ -749,6 +749,10 @@ the addresses published on a website) and it follows the money.
   R2, B2), encrypted before upload under names that say nothing, still verified against their manifests; moved
   either way from the owner console, and swept when their case is deleted
   ([`docs/explained/201-evidence-object-storage.md`](docs/explained/201-evidence-object-storage.md)).
+- **API v2 (preview) and benchmarks**: `/api/v2` lists come in stable cursor pages, errors are RFC 9457 problem
+  details, and every response names its version; v1 is unchanged. Benchmarks of graphs, queries, evidence sealing
+  and the job queue run in CI against a baseline. Python 3.12 or newer
+  ([`docs/explained/202-python-312-api-v2-benchmarks.md`](docs/explained/202-python-312-api-v2-benchmarks.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
@@ -993,7 +997,7 @@ Every push runs the full pipeline in GitHub Actions:
 |---|---|
 | **Lint** — ruff (incl. bandit security rules) + format check | Style, likely bugs, security smells (`S` rules), asyncio pitfalls |
 | **Types** — mypy (pydantic plugin) | Interfaces between engine, modules, storage and API agree |
-| **Tests** — pytest on Python 3.10–3.13, coverage gate 85 % | 1,400+ tests: engine concurrency, retries, SSRF guard, auth/RBAC and workspace isolation, audit tampering, persistence, migrations, security regressions (forged IPs, open redirects, oversized bodies, key guessing), and every collector's parsing against recorded API responses — all offline |
+| **Tests** — pytest on Python 3.12–3.14, coverage gate 85 % | 1,400+ tests: engine concurrency, retries, SSRF guard, auth/RBAC and workspace isolation, audit tampering, persistence, migrations, security regressions (forged IPs, open redirects, oversized bodies, key guessing), and every collector's parsing against recorded API responses — all offline |
 | **PostgreSQL** — the full suite on PostgreSQL 16 | Multi-replica coordination: scan ownership, locks, exactly-once scheduling |
 | **Kubernetes** — the Helm chart on a real cluster (kind) | Installs with 2 replicas in production mode, passes `helm test`, survives a rolling restart under traffic |
 | **Accessibility** — axe-core on every page (47 states) | WCAG 2.1 A + AA, light and dark, desktop and phone |
