@@ -5,3 +5,6 @@ metrics:
   grafanaDashboard: {enabled: true}
 secrets:
   metricsToken: ci-scrape-token-0123456789
+tracing: {enabled: true, endpoint: "http://otel-collector.observability:4318", sampleRatio: 0.25}
+networkPolicy:
+  internalEgress: [{cidr: 10.96.0.0/12, port: 4318}]

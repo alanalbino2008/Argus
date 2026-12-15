@@ -10,3 +10,5 @@ pre-commit==4.7.0; python_version >= "3.11"
 pre-commit==4.6.2; python_version < "3.11"  # 4.7 dropped Python 3.10
 build==1.6.1
 pypdf==7.1.1  # tests read generated reports
+opentelemetry-sdk<1.46  # tests check what traces record
+opentelemetry-exporter-otlp-proto-http<1.46

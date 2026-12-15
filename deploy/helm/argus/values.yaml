@@ -211,6 +211,16 @@ metrics:
       grafana_dashboard: "1"
     folder: Argus
 
+# OpenTelemetry traces, sent over OTLP/HTTP to a collector (Jaeger, Tempo, Honeycomb, Datadog...).
+# Spans hold route templates, ids, module names, counts and outcomes, never what is investigated.
+# A collector inside the cluster sits in a private range: add it to networkPolicy.internalEgress,
+# e.g. [{cidr: 10.96.0.0/12, port: 4318}].
+tracing:
+  enabled: false
+  endpoint: ""            # e.g. http://otel-collector.observability:4318 (empty: OTEL_EXPORTER_OTLP_ENDPOINT)
+  sampleRatio: 0.1        # share of new traces kept; a caller's sampled trace is always followed
+  serviceName: argus
+
 # ---------------------------------------------------------------------------- networking
 service:
   type: ClusterIP

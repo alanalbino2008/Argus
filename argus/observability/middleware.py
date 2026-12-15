@@ -8,11 +8,14 @@ records query strings, which may carry single-use WebSocket tickets.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
 from typing import Any
 
-from argus.observability import metrics
+from opentelemetry import trace
+
+from argus.observability import metrics, tracing
 from argus.observability.logs import new_request_id, request_id
 
 access_log = logging.getLogger("argus.access")
@@ -50,23 +53,38 @@ class ObservabilityMiddleware:
             await send(message)
 
         metrics.HTTP_IN_FLIGHT.inc()
-        try:
-            await self.app(scope, receive, send_with_id)
-        finally:
-            metrics.HTTP_IN_FLIGHT.dec()
-            elapsed = time.perf_counter() - started
-            method = scope.get("method", "GET") if scope.get("method") in KNOWN_METHODS else "OTHER"
-            route = route_template(scope)
-            metrics.HTTP_REQUESTS.labels(method, route, str(status)).inc()
-            metrics.HTTP_DURATION.labels(method, route).observe(elapsed)
-            level = logging.DEBUG if route in QUIET_ROUTES and status < 500 else logging.INFO
-            access_log.log(
-                level,
-                "%s %s %s %.1fms",
-                method,
-                route,
-                status,
-                elapsed * 1000,
-                extra={"method": method, "route": route, "status": status, "duration_ms": round(elapsed * 1000, 1)},
-            )
-            request_id.reset(token)
+        quiet = scope.get("path") in QUIET_ROUTES  # probes and scrapes make no traces
+        parent = None if quiet else dict(scope.get("headers") or []).get(b"traceparent", b"").decode("latin-1")
+        traced = contextlib.nullcontext(trace.INVALID_SPAN) if quiet or not tracing.enabled() else tracing.span(
+            "HTTP", kind=tracing.SpanKind.SERVER, parent=parent or None)  # fmt: skip
+        with traced as current:
+            try:
+                await self.app(scope, receive, send_with_id)
+            finally:
+                self._finish(scope, status, started, current, token)
+
+    @staticmethod
+    def _finish(scope: dict[str, Any], status: int, started: float, current: Any, token: Any) -> None:
+        metrics.HTTP_IN_FLIGHT.dec()
+        elapsed = time.perf_counter() - started
+        method = scope.get("method", "GET") if scope.get("method") in KNOWN_METHODS else "OTHER"
+        route = route_template(scope)
+        if current.is_recording():  # named after the route template: never the path or query
+            current.update_name(f"{method} {route}")
+            current.set_attributes({"http.request.method": method, "http.route": route,
+                                    "http.response.status_code": status})  # fmt: skip
+            if status >= 500:
+                tracing.failed(current, str(status))
+        metrics.HTTP_REQUESTS.labels(method, route, str(status)).inc()
+        metrics.HTTP_DURATION.labels(method, route).observe(elapsed)
+        level = logging.DEBUG if route in QUIET_ROUTES and status < 500 else logging.INFO
+        access_log.log(
+            level,
+            "%s %s %s %.1fms",
+            method,
+            route,
+            status,
+            elapsed * 1000,
+            extra={"method": method, "route": route, "status": status, "duration_ms": round(elapsed * 1000, 1)},
+        )
+        request_id.reset(token)

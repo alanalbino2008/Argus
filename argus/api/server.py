@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import inspect
 import ipaddress
 import json
 import logging
@@ -169,7 +170,7 @@ from argus.intel.suppliers import worse as grade_worse
 from argus.modules import get_default_modules, get_module_catalog, plugin_report
 from argus.modules.analytics.graph_analyzer import GraphIntelligenceAnalyzer
 from argus.notify.dispatcher import NotificationDispatcher
-from argus.observability import logs, metrics
+from argus.observability import logs, metrics, tracing
 from argus.observability.middleware import ObservabilityMiddleware
 from argus.reports.data import ReportOptions
 from argus.reports.scheduler import ReportScheduler
@@ -279,6 +280,7 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     logs.configure(settings.log_format, settings.log_level, settings.instance_id)
     metrics.init(settings.instance_id, settings.max_concurrent_scans)
+    tracing.setup(settings)  # 1.205.0: off unless ARGUS_TRACING_ENABLED
     preflight.enforce(settings)  # production: an unsafe configuration stops the start, naming the fix
     restored = backup_files.apply_pending_restore(settings)  # a restore prepared before the restart, if any
     db = Database(settings.database_url, echo=settings.db_echo)
@@ -558,6 +560,7 @@ async def lifespan(app: FastAPI):
 
         source_health.set_paused({})  # this server's view of the sources goes with it
         await db.dispose()
+        tracing.flush()
 
 
 MIN_BOOTSTRAP_KEY_LENGTH = 32
@@ -692,6 +695,15 @@ def _operation_id(route: Any) -> str:
     return str(route.name)
 
 
+# FastAPI's own OpenTelemetry spans (newer FastAPI) record each request's full path and query string, which name
+# what is investigated: Argus traces requests itself, by route template only (argus.observability.tracing).
+_NO_FASTAPI_TELEMETRY: dict[str, Any] = (
+    {"telemetry": {"tracing": False, "metrics": False, "logs": False, "operation_spans": False,
+                   "auto_configure": False}}
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters
+    else {}
+)  # fmt: skip
+
 app = FastAPI(
     title="Argus API",
     summary="Outside-in attack surface intelligence: reconnaissance, ratings, supplier risk and alerts.",
@@ -704,6 +716,7 @@ app = FastAPI(
     docs_url="/docs" if get_settings().api_docs_enabled else None,
     redoc_url="/redoc" if get_settings().api_docs_enabled else None,
     openapi_url="/openapi.json" if get_settings().api_docs_enabled else None,
+    **_NO_FASTAPI_TELEMETRY,
 )
 app.openapi = partial(build_openapi, app)  # type: ignore[method-assign]
 
@@ -909,9 +922,19 @@ async def _resolve_graph(inv_id: str, repo: InvestigationRepository, workspace_i
 
 async def _run_scan(engine: ArgusEngine, recorder: InvestigationRecorder) -> None:
     inv_id = engine.investigation_id
+    config = engine.config
     try:
-        await recorder.start()
-        await engine.start()
+        # 1.205.0: the scan's span (a child of the request or job that started it): ids, types and counts,
+        # never the target
+        with tracing.span("scan", attributes={"argus.investigation.id": inv_id,
+                                              "argus.scan.target_type": str(getattr(config.target_type, "value", "")),
+                                              "argus.scan.max_depth": config.max_depth}) as current:  # fmt: skip
+            await recorder.start()
+            await engine.start()
+            if current.is_recording():
+                current.set_attributes({"argus.scan.status": engine.investigation.status.value,
+                                        "argus.scan.nodes": engine.graph.node_count,
+                                        "argus.scan.resumed_from": engine.resumed_from})  # fmt: skip
     finally:
         try:
             await asyncio.shield(recorder.finish())

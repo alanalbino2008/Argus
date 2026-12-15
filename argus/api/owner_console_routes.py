@@ -133,6 +133,10 @@ async def health(app: Any) -> list[dict[str, str]]:
 
         line = jobs_health(await jobs.summary())
         checks.append(_check(line["name"], line["status"], line["detail"], line.get("fix", "")))
+    from argus.observability import tracing
+
+    if (traced := tracing.health()) is not None:  # 1.205.0
+        checks.append(_check(traced["name"], traced["status"], traced["detail"], traced.get("fix", "")))
     signals = app.state.db.signals
     if signals.postgres:  # 1.204.0: servers tell each other about their work at once
         checks.append(_check("Updates between servers", "ok" if signals.connected else "warn",

@@ -742,6 +742,22 @@ class Settings(BaseSettings):
         default=None,
         description="If set, /metrics requires 'Authorization: Bearer <token>' (otherwise restrict it by network)",
     )
+    # --- Tracing (1.205.0) --------------------------------------------------------------------
+    tracing_enabled: bool = Field(
+        default=False,
+        description="Send traces (OpenTelemetry, OTLP over HTTP) to a collector. Needs the otel extra, which the "
+        "container image has. Spans carry route templates, ids, module names and timings: never what is "
+        "investigated",
+    )
+    tracing_endpoint: str | None = Field(
+        default=None,
+        description="The collector's OTLP/HTTP address, e.g. http://otel-collector:4318 (/v1/traces is added). "
+        "Empty: the standard OTEL_EXPORTER_OTLP_ENDPOINT, else http://localhost:4318",
+    )
+    tracing_sample_ratio: float = Field(
+        default=0.1, ge=0.0, le=1.0, description="Share of traces recorded (0.1: one in ten)"
+    )
+    tracing_service_name: str = Field(default="argus", max_length=100, description="service.name in the traces")
     # --- Clustering (several replicas sharing one PostgreSQL database) ---------------------
     instance_id: str = Field(
         default_factory=lambda: os.environ.get("HOSTNAME") or socket.gethostname(),

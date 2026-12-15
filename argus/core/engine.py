@@ -49,7 +49,7 @@ from argus.evidence.guard_proxy import GuardProxy
 from argus.modules import get_default_modules
 from argus.modules.analytics.graph_analyzer import GraphIntelligenceAnalyzer
 from argus.modules.base import BaseModule
-from argus.observability import metrics
+from argus.observability import metrics, tracing
 from argus.observability.logs import investigation_id
 from argus.security.network import GuardedResolver, configured_proxy_hosts
 from argus.security.secrets import redact
@@ -357,11 +357,16 @@ class ArgusEngine:
         report = ModuleRunReport(module=module.name, entity=entity.value)
         await self._emit(EventType.MODULE_STARTED, {"module": module.name, "entity": entity.label})
 
+        traced = tracing.span(f"module {module.name}", child_only=True,
+                              attributes={"argus.module": module.name, "argus.entity.type": entity.type.value})  # fmt: skip
         try:
-            await asyncio.wait_for(
-                self._consume_module(module, entity, stats, report),
-                timeout=self.config.module_timeout_seconds * module.timeout_factor,
-            )
+            with traced as current:
+                await asyncio.wait_for(
+                    self._consume_module(module, entity, stats, report),
+                    timeout=self.config.module_timeout_seconds * module.timeout_factor,
+                )
+                if current.is_recording():
+                    current.set_attributes({"argus.module.items": report.items, "argus.module.outcome": report.outcome})
         except asyncio.TimeoutError:
             stats.timed_out += 1
             report.outcome_override = "timeout"

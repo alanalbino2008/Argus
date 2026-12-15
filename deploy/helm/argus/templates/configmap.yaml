@@ -60,6 +60,14 @@ data:
   ARGUS_LOG_FORMAT: {{ .Values.config.logFormat | quote }}
   ARGUS_LOG_LEVEL: {{ .Values.config.logLevel | upper | quote }}
   ARGUS_METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}
+  ARGUS_TRACING_ENABLED: {{ .Values.tracing.enabled | quote }}
+  {{- if .Values.tracing.enabled }}
+  {{- with .Values.tracing.endpoint }}
+  ARGUS_TRACING_ENDPOINT: {{ . | quote }}
+  {{- end }}
+  ARGUS_TRACING_SAMPLE_RATIO: {{ .Values.tracing.sampleRatio | quote }}
+  ARGUS_TRACING_SERVICE_NAME: {{ .Values.tracing.serviceName | quote }}
+  {{- end }}
   {{- with (include "argus.publicUrl" .) }}
   ARGUS_PUBLIC_URL: {{ . | quote }}
   {{- end }}

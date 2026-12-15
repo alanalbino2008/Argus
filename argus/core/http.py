@@ -32,7 +32,7 @@ import aiohttp
 
 from argus import __version__
 from argus.core.runctx import report_error, report_ok
-from argus.observability import metrics
+from argus.observability import metrics, tracing
 from argus.security.network import BlockedDestinationError, assert_public_host
 
 logger = logging.getLogger("argus.http")
@@ -229,8 +229,15 @@ class HttpClient:
                 await self.limiter.wait_turn(host)
                 self.stats.requests += 1
                 try:
-                    async with self._global:
-                        resp = await self.session.request(method, url, **kwargs)
+                    # 1.205.0: inside a sampled trace, a span per attempt: the method, status and attempt, never
+                    # the URL or host (they name what is investigated)
+                    with tracing.span(f"HTTP {method}", kind=tracing.SpanKind.CLIENT, child_only=True,
+                                      attributes={"http.request.method": method, "argus.http.attempt": attempt + 1}
+                                      ) as current:  # fmt: skip
+                        async with self._global:
+                            resp = await self.session.request(method, url, **kwargs)
+                        if current.is_recording():
+                            current.set_attribute("http.response.status_code", resp.status)
                 except RETRYABLE_EXCEPTIONS as exc:
                     os_error = getattr(exc, "os_error", None)
                     if isinstance(os_error, BlockedDestinationError):

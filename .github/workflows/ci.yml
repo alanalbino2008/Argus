@@ -219,7 +219,7 @@ jobs:
         run: |
           pip install "uv==0.11.32"
           cp requirements.lock /tmp/check.lock
-          uv pip compile pyproject.toml --extra postgres --generate-hashes --universal --python-version 3.12 \
+          uv pip compile pyproject.toml --extra postgres --extra otel --generate-hashes --universal --python-version 3.12 \
             -o /tmp/check.lock -q
           diff <(grep -v '^#' requirements.lock) <(grep -v '^#' /tmp/check.lock) \
             || { echo "::error::requirements.lock is stale: re-run the command at the top of the file"; exit 1; }

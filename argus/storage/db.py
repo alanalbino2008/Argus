@@ -1306,6 +1306,7 @@ class JobRow(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str] = mapped_column(String(1000), default="", server_default="")
+    trace_parent: Mapped[str | None] = mapped_column(String(64), nullable=True)  # 1.205.0: the trace it continues
 
 
 class JobWorkerRow(Base):
@@ -1349,6 +1350,10 @@ class Database:
         self.engine: AsyncEngine = create_async_engine(self.url, **kwargs)
         if self.url.get_backend_name() == "sqlite":
             event.listen(self.engine.sync_engine, "connect", _sqlite_pragmas)
+        from argus.observability import tracing
+
+        if tracing.enabled():  # 1.205.0: a span per statement run inside a sampled trace
+            tracing.instrument_database(self.engine.sync_engine, self.url.get_backend_name())
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
         self._signals: Any = None
 

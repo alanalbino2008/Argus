@@ -741,6 +741,10 @@ the addresses published on a website) and it follows the money.
 - **Pushed signals between servers**: on PostgreSQL, `LISTEN`/`NOTIFY` tells every server at once when a job is
   queued or stopped, a scan saves a checkpoint or is cancelled, or the owner changes settings, instead of each
   looking every few seconds ([`docs/explained/199-pushed-signals.md`](docs/explained/199-pushed-signals.md)).
+- **OpenTelemetry tracing**: one trace follows a request through the job it queues, whichever worker runs it,
+  the scan, each module, outside call and database statement, sent over OTLP to Jaeger, Tempo or any collector;
+  spans never name what is investigated (no targets, URLs, hosts or parameters), and JSON logs carry the trace
+  id ([`docs/explained/200-tracing.md`](docs/explained/200-tracing.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

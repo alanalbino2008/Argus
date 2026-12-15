@@ -24,6 +24,7 @@ from typing import Any
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
+from argus.observability import tracing
 from argus.storage.db import Database, JobRow, JobWorkerRow
 
 ACTIVE = ("queued", "running")
@@ -83,6 +84,7 @@ class Job:
     payload: dict[str, Any]
     attempts: int
     max_attempts: int
+    trace_parent: str | None = None  # 1.205.0: the trace of whoever queued it
 
 
 def view(row: JobRow) -> dict[str, Any]:
@@ -116,7 +118,8 @@ class JobQueue:
                      payload=payload or {}, status="queued", priority=priority, attempts=0,
                      max_attempts=max(1, max_attempts), run_after=now + timedelta(seconds=max(0.0, delay)),
                      cancel_requested=False, idempotency_key=idempotency_key[:128] if idempotency_key else None,
-                     requested_by=requested_by[:128], created_at=now, last_error="")  # fmt: skip
+                     requested_by=requested_by[:128], created_at=now, last_error="",
+                     trace_parent=tracing.carrier())  # fmt: skip
         try:
             async with self.db.session() as s, s.begin():
                 s.add(row)
@@ -200,7 +203,8 @@ class JobQueue:
             if row is None:
                 return None
             return Job(id=row.id, kind=row.kind, workspace_id=row.workspace_id, payload=dict(row.payload or {}),
-                       attempts=row.attempts, max_attempts=row.max_attempts)  # fmt: skip
+                       attempts=row.attempts, max_attempts=row.max_attempts,
+                       trace_parent=row.trace_parent)  # fmt: skip
 
     def _mine(self, job_id: str, worker_id: str) -> Any:
         return and_(JobRow.id == job_id, JobRow.lease_owner == worker_id, JobRow.status == "running")

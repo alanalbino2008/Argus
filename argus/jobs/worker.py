@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from argus.jobs.queue import Job, JobQueue, off_enqueue, on_enqueue
+from argus.observability import tracing
 from argus.security import vault
 
 logger = logging.getLogger("argus.jobs")
@@ -179,7 +180,15 @@ class Worker:
 
     async def _run(self, claimed: Job, stop: asyncio.Event) -> None:
         try:
-            await self._attempt(claimed, stop)
+            # 1.205.0: the job's span continues the trace of whoever queued it, on whichever server runs it
+            with tracing.span(f"job {claimed.kind}", kind=tracing.SpanKind.CONSUMER, parent=claimed.trace_parent,
+                              attributes={"argus.job.id": claimed.id, "argus.job.kind": claimed.kind,
+                                          "argus.job.attempt": claimed.attempts}) as current:  # fmt: skip
+                outcome = await self._attempt(claimed, stop)
+                if current.is_recording():
+                    current.set_attribute("argus.job.outcome", outcome)
+                    if outcome in ("failed", "timed_out"):
+                        tracing.failed(current, outcome)
         except Exception:
             logger.exception("Job %s (%s) could not be recorded", claimed.id, claimed.kind)
         finally:
@@ -190,11 +199,13 @@ class Worker:
             self._nudges.pop(claimed.id, None)
             self.wake()
 
-    async def _attempt(self, claimed: Job, stop: asyncio.Event) -> None:
+    async def _attempt(self, claimed: Job, stop: asyncio.Event) -> str:
+        """Run one attempt and record how it ended; returns that (done, failed, lost, cancelled, timed_out or
+        released)."""
         kind = KINDS.get(claimed.kind)
         if kind is None:
             await self.queue.fail(claimed.id, self.id, f"No worker can run jobs of kind {claimed.kind}", retry=False)
-            return
+            return "failed"
         leaving = self._leavings.setdefault(claimed.id, asyncio.Event())
         nudge = self._nudges.setdefault(claimed.id, asyncio.Event())
         if self._draining:
@@ -241,25 +252,29 @@ class Worker:
             result, failure = None, str(exc) or type(exc).__name__
             if not (lost or cancelled):
                 await self.queue.fail(claimed.id, self.id, failure, retry=False)
-                return
+                return "failed"
         except Exception as exc:  # noqa: BLE001 - recorded on the job and retried, never raised
             logger.warning("Job %s (%s) failed: %s", claimed.id, claimed.kind, exc)
             result, failure = None, f"{type(exc).__name__}: {exc}"
             if not (lost or cancelled):
                 await self.queue.fail(claimed.id, self.id, failure)
-                return
+                return "failed"
         else:
             failure = ""
         if lost:
             logger.warning("Job %s was given to another worker after this one stopped renewing it", claimed.id)
-        elif cancelled:
+            return "lost"
+        if cancelled:
             await self.queue.stopped(claimed.id, self.id)
-        elif timed_out:
+            return "cancelled"
+        if timed_out:
             await self.queue.fail(claimed.id, self.id, f"It took longer than {round(kind.timeout)} seconds")
-        elif failure in ("cancelled", "released"):
+            return "timed_out"
+        if failure in ("cancelled", "released"):
             await self.queue.release(claimed.id, self.id)  # the worker is leaving: another one takes it
-        else:
-            await self.queue.complete(claimed.id, self.id, result or {})
+            return "released"
+        await self.queue.complete(claimed.id, self.id, result or {})
+        return "done"
 
     @staticmethod
     async def _grace(work: asyncio.Task[Any]) -> None:

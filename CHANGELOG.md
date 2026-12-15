@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.205.0] — Following one request through every server
+
+### Added
+- **OpenTelemetry tracing** (`ARGUS_TRACING_ENABLED`, off by default), sent over OTLP/HTTP to any collector
+  (`ARGUS_TRACING_ENDPOINT`). One trace covers a request, the job it queued (on whichever worker runs it, across
+  retries), the scan, each module, each outside call and each database statement. A caller's `traceparent` is
+  followed.
+- **Sampling** with `ARGUS_TRACING_SAMPLE_RATIO` (default 0.1): a trace is kept whole or not at all.
+- **Privacy:** spans hold route templates, ids, module names, entity types, counts, outcomes and error types.
+  They never hold targets, entity values, URLs, hosts, query strings, parameters or exception messages, and
+  database statements keep their placeholders. FastAPI's own telemetry, which records full paths and query
+  strings, is turned off.
+- JSON logs carry `trace_id` and `span_id`.
+- **Owner console:** a **Tracing** health line on the Overview, with the share sent and a warning when the
+  collector refuses traces.
+- **Helm:** `tracing.enabled`, `tracing.endpoint`, `tracing.sampleRatio`, `tracing.serviceName`.
+- The Docker image includes OpenTelemetry's SDK and OTLP exporter; a source install uses the `otel` extra.
+
 ## [1.204.0] — Servers tell each other at once
 
 1.202.0 and 1.203.0 were not released on their own: this release includes them (see their entries below).

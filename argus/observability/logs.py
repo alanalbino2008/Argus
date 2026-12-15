@@ -6,7 +6,8 @@
 * ``request_id`` - from the ``X-Request-ID`` header (or generated), echoed in the
   response, so a user's error report leads straight to the server's log lines;
 * ``investigation_id`` - set for everything a scan does, including its modules;
-* ``instance`` - which replica wrote it.
+* ``instance`` - which replica wrote it;
+* ``trace_id`` and ``span_id`` - inside a sampled trace, when tracing is on (1.205.0).
 
 Secrets are redacted by the engine before they reach a log line; this module also
 never logs query strings (they can carry single-use WebSocket tickets).
@@ -43,6 +44,10 @@ class ContextFilter(logging.Filter):
         record.request_id = request_id.get()
         record.investigation_id = investigation_id.get()
         record.instance = self.instance
+        from argus.observability import tracing
+
+        found = tracing.ids()  # 1.205.0: the line leads to its trace, and the trace to its lines
+        record.trace_id, record.span_id = found if found else (None, None)
         return True
 
 
