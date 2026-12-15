@@ -134,11 +134,12 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: argus
-      - name: Install the chart (2 replicas + PostgreSQL, network policies, read-only pods)
+      - name: Install the chart (2 replicas + a worker + PostgreSQL, network policies, read-only pods)
         run: |
           kind load docker-image argus:ci --name argus
           helm install argus deploy/helm/argus \
             --set image.repository=argus --set image.tag=ci --set image.pullPolicy=Never \
+            --set workers.enabled=true --set workers.replicas=1 \
             --wait --timeout 6m
           kubectl get pods -o wide
           # A clean install has no crash-restarts (startup races between replicas would show here).
