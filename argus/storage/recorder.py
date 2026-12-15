@@ -45,6 +45,7 @@ class InvestigationRecorder:
         self._task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
         self.flushes = 0
+        self._done_saved = -1  # how many finished entities the last saved progress listed
 
     async def start(self) -> None:
         await self.repo.save_investigation(self.engine.investigation)
@@ -64,6 +65,7 @@ class InvestigationRecorder:
             self._relations.clear()
             await self.repo.save_graph(self.engine.graph)
             await self.repo.save_investigation(self.engine.investigation)
+            await self._save_progress(set(self.engine.done_ids))
             self.flushes += 1
 
     async def _on_event(self, event: Event) -> None:
@@ -95,30 +97,42 @@ class InvestigationRecorder:
                 metrics.CHECKPOINT_FAILURES.inc()
                 logger.exception("Checkpoint failed for %s; will retry", self.engine.investigation_id)
 
+    async def _save_progress(self, done: set[str]) -> None:
+        """The entities the scan has finished with, saved only after everything they led to (so a scan resumed
+        from here misses nothing)."""
+        if len(done) != self._done_saved:
+            await self.repo.save_progress(self.engine.investigation_id, done)
+            self._done_saved = len(done)
+
     async def flush(self) -> None:
         async with self._lock:
-            inv = self.engine.investigation
-            state = (inv.status, self.engine.graph.node_count, self.engine.graph.edge_count)
-            if not self._entities and not self._relations:
-                # Nothing new found, but other replicas still need status changes (e.g. running).
-                if state != self._last_saved:
-                    inv.node_count, inv.edge_count = state[1], state[2]
-                    await self.repo.save_investigation(inv)
-                    self._last_saved = state
-                return
-            entities, self._entities = self._entities, {}
-            relations, self._relations = self._relations, {}
-            try:
-                # Entities first: relations reference them.
-                await self.repo.upsert_entities(self.engine.investigation_id, entities.values())
-                await self.repo.upsert_relations(self.engine.investigation_id, relations.values())
-                inv = self.engine.investigation
-                inv.node_count, inv.edge_count = self.engine.graph.node_count, self.engine.graph.edge_count
+            done = set(self.engine.done_ids)  # before taking the batch: their findings are all in it
+            await self._flush()
+            await self._save_progress(done)
+
+    async def _flush(self) -> None:
+        inv = self.engine.investigation
+        state = (inv.status, self.engine.graph.node_count, self.engine.graph.edge_count)
+        if not self._entities and not self._relations:
+            # Nothing new found, but other replicas still need status changes (e.g. running).
+            if state != self._last_saved:
+                inv.node_count, inv.edge_count = state[1], state[2]
                 await self.repo.save_investigation(inv)
-                self._last_saved = (inv.status, inv.node_count, inv.edge_count)
-                self.flushes += 1
-            except Exception:
-                # Put the batch back so nothing is lost; newer copies win.
-                self._entities = {**entities, **self._entities}
-                self._relations = {**relations, **self._relations}
-                raise
+                self._last_saved = state
+            return
+        entities, self._entities = self._entities, {}
+        relations, self._relations = self._relations, {}
+        try:
+            # Entities first: relations reference them.
+            await self.repo.upsert_entities(self.engine.investigation_id, entities.values())
+            await self.repo.upsert_relations(self.engine.investigation_id, relations.values())
+            inv = self.engine.investigation
+            inv.node_count, inv.edge_count = self.engine.graph.node_count, self.engine.graph.edge_count
+            await self.repo.save_investigation(inv)
+            self._last_saved = (inv.status, inv.node_count, inv.edge_count)
+            self.flushes += 1
+        except Exception:
+            # Put the batch back so nothing is lost; newer copies win.
+            self._entities = {**entities, **self._entities}
+            self._relations = {**relations, **self._relations}
+            raise

@@ -5,9 +5,10 @@ metadata:
   name: {{ include "argus.fullname" . }}
   labels: {{- include "argus.labels" . | nindent 4 }}
 spec:
-  podSelector:
+  podSelector:  # the API and worker pods: both reach the internet's sources and the database
     matchLabels: {{- include "argus.selectorLabels" . | nindent 6 }}
-      app.kubernetes.io/component: api
+    matchExpressions:
+      - {key: app.kubernetes.io/component, operator: In, values: [api, worker]}
   policyTypes: [Ingress, Egress]
   ingress:
     - ports: [{port: http, protocol: TCP}]
@@ -65,7 +66,8 @@ spec:
     - from:
         - podSelector:
             matchLabels: {{- include "argus.selectorLabels" . | nindent 14 }}
-              app.kubernetes.io/component: api
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [api, worker]}
       ports: [{port: 5432, protocol: TCP}]
   egress: []   # the database never needs to call out
 {{- end }}

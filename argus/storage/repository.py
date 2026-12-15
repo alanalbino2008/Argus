@@ -165,6 +165,22 @@ class InvestigationRepository:
             )
         return (cast("CursorResult[Any]", result).rowcount or 0) > 0
 
+    async def save_progress(self, investigation_id: str, done: Iterable[str]) -> None:
+        """Record which entities the scan has finished with (1.202.0, for resuming it elsewhere)."""
+        async with self.db.session() as s, s.begin():
+            await s.execute(update(InvestigationRow).where(InvestigationRow.id == investigation_id)
+                            .values(done_entities=sorted(done)))  # fmt: skip
+
+    async def resume_state(self, investigation_id: str) -> tuple[IntelligenceGraph, set[str]] | None:
+        """What a scan had found and finished when its worker stopped: its graph so far and the entities done.
+        None when nothing was saved yet."""
+        async with self.db.session() as s:
+            done = await s.scalar(select(InvestigationRow.done_entities).where(InvestigationRow.id == investigation_id))
+        graph = await self.load_graph(investigation_id)
+        if graph is None or graph.node_count == 0:
+            return None
+        return graph, set(done or ())
+
     async def active_scans(self, stale_seconds: float) -> list[dict[str, Any]]:
         """Scans running anywhere in the cluster (owner alive = heartbeat within ``stale_seconds``)."""
         cutoff = datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)

@@ -578,8 +578,20 @@ Replicas share nothing but PostgreSQL:
 
 `ARGUS_WORKER_CONCURRENCY` (default 4) is how many jobs one worker runs at once. **Owner console → Background
 work** shows the jobs waiting, running and failed, and every worker. The Overview's health checks warn when jobs
-wait with no worker running. For now the queued work is the owner's "Check now" for data sources; scans move to
-workers in a later release.
+wait with no worker running.
+
+**Scans on workers (1.202.0).** With `ARGUS_SCANS_ON_WORKERS=true`, starting a scan queues it for a worker
+instead of running it in the web server. A worker that is shutting down hands its scans over at once: what they
+found is saved and they wait for the next worker. A worker that crashes loses its lease, and another worker
+takes the scan. Either way the next worker carries on from where the scan got to, keeping what it found and
+skipping what it had finished with; the browser's live view follows it. The scans of playbooks and known-details
+searches still run in the web server that started them. A queued scan counts towards
+`ARGUS_MAX_CONCURRENT_SCANS` only once a worker starts it: how many run at once is the number of workers ×
+`ARGUS_WORKER_CONCURRENCY`.
+
+With Helm, `workers.enabled: true` adds a worker Deployment (`workers.replicas`, `workers.concurrency`,
+`workers.resources`). The API pods then run with `ARGUS_ROLE=api` and, with `workers.scans: true` (the default),
+every scan runs on the workers.
 
 Per-key rate limits are enforced per pod: scan launches (`ARGUS_SCANS_PER_MINUTE`) and API
 requests (`ARGUS_API_REQUESTS_PER_MINUTE`, `config.apiRequestsPerMinute`). The effective limit is

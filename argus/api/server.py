@@ -57,7 +57,7 @@ from argus import __version__
 from argus.accounts.alerts import OwnerAlerts
 from argus.accounts.mailer import Mailer
 from argus.accounts.owner import box as owner_box
-from argus.api import remediation_hooks
+from argus.api import remediation_hooks, scan_jobs
 from argus.api.account_auth_routes import router as account_auth_router
 from argus.api.account_routes import router as account_router
 from argus.api.analyst_routes import router as analyst_router
@@ -292,7 +292,10 @@ async def lifespan(app: FastAPI):
         # Scans this instance was running before it restarted, legacy rows without an owner, and
         # scans whose owner stopped sending heartbeats can never finish. Other replicas' live
         # scans are left alone.
-        interrupted = await repo.mark_interrupted(owned_by=settings.instance_id,
+        from argus.jobs.queue import JobQueue
+
+        held = [k.removeprefix("scan:") for k in await JobQueue(db).active_keys("scan:")]  # resumed by workers
+        interrupted = await repo.mark_interrupted(owned_by=settings.instance_id, exclude=held,
                                                   stale_seconds=settings.scan_stale_seconds)  # fmt: skip
         if interrupted:
             metrics.SCANS_INTERRUPTED.labels("restart").inc(interrupted)
@@ -971,6 +974,13 @@ async def cluster_running_scans(app: FastAPI) -> int:
     return max(_running_scans(), remote)
 
 
+async def _scans_held_by_jobs(app: FastAPI) -> list[str]:
+    """Scans waiting for a worker or running on one (1.202.0): never failed for want of a heartbeat, since a
+    worker that stops hands them to another."""
+    keys = await app.state.jobs.active_keys("scan:")
+    return [k.removeprefix("scan:") for k in keys]
+
+
 async def _janitor(app: FastAPI) -> None:
     """Periodically fail scans whose owning replica died (no heartbeat), so they don't stay 'running'."""
     settings: Settings = app.state.settings
@@ -981,7 +991,7 @@ async def _janitor(app: FastAPI) -> None:
         try:
             count = await app.state.repo.mark_interrupted(
                 stale_seconds=settings.scan_stale_seconds,
-                exclude=list(INVESTIGATIONS),
+                exclude=[*INVESTIGATIONS, *await _scans_held_by_jobs(app)],
                 reason="Interrupted: the replica running this scan stopped responding.",
             )
             if count:
@@ -1028,8 +1038,13 @@ async def launch_scan(
     workspace_id: str,
     monitor_id: str | None = None,
     egress: EgressRoute | None = None,
+    local: bool = False,
+    case_import: dict[str, Any] | None = None,
 ) -> ArgusEngine:
-    """Single code path for every scan (manual or scheduled): record, register, run in background."""
+    """Single code path for every scan (manual or scheduled): record, register, run in background.
+
+    With ``ARGUS_SCANS_ON_WORKERS`` (1.202.0) the scan is queued for a worker instead, unless ``local`` (a
+    playbook or known-details search waits for its scans in this process)."""
     await app.state.quotas.check(workspace_id, "scans_per_day")  # by hand, monitors and playbooks alike
     repo: InvestigationRepository = app.state.repo
     engine = ArgusEngine(config, egress=egress)
@@ -1038,6 +1053,16 @@ async def launch_scan(
     engine.investigation.purpose = purpose
     engine.investigation.monitor_id = monitor_id
     await repo.save_investigation(engine.investigation)  # fail before running if it cannot be recorded
+    if app.state.settings.scans_on_workers and not local:
+        from argus.jobs.worker import defaults
+
+        await app.state.jobs.enqueue(
+            scan_jobs.SCAN_RUN, {"investigation_id": engine.investigation_id, "egress": egress.name if egress else "",
+                                 "case_import": case_import},
+            workspace_id=workspace_id, idempotency_key=scan_jobs.key(engine.investigation_id),
+            requested_by=created_by, **defaults(scan_jobs.SCAN_RUN))  # fmt: skip
+        metrics.SCANS_STARTED.labels("monitor" if monitor_id else "manual").inc()
+        return engine
 
     recorder = InvestigationRecorder(
         repo, engine, flush_interval=app.state.settings.persist_flush_interval, owner=app.state.settings.instance_id
@@ -1092,7 +1117,8 @@ async def _playbook_scan(app: FastAPI, config: ScanConfig, *, by: str, purpose: 
         await asyncio.sleep(5)
     else:
         raise RuntimeError(f"The server stayed at its limit of {settings.max_concurrent_scans} concurrent scans")
-    engine = await launch_scan(app, config, created_by=by, purpose=purpose, workspace_id=workspace_id, egress=egress)
+    engine = await launch_scan(app, config, created_by=by, purpose=purpose, workspace_id=workspace_id, egress=egress,
+                               local=True)  # fmt: skip
     task = SCAN_TASKS.get(engine.investigation_id)
     if task is not None:
         await asyncio.wait({task})
@@ -1599,7 +1625,13 @@ async def start_scan(req: StartScanRequest, request: Request, ws: WorkspaceConte
 
     try:  # fail fast (503) if we cannot record the scan, rather than run it unsaved
         engine = await launch_scan(
-            request.app, config, created_by=principal.name, purpose=req.purpose, workspace_id=ws.id, egress=route
+            request.app,
+            config,
+            created_by=principal.name,
+            purpose=req.purpose,
+            workspace_id=ws.id,
+            egress=route,
+            case_import=scan_jobs.case_import(case["id"], principal) if case is not None else None,
         )
     except QuotaExceeded:
         raise  # the workspace's scans per day: 429 with Retry-After, not "database unavailable"
@@ -1663,6 +1695,12 @@ async def cancel_investigation(inv_id: str, request: Request, ws: WorkspaceConte
         await audit(request, principal, "scan.cancel", inv_id)
         return {"status": "cancelling", "investigation_id": inv_id}
     if engine is None and await get_repo(request).request_cancel(inv_id):
+        queued = await request.app.state.jobs.by_key(scan_jobs.key(inv_id))
+        if queued and queued["status"] == "queued" and await request.app.state.jobs.cancel(queued["id"]) == "cancelled":
+            # still waiting for a worker: cancelled now
+            await scan_jobs._end(request.app, inv, InvestigationStatus.CANCELLED)
+            await audit(request, principal, "scan.cancel", inv_id, details={"via": "queue"})
+            return {"status": "cancelled", "investigation_id": inv_id}
         # Running on another replica: it sees the request on its next heartbeat (~1 s).
         await audit(request, principal, "scan.cancel", inv_id, details={"via": "cluster"})
         return {"status": "cancelling", "investigation_id": inv_id}

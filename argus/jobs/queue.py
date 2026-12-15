@@ -145,6 +145,18 @@ class JobQueue:
             row = await s.scalar(q)
             return view(row) if row else None
 
+    async def by_key(self, idempotency_key: str) -> dict[str, Any] | None:
+        async with self.db.session() as s:
+            row = await s.scalar(select(JobRow).where(JobRow.idempotency_key == idempotency_key[:128]))
+            return view(row) if row else None
+
+    async def active_keys(self, prefix: str) -> set[str]:
+        """The idempotency keys starting with ``prefix`` of jobs waiting or running (e.g. the scans on workers)."""
+        async with self.db.session() as s:
+            keys = await s.scalars(select(JobRow.idempotency_key).where(
+                JobRow.status.in_(ACTIVE), JobRow.idempotency_key.like(f"{prefix}%")))  # fmt: skip
+            return {k for k in keys if k}
+
     # ------------------------------------------------------------------ taking work
     async def claim(self, worker_id: str, kinds: list[str], lease_seconds: float,
                     now: datetime | None = None) -> Job | None:  # fmt: skip

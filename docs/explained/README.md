@@ -195,3 +195,4 @@ designed that way, and how it was tested. Newest last.
 | 194 | [Failing sources are paused in scans](194-source-pausing.md) |
 | 195 | [Older records count for less](195-record-age.md) |
 | 196 | [Durable background jobs and worker processes](196-job-queue.md) |
+| 197 | [Scans on workers, resumed after a crash](197-scans-on-workers.md) |

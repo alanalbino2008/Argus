@@ -136,6 +136,11 @@ class ArgusEngine:
         self._processed_ids: set[str] = set()
         self._cancel_event = asyncio.Event()
         self._is_running = False
+        # 1.202.0: entities every module has finished with (saved at checkpoints), so a scan moved to another
+        # worker after a crash carries on from there; ``hand_over`` stops it without finishing it
+        self.done_ids: set[str] = set()
+        self.resumed_from: int = 0
+        self.handed_over = False
 
     # ------------------------------------------------------------------ public
     @property
@@ -145,6 +150,29 @@ class ArgusEngine:
     def cancel(self) -> None:
         """Request cooperative cancellation; ``start()`` returns with CANCELLED status."""
         self._cancel_event.set()
+
+    def hand_over(self) -> None:
+        """Stop without finishing: the scan stays running, to be resumed by another worker (its worker is
+        shutting down). ``start()`` returns with the status unchanged."""
+        self.handed_over = True
+        self._cancel_event.set()
+
+    def resume(self, graph: IntelligenceGraph, done: set[str]) -> None:
+        """Carry on a scan another worker started: keep what it found, and process only the entities it had
+        not finished (in order of depth, as the scan would have)."""
+        self.graph = graph
+        self.done_ids = set(done) & {e.id for e in graph.get_all_entities()}
+        self._processed_ids = set(self.done_ids)
+        self._enqueued_ids = set(self.done_ids)
+        self.resumed_from = graph.node_count
+        for entity in sorted(graph.get_all_entities(), key=lambda e: e.depth):
+            if entity.id in self.done_ids:
+                continue
+            if entity.depth < self.config.max_depth or (
+                entity.depth == self.config.max_depth
+                and any(m.enrichment and m.can_handle(entity) for m in self.modules.values())
+            ):
+                self._enqueue(entity)
 
     async def start(self) -> IntelligenceGraph:
         """Execute the full recursive investigation and return the knowledge graph."""
@@ -165,16 +193,21 @@ class ArgusEngine:
             },
         )
 
-        seed = Entity.create(
-            entity_type=self.config.target_type,
-            value=self.config.target,
-            label=self.config.target,
-            source_module="seed",
-            confidence=1.0,
-            depth=0,
-        )
-        self.graph.add_entity(seed, is_seed=True)
-        self._enqueue(seed)
+        if self.resumed_from:
+            left = self._queue.qsize()
+            await self._emit(EventType.LOG_MESSAGE, {"level": "INFO", "message":
+                f"Resumed on another worker: {self.resumed_from} findings kept, {left} still to look into"})  # fmt: skip
+        else:
+            seed = Entity.create(
+                entity_type=self.config.target_type,
+                value=self.config.target,
+                label=self.config.target,
+                source_module="seed",
+                confidence=1.0,
+                depth=0,
+            )
+            self.graph.add_entity(seed, is_seed=True)
+            self._enqueue(seed)
 
         try:
             for name in self.skipped_for_route:
@@ -221,6 +254,15 @@ class ArgusEngine:
             await self._emit(EventType.SCAN_FAILED, {"error": repr(exc), **self._summary(started)})
             raise
 
+        if self.handed_over:
+            self._is_running = False
+            if getattr(self, "_counted_running", False):
+                self._counted_running = False
+                metrics.SCANS_RUNNING.dec()
+            self.investigation.node_count, self.investigation.edge_count = self.graph.node_count, self.graph.edge_count
+            await self._emit(EventType.LOG_MESSAGE, {"level": "INFO", "message":
+                "This scan's worker is stopping: it carries on with another worker"})  # fmt: skip
+            return self.graph
         if self._cancel_event.is_set():
             self._finalize(InvestigationStatus.CANCELLED, started)
             await self._emit(EventType.SCAN_CANCELLED, self._summary(started))
@@ -295,6 +337,8 @@ class ArgusEngine:
         ]
         if eligible:
             await asyncio.gather(*(self._execute_module(m, entity) for m in eligible))
+        if not self._cancel_event.is_set():  # a module stopped early by cancelling has not finished with it
+            self.done_ids.add(entity.id)
 
         await self._emit(
             EventType.SCAN_PROGRESS,

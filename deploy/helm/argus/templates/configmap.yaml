@@ -5,6 +5,9 @@ metadata:
   labels: {{- include "argus.labels" . | nindent 4 }}
 data:
   ARGUS_AUTO_MIGRATE: "false"
+  ARGUS_ROLE: {{ ternary "api" "all" .Values.workers.enabled | quote }}
+  ARGUS_SCANS_ON_WORKERS: {{ and .Values.workers.enabled .Values.workers.scans | quote }}
+  ARGUS_WORKER_CONCURRENCY: {{ .Values.workers.concurrency | quote }}
   ARGUS_ENVIRONMENT: {{ .Values.config.environment | quote }}
   ARGUS_MAX_CONCURRENT_SCANS: {{ .Values.config.maxConcurrentScans | quote }}
   ARGUS_SCANS_PER_MINUTE: {{ .Values.config.scansPerMinute | quote }}

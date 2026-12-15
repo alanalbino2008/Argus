@@ -214,6 +214,7 @@ def kinds(monkeypatch):
     monkeypatch.setattr(W, "POLL_MIN", 0.01)
     monkeypatch.setattr(W, "POLL_MAX", 0.05)
     monkeypatch.setattr(Q, "BACKOFF_BASE", 0.0)
+    monkeypatch.setattr(W, "GRACE", 0.2)  # a job asked to stop gets this long before it is stopped
     return registry
 
 
@@ -439,3 +440,27 @@ def test_background_work_in_the_owner_console(console, clock):  # noqa: F811
         assert len(events) == 1 and events[0]["resource"] == failed["id"]
     [line] = [h for h in c.get("/api/owner/console/overview").json()["health"] if h["name"] == "Background work"]
     assert line["status"] == "ok"
+
+
+async def test_a_job_that_stops_cleanly_when_asked(pods, kinds):
+    q, _ = pods
+    started = asyncio.Event()
+
+    @W.job("polite")
+    async def polite(ctx: W.Context) -> dict:
+        started.set()
+        await ctx.stop.wait()  # e.g. a scan: it saves what it found, then returns
+        return {"saved": True}
+
+    worker = W.Worker(q, app=None, instance_id="pod", role="all", concurrency=1, lease_seconds=3)
+    runner = asyncio.create_task(worker.run_forever())
+    try:
+        job = await q.enqueue("polite")
+        await asyncio.wait_for(started.wait(), 5)
+        await q.cancel(job["id"])
+        stopped = await settled(q, job["id"])
+        assert stopped["status"] == "cancelled" and stopped["result"] is None
+    finally:
+        await worker.drain(timeout=1)
+        runner.cancel()
+        await asyncio.gather(runner, return_exceptions=True)

@@ -14,7 +14,7 @@ import os
 import socket
 import time
 from collections.abc import Callable, Coroutine
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -27,10 +27,16 @@ POLL_MIN, POLL_MAX = 0.5, 5.0  # seconds between looks at an empty queue, growin
 RECOVER_EVERY = 30.0
 SEEN_EVERY = 30.0
 PURGE_EVERY = 3600.0
+GRACE = 10.0  # seconds a job asked to stop (or whose lease was lost) has to do so cleanly
 
 
 class PermanentError(Exception):
     """Raised by a handler when trying the job again cannot help (bad input, something deleted)."""
+
+
+class Released(Exception):
+    """Raised by a handler that stopped because its worker is leaving: the job goes back to the queue, and this
+    attempt does not count."""
 
 
 @dataclass
@@ -39,7 +45,8 @@ class Context:
 
     job: Job
     app: Any
-    stop: asyncio.Event
+    stop: asyncio.Event  # the owner asked for it to stop
+    leaving: asyncio.Event = field(default_factory=asyncio.Event)  # the worker is shutting down
 
 
 Handler = Callable[[Context], Coroutine[Any, Any, dict[str, Any] | None]]
@@ -88,6 +95,7 @@ class Worker:
         self.running: dict[str, asyncio.Task[None]] = {}
         self._stops: dict[str, asyncio.Event] = {}
         self._works: dict[str, asyncio.Task[Any]] = {}  # the handlers' own tasks, cancelled on shutdown
+        self._leavings: dict[str, asyncio.Event] = {}  # set when the worker leaves, or loses a job's lease
         self._wake = asyncio.Event()
         self._draining = False
         self.started_at = datetime.now(timezone.utc)
@@ -163,6 +171,7 @@ class Worker:
             self.running.pop(claimed.id, None)
             self._stops.pop(claimed.id, None)
             self._works.pop(claimed.id, None)
+            self._leavings.pop(claimed.id, None)
             self.wake()
 
     async def _attempt(self, claimed: Job, stop: asyncio.Event) -> None:
@@ -170,9 +179,12 @@ class Worker:
         if kind is None:
             await self.queue.fail(claimed.id, self.id, f"No worker can run jobs of kind {claimed.kind}", retry=False)
             return
-        work = asyncio.create_task(kind.run(Context(claimed, self.app, stop)), name=f"job-{claimed.kind}")
+        leaving = self._leavings.setdefault(claimed.id, asyncio.Event())
+        if self._draining:
+            leaving.set()
+        work = asyncio.create_task(kind.run(Context(claimed, self.app, stop, leaving)), name=f"job-{claimed.kind}")
         self._works[claimed.id] = work
-        lost = cancelled = False
+        lost = cancelled = timed_out = False
         deadline = time.monotonic() + kind.timeout
         beat = max(1.0, self.lease / 3)
         while not work.done():
@@ -181,6 +193,7 @@ class Worker:
             if work.done():
                 break
             if time.monotonic() >= deadline:
+                timed_out = True
                 work.cancel()
                 break
             try:
@@ -190,36 +203,57 @@ class Worker:
                 continue  # the lease still has time; try again at the next beat
             if asked is None:  # the lease ran out and the job went to another worker
                 lost = True
-                work.cancel()
-            elif asked:
+                leaving.set()  # a handler hands its work over; otherwise it is stopped after a grace period
+                await self._grace(work)
+                break
+            if asked:
                 cancelled = True
-                stop.set()  # a handler may stop cleanly; otherwise it is cancelled at once
-                work.cancel()
+                stop.set()  # a handler may stop cleanly; otherwise it is stopped after a grace period
+                await self._grace(work)
+                break
         try:
             result = await work
         except asyncio.CancelledError:
-            if lost:
-                logger.warning("Job %s was given to another worker after this one stopped renewing it", claimed.id)
-            elif cancelled:
-                await self.queue.stopped(claimed.id, self.id)
-            elif self._draining:
-                await self.queue.release(claimed.id, self.id)
-            else:
-                await self.queue.fail(claimed.id, self.id, f"It took longer than {round(kind.timeout)} seconds")
-            return
+            result, failure = None, "cancelled"
+        except Released:
+            result, failure = None, "released"
         except PermanentError as exc:
-            await self.queue.fail(claimed.id, self.id, str(exc) or type(exc).__name__, retry=False)
-            return
+            result, failure = None, str(exc) or type(exc).__name__
+            if not (lost or cancelled):
+                await self.queue.fail(claimed.id, self.id, failure, retry=False)
+                return
         except Exception as exc:  # noqa: BLE001 - recorded on the job and retried, never raised
             logger.warning("Job %s (%s) failed: %s", claimed.id, claimed.kind, exc)
-            await self.queue.fail(claimed.id, self.id, f"{type(exc).__name__}: {exc}")
-            return
-        await self.queue.complete(claimed.id, self.id, result or {})
+            result, failure = None, f"{type(exc).__name__}: {exc}"
+            if not (lost or cancelled):
+                await self.queue.fail(claimed.id, self.id, failure)
+                return
+        else:
+            failure = ""
+        if lost:
+            logger.warning("Job %s was given to another worker after this one stopped renewing it", claimed.id)
+        elif cancelled:
+            await self.queue.stopped(claimed.id, self.id)
+        elif timed_out:
+            await self.queue.fail(claimed.id, self.id, f"It took longer than {round(kind.timeout)} seconds")
+        elif failure in ("cancelled", "released"):
+            await self.queue.release(claimed.id, self.id)  # the worker is leaving: another one takes it
+        else:
+            await self.queue.complete(claimed.id, self.id, result or {})
+
+    @staticmethod
+    async def _grace(work: asyncio.Task[Any]) -> None:
+        """Give a handler asked to stop a little time to do so cleanly, then stop it."""
+        await asyncio.wait({work}, timeout=GRACE)
+        if not work.done():
+            work.cancel()
 
     async def drain(self, timeout: float = 20.0) -> None:
         """Stop taking jobs, let running ones finish for up to ``timeout`` seconds, then stop the rest and give
         them back to the queue for another worker."""
         self._draining = True
+        for leaving in self._leavings.values():
+            leaving.set()  # long jobs (scans) hand their work over at once rather than wait to be stopped
         self.wake()
         tasks = list(self.running.values())
         if tasks:

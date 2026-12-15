@@ -752,6 +752,11 @@ class Settings(BaseSettings):
         description="What this process does: all (the website, the API, background checks and queued jobs), "
         "api (no queued jobs: separate workers run them), or worker (queued jobs only; started with argus --worker)",
     )
+    scans_on_workers: bool = Field(
+        default=False,
+        description="Run scans as queued jobs on workers (1.202.0): a scan whose worker stops carries on with "
+        "another worker from where it got to",
+    )
     worker_concurrency: int = Field(default=4, ge=1, le=64, description="Queued jobs one worker process runs at once")
     auto_migrate: bool = Field(
         default=True,

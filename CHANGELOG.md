@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.202.0] — Scans on workers, resumed after a crash
+
+### Added
+- **Scans can run on workers.** With `ARGUS_SCANS_ON_WORKERS=true`, a scan is queued and run by a worker process.
+  - **A crashed worker's scan is carried on by another.** Its lease runs out and another worker takes the scan.
+  - **A stopping worker hands its scans over at once.** What they found is saved, they stay running, and they wait
+    for the next worker. This does not count as a failed attempt.
+  - **Nothing is lost or repeated.** Each checkpoint saves which findings the scan has finished with, after
+    everything those findings led to. The next worker loads what was found, skips what was finished, and looks
+    into the rest.
+  - The live view follows the scan from worker to worker.
+  - Cancelling a scan still waiting for a worker ends it at once.
+  - Follow-ups (remediation evidence, drift alerts, saved-query alerts, adding people to the case) run on the
+    worker when the scan finishes.
+  - A scan meant to leave through an egress route is never run without it: a worker without that route fails it
+    and says why.
+- **Helm: worker pods.** `workers.enabled: true` adds a worker Deployment (`argus --worker`) with its own
+  replicas, concurrency and resources. The API pods then run no jobs and, with `workers.scans` (on by default),
+  every scan runs on the workers. The network policy covers both.
+
+### Changed
+- The janitor that fails scans whose replica stopped answering leaves alone scans held by a job, since another
+  worker carries them on.
+- A job asked to stop, or whose lease was lost, gets 10 seconds to stop cleanly before it is stopped.
+
 ## [1.201.0] — Durable background jobs and worker processes
 
 The first step of Argus 2.0's platform work: background work moves from tasks inside one process to a queue in

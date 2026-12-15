@@ -1,0 +1,4 @@
+# Worker pods running the queued jobs and every scan (1.202.0).
+workers:
+  enabled: true
+  replicas: 2

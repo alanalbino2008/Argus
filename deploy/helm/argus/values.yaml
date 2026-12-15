@@ -252,6 +252,21 @@ networkPolicy:
     - 169.254.0.0/16
     - 100.64.0.0/10
 
+# ---------------------------------------------------------------------------- workers (1.202.0)
+# Separate pods that run queued background work. With workers on, the API pods run no jobs themselves
+# (ARGUS_ROLE=api) and, with `scans: true`, every scan runs on a worker: a worker that stops hands its
+# scan to another, which carries on from where it got to. Off: the API pods run everything, as before.
+workers:
+  enabled: false
+  replicas: 2
+  concurrency: 4                 # jobs (e.g. scans) each worker pod runs at once
+  scans: true                    # scans run on the workers (ARGUS_SCANS_ON_WORKERS)
+  resources:
+    requests: {cpu: 250m, memory: 384Mi}
+    limits: {memory: 1Gi}
+  # Shutting down, a worker hands its scans over at once; other jobs get up to 20 s to finish.
+  terminationGracePeriodSeconds: 45
+
 # ---------------------------------------------------------------------------- scheduling
 resources:
   requests: {cpu: 250m, memory: 384Mi}

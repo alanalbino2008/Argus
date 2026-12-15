@@ -15,3 +15,11 @@ async def check_sources(ctx: Context) -> dict[str, Any]:
     state = await ctx.app.state.source_health.run()
     statuses = [s.get("status") for s in (state.get("sources") or {}).values()]
     return {"checked": len(statuses), "failing": statuses.count("failing"), "working": statuses.count("working")}
+
+
+@job("scan.run", timeout=12 * 3600, max_attempts=3, priority=100)
+async def run_scan(ctx: Context) -> dict[str, Any]:
+    """A scan, on a worker (1.202.0, ``ARGUS_SCANS_ON_WORKERS``): resumed by another worker if this one stops."""
+    from argus.api import scan_jobs
+
+    return await scan_jobs.run(ctx)

@@ -731,6 +731,9 @@ the addresses published on a website) and it follows the money.
   never loses it; failed jobs are retried with a growing wait, and the owner console shows workers, waiting,
   running and failed jobs. `ARGUS_ROLE` splits the website from separate `argus --worker` processes
   ([`docs/explained/196-job-queue.md`](docs/explained/196-job-queue.md)).
+- **Scans on workers**: with `ARGUS_SCANS_ON_WORKERS` (Helm: `workers.enabled`), scans are queued jobs; a worker
+  that stops or crashes hands the scan to another, which carries on from where it got to without losing or
+  repeating work ([`docs/explained/197-scans-on-workers.md`](docs/explained/197-scans-on-workers.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -62,6 +62,9 @@ class InvestigationRow(Base):
     owner: Mapped[str | None] = mapped_column(String(128), nullable=True)  # instance running the scan
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # 1.202.0: ids of the entities every module has finished with, so a scan moved to another worker after a
+    # crash carries on from there instead of starting again (ids are hashes: nothing about the target)
+    done_entities: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
 
 class EntityRow(Base):
