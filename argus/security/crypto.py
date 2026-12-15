@@ -105,6 +105,23 @@ class SecretBox:
         value: dict[str, Any] = json.loads(plaintext)
         return value
 
+    def seal_bytes(self, data: bytes, context: str) -> bytes:
+        """Raw bytes sealed like :meth:`seal` (1.206.0, evidence files in object storage): the key id (12
+        characters), the nonce, then the ciphertext, bound to ``context``."""
+        if self._current is None:
+            raise SecretBoxError("no encryption key is configured (set ARGUS_ENCRYPTION_KEY)")
+        nonce = os.urandom(12)
+        return self._current.encode() + nonce + AESGCM(self._keys[self._current]).encrypt(nonce, data, context.encode())
+
+    def open_bytes(self, sealed: bytes, context: str) -> bytes:
+        key = self._keys.get(sealed[:12].decode("ascii", "replace"))
+        if key is None:
+            raise SecretBoxError("sealed with a key that is not configured (rotated away?)")
+        try:
+            return AESGCM(key).decrypt(sealed[12:24], sealed[24:], context.encode())
+        except InvalidTag as exc:
+            raise SecretBoxError("integrity check failed (tampered, moved, or wrong key)") from exc
+
     def needs_rotation(self, sealed: str) -> bool:
         return self._current is not None and sealed.split(":", 2)[1:2] != [self._current]
 

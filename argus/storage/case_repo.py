@@ -20,7 +20,9 @@ from typing import Any
 from sqlalchemy import func, or_, select
 
 from argus.evidence.capture import Capture, canonical, sha256
+from argus.security import vault
 from argus.storage.db import CaseItemRow, CaseRow, Database, EvidenceCaptureRow, EvidenceCustodyRow, EvidenceFileRow
+from argus.storage.objects import EvidenceObjects, ObjectDamaged, ObjectStoreError
 
 GENESIS = "0" * 64
 CASE_FIELDS = (
@@ -92,6 +94,25 @@ class CaseRepository:
     def __init__(self, db: Database):
         self.db = db
         self.quotas: Any = None  # set at start-up: evidence storage is held to the workspace's quota
+        self.objects: EvidenceObjects | None = None  # 1.206.0: set at start-up when object storage is configured
+        self.write_objects = False  # ARGUS_EVIDENCE_STORE=s3: new files go there
+
+    @property
+    def to_objects(self) -> bool:
+        """Whether new evidence files go to object storage. Not while a case vault is set up: the vault keeps
+        everything in the one database file, encrypted with the investigator's passphrase."""
+        return self.write_objects and self.objects is not None and not vault.STATE.enabled
+
+    def _store(self) -> EvidenceObjects:
+        if self.objects is None:
+            raise ObjectStoreError("This evidence is in object storage, which isn't configured (ARGUS_EVIDENCE_STORE)")
+        return self.objects
+
+    async def _read(self, rows: Any) -> dict[Any, bytes | None]:
+        """Each row's file, by row: from the database or the object store (None if its object is gone)."""
+        keys = [r.object_key for r in rows if r.object_key]
+        fetched = await self._store().get_many(keys) if keys else {}
+        return {id(r): (fetched[r.object_key] if r.object_key else r.data) for r in rows}
 
     # ------------------------------------------------------------------ cases
     async def create(self, *, workspace_id: str, by: str, **fields: Any) -> dict[str, Any]:
@@ -150,8 +171,22 @@ class CaseRepository:
             row = await s.get(CaseRow, case_id)
             if row is None or row.workspace_id != workspace_id or not visible(row, who):
                 return False
+            keys = await self._object_keys(s, EvidenceCaptureRow.case_id == case_id)
             await s.delete(row)
+        await self.forget_objects(keys)
         return True
+
+    @staticmethod
+    async def _object_keys(s: Any, where: Any) -> list[str]:
+        return list((await s.scalars(select(EvidenceFileRow.object_key).join(
+            EvidenceCaptureRow, EvidenceCaptureRow.id == EvidenceFileRow.capture_id,
+        ).where(where, EvidenceFileRow.object_key.is_not(None)))).all())  # fmt: skip
+
+    async def forget_objects(self, keys: list[str]) -> None:
+        """Delete the objects of evidence that is gone from the database. Any that can't be deleted now are
+        found and deleted by the hourly sweep (:func:`argus.storage.evidence_files.sweep`)."""
+        if keys and self.objects is not None:
+            await self.objects.delete(keys)
 
     async def set_legal_hold(
         self, case_id: str, *, workspace_id: str, hold: bool, note: str, by: str
@@ -228,23 +263,40 @@ class CaseRepository:
             await self.quotas.check(workspace_id, "evidence_mb", size / (1024 * 1024))
         moment = _now()
         m = capture.manifest
+        capture_id = f"ev_{secrets.token_hex(8)}"
+        uploaded: dict[str, str] = {}  # file name -> object key
+        if self.to_objects:
+            store = self._store()
+            try:
+                for name, (_media, data) in capture.files.items():
+                    key = store.new_key(workspace_id, capture_id)
+                    await store.put(key, data)
+                    uploaded[name] = key
+            except BaseException:
+                await store.delete(list(uploaded.values()))
+                raise
         row = EvidenceCaptureRow(
-            id=f"ev_{secrets.token_hex(8)}", case_id=case_id, workspace_id=workspace_id,
+            id=capture_id, case_id=case_id, workspace_id=workspace_id,
             kind="web" if m.get("kind") == "web_capture" else "upload", url=m.get("url"),
             title=(m.get("title") or m.get("original_filename") or m.get("url") or "")[:300], note=note[:1000],
             digest=capture.digest, manifest=m, timestamp_token=capture.timestamp_token, warnings=capture.warnings,
             captured_by=by, captured_at=moment,
         )  # fmt: skip
-        async with self.db.session() as s, s.begin():
-            s.add(row)
-            await s.flush()
-            for name, (media, data) in capture.files.items():
-                s.add(EvidenceFileRow(capture_id=row.id, name=name, media_type=media, sha256=sha256(data), size=len(data),
-                                      data=data))  # fmt: skip
-            await self._custody(s, row, by, "captured", f"{len(capture.files)} file(s), digest {capture.digest}")
-            case = await s.get(CaseRow, case_id)
-            if case is not None:
-                case.updated_at = moment
+        try:
+            async with self.db.session() as s, s.begin():
+                s.add(row)
+                await s.flush()
+                for name, (media, data) in capture.files.items():
+                    s.add(EvidenceFileRow(capture_id=row.id, name=name, media_type=media, sha256=sha256(data),
+                                          size=len(data), data=None if name in uploaded else data,
+                                          object_key=uploaded.get(name)))  # fmt: skip
+                await self._custody(s, row, by, "captured", f"{len(capture.files)} file(s), digest {capture.digest}")
+                case = await s.get(CaseRow, case_id)
+                if case is not None:
+                    case.updated_at = moment
+        except BaseException:
+            await self.forget_objects(list(uploaded.values()))
+            raise
         return _capture(row)
 
     async def captures(self, case_id: str) -> list[dict[str, Any]]:
@@ -265,13 +317,19 @@ class CaseRepository:
         return {**_capture(row), "manifest": row.manifest}, _case(case)
 
     async def file(self, capture_id: str, name: str, *, by: str, action: str) -> tuple[str, bytes] | None:
-        async with self.db.session() as s, s.begin():
+        async with self.db.session() as s:
             row = await s.get(EvidenceFileRow, (capture_id, name))
+        if row is None:
+            return None
+        data = (await self._read([row]))[id(row)]  # before the custody entry: a file that can't be read wasn't
+        if data is None:
+            return None
+        async with self.db.session() as s, s.begin():
             capture = await s.get(EvidenceCaptureRow, capture_id)
-            if row is None or capture is None:
+            if capture is None:
                 return None
             await self._custody(s, capture, by, action, name)
-            return row.media_type, row.data
+        return row.media_type, data
 
     async def timestamp_token(self, capture_id: str) -> bytes | None:
         async with self.db.session() as s:
@@ -281,7 +339,8 @@ class CaseRepository:
     async def files(self, capture_id: str) -> dict[str, tuple[str, bytes]]:
         async with self.db.session() as s:
             rows = (await s.scalars(select(EvidenceFileRow).where(EvidenceFileRow.capture_id == capture_id))).all()
-        return {r.name: (r.media_type, r.data) for r in rows}
+        data = await self._read(rows)
+        return {r.name: (r.media_type, found) for r in rows if (found := data[id(r)]) is not None}
 
     async def image_files(self, capture_ids: list[str]) -> list[tuple[str, str, bytes]]:
         """(capture id, name, data) of the images people added or captured (not Argus's own screenshots).
@@ -297,7 +356,8 @@ class CaseRepository:
                 or_(EvidenceFileRow.media_type.like("image/%"),
                     *(func.lower(EvidenceFileRow.name).like(f"%.{ext}") for ext in ("jpg", "jpeg", "png", "tif", "tiff", "webp")))
             ))).all()  # fmt: skip
-        return [(r.capture_id, r.name, r.data) for r in rows]
+        data = await self._read(rows)
+        return [(r.capture_id, r.name, found) for r in rows if (found := data[id(r)]) is not None]
 
     async def log(self, capture_id: str, *, by: str, action: str, detail: str = "") -> None:
         async with self.db.session() as s, s.begin():
@@ -334,11 +394,20 @@ class CaseRepository:
             return {"intact": False, "problems": ["The capture does not exist"]}
         problems = []
         listed = {f["name"]: f["sha256"] for f in (row.manifest or {}).get("files", [])}
-        present = {f.name: sha256(f.data) for f in stored}
+        present: dict[str, str] = {}
+        for f in stored:
+            try:
+                data = (await self._read([f]))[id(f)]
+            except ObjectDamaged:
+                problems.append(f"{f.name} has changed (its stored copy is not the one Argus saved)")
+                present[f.name] = ""
+                continue
+            if data is not None:
+                present[f.name] = sha256(data)
         for name, expected in listed.items():
             if name not in present:
                 problems.append(f"{name} is missing")
-            elif present[name] != expected:
+            elif present[name] and present[name] != expected:
                 problems.append(f"{name} has changed (its SHA-256 no longer matches the manifest)")
         problems += [f"{name} is not in the manifest" for name in present.keys() - listed.keys()]
         if sha256(canonical(row.manifest or {})) != row.digest:

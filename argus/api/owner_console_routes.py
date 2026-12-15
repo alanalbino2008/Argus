@@ -133,6 +133,11 @@ async def health(app: Any) -> list[dict[str, str]]:
 
         line = jobs_health(await jobs.summary())
         checks.append(_check(line["name"], line["status"], line["detail"], line.get("fix", "")))
+    from argus.storage import evidence_files
+
+    stored = await evidence_files.health(app.state.db, getattr(app.state, "evidence_objects", None), s.evidence_store)
+    if stored is not None:  # 1.206.0
+        checks.append(_check(stored["name"], stored["status"], stored["detail"], stored.get("fix", "")))
     from argus.observability import tracing
 
     if (traced := tracing.health()) is not None:  # 1.205.0
@@ -240,6 +245,52 @@ async def check_sources_now(request: Request):
         raise HTTPException(429, "The sources were checked less than 5 minutes ago")
     queued = await queue.enqueue(SOURCE_HEALTH_CHECK, requested_by="owner", **defaults(SOURCE_HEALTH_CHECK))
     await audit(request, OWNER, "owner.source_health_check", "sources", details={"job": queued["id"]})
+    return {"job": queued}
+
+
+@router.get("/evidence-storage")
+async def evidence_storage(request: Request):
+    """Where evidence files are kept (1.206.0): the configured store, how many files are in the database and in
+    object storage, a move under way, and the last sweep. Never the bucket's credentials."""
+    await require_owner(request)
+    from argus.jobs.handlers import EVIDENCE_MOVE
+    from argus.storage import evidence_files
+
+    state = request.app.state
+    objects = getattr(state, "evidence_objects", None)
+    sweeper = getattr(state, "evidence_sweeper", None)
+    return {"store": state.settings.evidence_store, "where": objects.store.describe() if objects else None,
+            "counts": await evidence_files.counts(state.db), "moving": await state.jobs.active(EVIDENCE_MOVE),
+            "sweep": sweeper.last if sweeper else None}  # fmt: skip
+
+
+@router.post("/evidence-storage/move", status_code=202)
+async def move_evidence(request: Request):
+    """Move every evidence file to where ``ARGUS_EVIDENCE_STORE`` says, as a queued job (``/jobs/{id}``)."""
+    await require_owner(request)
+    from argus.jobs.handlers import EVIDENCE_MOVE
+    from argus.jobs.worker import defaults
+    from argus.storage import evidence_files
+
+    state = request.app.state
+    if getattr(state, "evidence_objects", None) is None:
+        raise HTTPException(
+            409, "Object storage isn't configured: set ARGUS_EVIDENCE_STORE and the ARGUS_S3_* settings"
+        )
+    running = await state.jobs.active(EVIDENCE_MOVE)
+    if running:
+        return {"job": running}
+    to = state.settings.evidence_store
+    from argus.security import vault
+
+    if to == "s3" and vault.STATE.enabled:
+        raise HTTPException(409, "While the case vault is set up, evidence stays in the database")
+    left = (await evidence_files.counts(state.db))["database" if to == "s3" else "objects"]["files"]
+    if not left:
+        raise HTTPException(409, "Every evidence file is already where it belongs")
+    queued = await state.jobs.enqueue(EVIDENCE_MOVE, requested_by="owner", **defaults(EVIDENCE_MOVE))
+    await audit(request, OWNER, "owner.evidence_move", "evidence", details={"job": queued["id"], "to": to,
+                                                                            "files": left})  # fmt: skip
     return {"job": queued}
 
 

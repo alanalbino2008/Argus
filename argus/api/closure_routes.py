@@ -75,7 +75,8 @@ async def export_data(request: Request, ws: WorkspaceContext = ADMIN):
     try:
         workspace = await request.app.state.workspaces.get(ws.id) or {"id": ws.id, "name": ws.id}
         members = await request.app.state.workspaces.members(ws.id)
-        path = await closure.export(request.app.state.db, workspace, members)
+        path = await closure.export(request.app.state.db, workspace, members,
+                                    getattr(request.app.state, "evidence_objects", None))  # fmt: skip
     finally:
         _exporting.discard(ws.id)
     await audit(request, ws.principal, "workspace.exported", ws.id, details={"bytes": path.stat().st_size})

@@ -38,7 +38,15 @@ from typing import Any
 from sqlalchemy import Table, delete, func, select
 
 from argus import __version__
-from argus.storage.db import Base, Database, UserRow, WorkspaceMemberRow, WorkspaceRow
+from argus.storage.db import (
+    Base,
+    Database,
+    EvidenceCaptureRow,
+    EvidenceFileRow,
+    UserRow,
+    WorkspaceMemberRow,
+    WorkspaceRow,
+)
 
 logger = logging.getLogger("argus.accounts.closure")
 LOCK = 0x4152_4755_434C_4F53  # "ARGUCLOS": one replica deletes at a time
@@ -101,8 +109,10 @@ def _safe(name: str) -> str:
 
 
 # ---------------------------------------------------------------------------- export
-async def export(db: Database, workspace: dict[str, Any], members: list[dict[str, Any]]) -> Path:
-    """Write the workspace's data to a zip in a temporary file and return its path (the caller deletes it)."""
+async def export(db: Database, workspace: dict[str, Any], members: list[dict[str, Any]],
+                 objects: Any = None) -> Path:  # fmt: skip
+    """Write the workspace's data to a zip in a temporary file and return its path (the caller deletes it).
+    Evidence files kept in object storage (1.206.0) are fetched from ``objects`` and included like the rest."""
     tables, children = _workspace_tables()
     handle = tempfile.NamedTemporaryFile(prefix="argus-export-", suffix=".zip", delete=False)  # noqa: SIM115
     handle.close()
@@ -120,11 +130,16 @@ async def export(db: Database, workspace: dict[str, Any], members: list[dict[str
                     result = await s.stream(_rows_stmt(table, workspace["id"], children))
                     async for row in result.mappings():
                         record = {c: row[c] for c in columns}
-                        if table.name == "evidence_files" and record.get("data") is not None:
-                            name = f"evidence/{_safe(record['capture_id'])}/{_safe(record['name'])}"
-                            zf.writestr(name, bytes(record.pop("data")))
-                            record["file"] = name
-                            files += 1
+                        if table.name == "evidence_files":
+                            key = record.pop("object_key", None)
+                            data = record.pop("data", None)
+                            if key and objects is not None:
+                                data = await objects.get(key)  # a store that's down fails the export: try later
+                            if data is not None:
+                                name = f"evidence/{_safe(record['capture_id'])}/{_safe(record['name'])}"
+                                zf.writestr(name, bytes(data))
+                                record["file"] = name
+                                files += 1
                         lines.append(json.dumps({k: _plain(v) for k, v in record.items()}, default=str))
                     if lines:
                         zf.writestr(f"data/{table.name}.jsonl", "\n".join(lines) + "\n")
@@ -144,10 +159,16 @@ async def export(db: Database, workspace: dict[str, Any], members: list[dict[str
 
 
 # ---------------------------------------------------------------------------- deletion
-async def purge(db: Database, workspace_id: str, *, owner_email: str = "") -> dict[str, int]:
-    """Delete everything in a workspace, the workspace, and the accounts of people only it had. Idempotent."""
+async def purge(db: Database, workspace_id: str, *, owner_email: str = "", objects: Any = None) -> dict[str, int]:
+    """Delete everything in a workspace, the workspace, and the accounts of people only it had. Idempotent.
+    Its evidence files in object storage (1.206.0) are deleted too; any the store refuses now, the hourly sweep
+    deletes later."""
     tables, children = _workspace_tables()
     counts: dict[str, int] = {}
+    async with db.session() as s:
+        keys = list((await s.scalars(select(EvidenceFileRow.object_key).join(
+            EvidenceCaptureRow, EvidenceCaptureRow.id == EvidenceFileRow.capture_id,
+        ).where(EvidenceCaptureRow.workspace_id == workspace_id, EvidenceFileRow.object_key.is_not(None)))).all())  # fmt: skip
     async with db.session() as s, s.begin():
         members = [u for (u,) in (await s.execute(
             select(WorkspaceMemberRow.user_id).where(WorkspaceMemberRow.workspace_id == workspace_id))).all()]  # fmt: skip
@@ -178,6 +199,8 @@ async def purge(db: Database, workspace_id: str, *, owner_email: str = "") -> di
             removed_users += 1
         await s.execute(delete(WorkspaceRow).where(WorkspaceRow.id == workspace_id))
     counts["users"] = removed_users
+    if keys and objects is not None:
+        await objects.delete(keys)
     return counts
 
 
@@ -206,7 +229,8 @@ class Closures:
         done = []
         async with state.db.cluster_lock(LOCK):
             for ws in await state.workspaces.due_for_deletion(now):
-                counts = await purge(state.db, ws["id"], owner_email=state.settings.owner_email or "")
+                counts = await purge(state.db, ws["id"], owner_email=state.settings.owner_email or "",
+                                     objects=getattr(state, "evidence_objects", None))  # fmt: skip
                 from argus.api.scheduler import SCHEDULER
 
                 await state.audit.record(SCHEDULER, "workspace.deleted", ws["id"],

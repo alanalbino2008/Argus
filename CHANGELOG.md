@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.206.0] — Evidence files in object storage
+
+### Added
+- **Evidence in an S3-compatible bucket** (`ARGUS_EVIDENCE_STORE=s3` and the `ARGUS_S3_*` settings): AWS S3,
+  MinIO, Cloudflare R2, Backblaze B2, Wasabi, Ceph. The database keeps each file's details, manifest, digest and
+  chain of custody; the file goes to the bucket.
+  - **Encrypted before upload** with `ARGUS_ENCRYPTION_KEY` (AES-256-GCM), bound to the object's name, under
+    names that never include the file name. Files sealed with a rotated-out key still open.
+  - **Verification** fetches each file and reports one altered or deleted in the bucket as changed or missing.
+    A bucket that isn't answering gives a 503 rather than calling the evidence damaged.
+  - **Deletion:** objects go with their case, workspace or account. An hourly clean-up on the elected
+    scheduler deletes any left behind, once they are an hour old.
+  - **Account closure exports** include files from the bucket.
+- **Owner console:** Background work has an **Evidence storage** card with the files in each place and a
+  **Move** button. The move runs as a background job in batches, either way, and carries on after a restart.
+  The Overview has an **Evidence storage** health line.
+- **Helm:** `evidenceStorage.type`, `evidenceStorage.s3.*`, and `secrets.s3AccessKeyId` /
+  `secrets.s3SecretAccessKey`.
+
+### Changed
+- The case vault can't be set up while evidence is in a bucket, and while a vault is set up new files stay in
+  the database.
+
 ## [1.205.0] — Following one request through every server
 
 ### Added

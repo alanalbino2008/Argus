@@ -240,13 +240,13 @@ async function viewSources() {
 }
 
 // 1.201.0: the durable job queue: what is waiting, running and failed, and the workers taking the work.
-const JOB_KINDS = { "source_health.check": "Data source check", "scan.run": "Scan" };
+const JOB_KINDS = { "source_health.check": "Data source check", "scan.run": "Scan", "evidence.move": "Evidence move" };
 const JOB_STATUS = { queued: ["", "Waiting"], running: ["ok", "Running"], done: ["ok", "Done"], failed: ["critical", "Failed"], dead: ["critical", "Gave up"], cancelled: ["", "Cancelled"] };
 const jobKind = (k) => JOB_KINDS[k] || k;
 const jobPill = (s) => { const [cls, label] = JOB_STATUS[s] || ["", s]; return html`<span class="pill ${cls}">${label}</span>`; };
 
 async function viewJobs() {
-  const d = await call("GET", "/api/owner/console/jobs");
+  const [d, ev] = await Promise.all([call("GET", "/api/owner/console/jobs"), call("GET", "/api/owner/console/evidence-storage")]);
   const c = d.counts;
   const roleNote = d.role === "api" ? " This server runs no jobs itself (ARGUS_ROLE=api): workers started with argus --worker run them." : "";
   const workers = d.workers.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Worker</th><th>Runs</th><th>Busy</th><th>Last seen</th></tr></thead><tbody>
@@ -268,12 +268,13 @@ async function viewJobs() {
       <dt>Running</dt><dd>${c.running}</dd><dt>Done (last 7 days)</dt><dd>${c.done}</dd><dt>Failed</dt><dd>${c.failed + c.dead}</dd><dt>Cancelled</dt><dd>${c.cancelled}</dd></dl></div>
     <div class="card card-pad" style="margin-bottom:16px"><h2>Workers</h2>${workers}</div>
     ${scheduledCard(d.scheduler, d.signals)}
+    ${evidenceCard(ev)}
     <div class="card card-pad" style="margin-bottom:16px"><h2>Running now</h2>${running}</div>
     <div class="card card-pad"><h2>Failed</h2>${failures}</div>`);
 }
 
 // 1.203.0: one server at a time is elected to run the scheduled checks (monitors, reports, alerts...).
-const LOOP_NAMES = { "monitor-scheduler": "Scheduled scans", "notification-dispatcher": "Notifications", "report-scheduler": "Scheduled reports", "owner-alerts": "Owner alerts", "retention": "Data retention", "source-health": "Data source checks", "backups": "Backups", "crashed-scan-janitor": "Stopped-scan cleanup", "account-watcher": "Account watches", "subject-watch": "Person watches", "brand-watcher": "Brand watches", "fingerprint-watcher": "Fingerprint watches", "exposure-monitor": "Exposure checks", "audit-streams": "Audit log streaming", "closed-workspaces": "Closed workspaces", "customer-emails": "Customer emails", "integrity-check": "Data integrity check", "key-expiry": "API key expiry", "remediation-clock": "Remediation deadlines" };
+const LOOP_NAMES = { "monitor-scheduler": "Scheduled scans", "notification-dispatcher": "Notifications", "report-scheduler": "Scheduled reports", "owner-alerts": "Owner alerts", "retention": "Data retention", "source-health": "Data source checks", "backups": "Backups", "crashed-scan-janitor": "Stopped-scan cleanup", "account-watcher": "Account watches", "subject-watch": "Person watches", "brand-watcher": "Brand watches", "fingerprint-watcher": "Fingerprint watches", "exposure-monitor": "Exposure checks", "audit-streams": "Audit log streaming", "closed-workspaces": "Closed workspaces", "customer-emails": "Customer emails", "integrity-check": "Data integrity check", "key-expiry": "API key expiry", "remediation-clock": "Remediation deadlines", "evidence-sweep": "Evidence clean-up" };
 const SIGNALS = (g) => !g ? "" : g.mode === "local" ? "One server: no need" : g.connected ? html`<span class="pill ok">Pushed at once</span>` : html`<span class="pill warn">Not connected</span> Servers find out about each other's work every few seconds instead. It reconnects by itself.`;
 function scheduledCard(sc, signals) {
   if (!sc) return "";
@@ -285,6 +286,25 @@ function scheduledCard(sc, signals) {
     <p class="muted small">Monitors, scheduled reports, alerts and the other regular checks run on one server at a time, chosen automatically. If it stops, another takes over.</p>
     <dl class="kv"><dt>Run by</dt><dd>${who}</dd><dt>Checks</dt><dd class="small">${loops}</dd>
       <dt>Updates between servers</dt><dd class="small">${SIGNALS(signals)}</dd></dl></div>`;
+}
+
+// 1.206.0: evidence files in the database or in an S3-compatible bucket, and moving them between the two.
+const size = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} kB`;
+function evidenceCard(ev) {
+  if (!ev) return "";
+  const db = ev.counts.database, obj = ev.counts.objects;
+  const toObjects = ev.store === "s3";
+  const left = toObjects ? db.files : obj.files;
+  const files = (c) => `${c.files} file${c.files === 1 ? "" : "s"}${c.files ? `, ${size(c.bytes)}` : ""}`;
+  const action = ev.moving ? html`<span class="pill">Moving</span> <span class="muted small">See Running now.</span>`
+    : left && ev.where ? html`<button class="btn sm" type="button" data-act="evidence-move">Move ${left} file${left === 1 ? "" : "s"} to ${toObjects ? "object storage" : "the database"}</button>`
+    : "";
+  const sweep = ev.sweep && ev.sweep.at ? html`<dt>Last clean-up</dt><dd class="small">${ev.sweep.error ? html`<span class="pill warn">Failed</span> ` : ""}${timeAgo(ev.sweep.at)}${ev.sweep.deleted ? `: ${ev.sweep.deleted} leftover object(s) deleted` : ""}</dd>` : "";
+  return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Evidence storage</h2>
+    <p class="muted small">Captured pages and uploaded files. In object storage each file is encrypted before it leaves Argus, under a name that says nothing about it.</p>
+    <dl class="kv"><dt>New files go to</dt><dd>${toObjects ? `Object storage: ${ev.where}` : "The database"}</dd>
+      <dt>In the database</dt><dd>${files(db)}</dd><dt>In object storage</dt><dd>${ev.where ? files(obj) : "Not set up"}</dd>${sweep}</dl>
+    ${action ? html`<div style="margin-top:8px">${action}</div>` : ""}</div>`;
 }
 
 // Wait for a queued job to finish. The server answers as soon as the job finishes (1.204.0), or after 20 s.
@@ -578,6 +598,19 @@ on(root, "click", "[data-act]", async (_e, b) => {
     }
   });
   if (act === "refresh-jobs") return show("jobs");
+  if (act === "evidence-move") return guarded(async () => {
+    b.disabled = true;
+    b.textContent = "Moving…";
+    try {
+      const { job } = await call("POST", "/api/owner/console/evidence-storage/move");
+      const done = await waitForJob(job.id, { limit: 60 * 1000 });
+      if (done.status === "done") toast("Every evidence file was moved", "success");
+      else if (["queued", "running"].includes(done.status)) toast("Still moving: it carries on in the background", "info", 6000);
+      else toast(`The move did not finish: ${done.last_error || done.status}`, "error", 8000);
+    } finally {
+      await show("jobs");
+    }
+  });
   if (act === "job-retry") return guarded(async () => { await call("POST", `/api/owner/console/jobs/${encodeURIComponent(b.dataset.id)}/retry`); toast("Queued again", "success"); await show("jobs"); });
   if (act === "job-cancel") {
     if (!window.confirm("Stop this job? It is stopped where it has got to and not tried again.")) return;

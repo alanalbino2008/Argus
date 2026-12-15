@@ -745,6 +745,10 @@ the addresses published on a website) and it follows the money.
   the scan, each module, outside call and database statement, sent over OTLP to Jaeger, Tempo or any collector;
   spans never name what is investigated (no targets, URLs, hosts or parameters), and JSON logs carry the trace
   id ([`docs/explained/200-tracing.md`](docs/explained/200-tracing.md)).
+- **Evidence in object storage**: captured pages and uploads can live in an S3-compatible bucket (AWS S3, MinIO,
+  R2, B2), encrypted before upload under names that say nothing, still verified against their manifests; moved
+  either way from the owner console, and swept when their case is deleted
+  ([`docs/explained/201-evidence-object-storage.md`](docs/explained/201-evidence-object-storage.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

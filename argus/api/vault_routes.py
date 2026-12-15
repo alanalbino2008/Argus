@@ -22,6 +22,7 @@ from argus.api.deps import audit, client_ip, require_platform_admin
 from argus.security import vault
 from argus.security.auth import Principal
 from argus.security.ratelimit import SlidingWindowLimiter
+from argus.storage.evidence_files import counts as evidence_counts
 
 router = APIRouter(prefix="/api/vault", tags=["vault"])
 ADMIN = Depends(require_platform_admin)
@@ -89,6 +90,13 @@ async def enable_vault(body: EnableRequest, request: Request, principal: Princip
     if not body.understood:
         raise HTTPException(status_code=422, detail="Confirm you understand that if both the passphrase and the "
                                                     "recovery code are lost, nobody can recover the data")  # fmt: skip
+    if (
+        request.app.state.settings.evidence_store == "s3"
+        or (await evidence_counts(request.app.state.db))["objects"]["files"]
+    ):
+        raise HTTPException(status_code=409, detail="The case vault keeps evidence in this computer's database; it "
+                                                    "can't be set up while evidence is in object storage "
+                                                    "(move it back first: ARGUS_EVIDENCE_STORE=database)")  # fmt: skip
     try:
         code = await _service(request).enable(body.passphrase)
     except vault.VaultError as exc:

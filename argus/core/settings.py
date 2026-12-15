@@ -758,6 +758,23 @@ class Settings(BaseSettings):
         default=0.1, ge=0.0, le=1.0, description="Share of traces recorded (0.1: one in ten)"
     )
     tracing_service_name: str = Field(default="argus", max_length=100, description="service.name in the traces")
+    # --- Evidence in object storage (1.206.0) ---------------------------------------------
+    evidence_store: Literal["database", "s3"] = Field(
+        default="database",
+        description="Where evidence files are kept: 'database' (with the rest), or 's3' (an S3-compatible bucket)",
+    )
+    s3_endpoint: str | None = Field(
+        default=None,
+        description="The object store's address, e.g. https://s3.eu-west-2.amazonaws.com or http://minio:9000",
+    )
+    s3_bucket: str | None = Field(default=None, max_length=63, description="The bucket evidence files go in")
+    s3_region: str = Field(default="us-east-1", max_length=40, description="The bucket's region (signing)")
+    s3_access_key_id: str | None = Field(default=None, description="Access key id allowed to use the bucket")
+    s3_secret_access_key: SecretStr | None = Field(default=None, description="Its secret access key")
+    s3_path_style: bool = Field(
+        default=True, description="Bucket in the path (MinIO, most self-hosted stores); false: as a sub-domain"
+    )
+    s3_prefix: str = Field(default="", max_length=200, description="Keep Argus's objects under this prefix")
     # --- Clustering (several replicas sharing one PostgreSQL database) ---------------------
     instance_id: str = Field(
         default_factory=lambda: os.environ.get("HOSTNAME") or socket.gethostname(),

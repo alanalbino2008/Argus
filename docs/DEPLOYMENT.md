@@ -546,6 +546,31 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Evidence in object storage (1.206.0).** Captured pages and uploaded files can go to an S3-compatible bucket
+instead of the database: `ARGUS_EVIDENCE_STORE=s3` with `ARGUS_S3_ENDPOINT`, `ARGUS_S3_BUCKET`,
+`ARGUS_S3_REGION` (default `us-east-1`), `ARGUS_S3_ACCESS_KEY_ID`, `ARGUS_S3_SECRET_ACCESS_KEY`,
+`ARGUS_S3_PATH_STYLE` (default `true`; `false` for AWS virtual-hosted addressing) and `ARGUS_S3_PREFIX`.
+`ARGUS_ENCRYPTION_KEY` is required: files are sealed with it before upload. The key needs PutObject, GetObject,
+DeleteObject and ListBucket on the bucket. Existing files stay in the database until the owner moves them
+(Owner console → Background work → Evidence storage); to go back, set `ARGUS_EVIDENCE_STORE=database`, keep the
+`ARGUS_S3_*` settings, and move them back. Back the bucket up with versioning or replication: SQLite backups
+hold the database only. The case vault can't be used while evidence is in a bucket.
+
+With Helm:
+
+```bash
+helm upgrade argus deploy/helm/argus -n argus --reuse-values \
+  --set evidenceStorage.type=s3 \
+  --set evidenceStorage.s3.endpoint=https://s3.eu-west-2.amazonaws.com \
+  --set evidenceStorage.s3.bucket=argus-evidence \
+  --set evidenceStorage.s3.region=eu-west-2 \
+  --set evidenceStorage.s3.pathStyle=false \
+  --set secrets.s3AccessKeyId=AKIA... \
+  --set secrets.s3SecretAccessKey=...
+```
+
+A MinIO inside the cluster is in a private range: add it to `networkPolicy.internalEgress` (port 9000).
+
 ---
 
 ## 2. Clustered with Docker Compose

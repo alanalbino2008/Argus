@@ -1254,7 +1254,9 @@ class EvidenceFileRow(Base):
     media_type: Mapped[str] = mapped_column(String(128))
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
-    data: Mapped[bytes] = mapped_column(EncryptedBytes(label="evidence_files.data"))
+    # The file itself, or (1.206.0) None when it is in object storage, sealed, under ``object_key``.
+    data: Mapped[bytes | None] = mapped_column(EncryptedBytes(label="evidence_files.data"), nullable=True)
+    object_key: Mapped[str | None] = mapped_column(String(200), nullable=True, unique=True, index=True)
 
 
 class EvidenceCustodyRow(Base):

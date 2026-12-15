@@ -197,6 +197,8 @@ from argus.storage.fingerprint_watch_repo import FingerprintWatchRepository
 from argus.storage.migrate import upgrade_database
 from argus.storage.monitor_repo import MonitorRepository
 from argus.storage.notification_repo import NotificationRepository
+from argus.storage.objects import ObjectStoreError
+from argus.storage.objects import from_settings as object_store_from_settings
 from argus.storage.owner_repo import OwnerRepository
 from argus.storage.playbook_repo import PlaybookRepository
 from argus.storage.rating_repo import RatingRepository
@@ -411,6 +413,17 @@ async def lifespan(app: FastAPI):
     )
     app.state.schedules = ScheduleRepository(db)
     app.state.secret_box = secret_box_from_settings(settings)
+    try:  # 1.206.0: evidence files in an S3-compatible bucket
+        app.state.evidence_objects = object_store_from_settings(settings, app.state.secret_box)
+    except ValueError as exc:
+        raise RuntimeError(f"Evidence storage: {exc}") from exc
+    app.state.cases.objects = app.state.evidence_objects
+    app.state.cases.write_objects = settings.evidence_store == "s3"
+    if app.state.evidence_objects is not None:
+        from argus.storage.evidence_files import Sweeper
+
+        app.state.evidence_sweeper = Sweeper(db, app.state.evidence_objects)
+        start_loop(lambda: app.state.evidence_sweeper.run_forever(), name="evidence-sweep")
     app.state.backups = BackupService(settings, app.state.app_state, app.state.secret_box)
     if restored:
         await app.state.audit.record(SYSTEM, "backup.restored", None, details={"previous_data_kept_in": restored})
@@ -559,6 +572,8 @@ async def lifespan(app: FastAPI):
         from argus.intel import source_health
 
         source_health.set_paused({})  # this server's view of the sources goes with it
+        if app.state.evidence_objects is not None:
+            await app.state.evidence_objects.close()
         await db.dispose()
         tracing.flush()
 
@@ -797,6 +812,14 @@ async def _quota_exceeded(request: Request, exc: QuotaExceeded) -> JSONResponse:
     if exc.retry_after:
         return JSONResponse(body, status_code=429, headers={"Retry-After": str(exc.retry_after)})
     return JSONResponse(body, status_code=403)
+
+
+@app.exception_handler(ObjectStoreError)
+async def _object_store_down(request: Request, exc: ObjectStoreError) -> JSONResponse:
+    """Evidence kept in object storage while the store isn't answering (1.206.0): try again shortly."""
+    logger.warning("Evidence storage: %s", exc)
+    return JSONResponse({"detail": "Evidence storage isn't answering; try again shortly"}, status_code=503,
+                        headers={"Retry-After": "30"})  # fmt: skip
 
 
 @app.exception_handler(ApprovalRequired)

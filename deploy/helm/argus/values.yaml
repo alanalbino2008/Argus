@@ -86,6 +86,9 @@ secrets:
   # once and kept across upgrades. Back it up: without it, saved destinations must be re-entered.
   encryptionKey: ""
   smtpPassword: ""
+  # Object storage for evidence files (evidenceStorage below): the bucket's access key.
+  s3AccessKeyId: ""
+  s3SecretAccessKey: ""
   # If set, /metrics requires "Authorization: Bearer <token>" (the ServiceMonitor sends it).
   metricsToken: ""
   # Investigator safety: routes that hide where captures and scans come from. Each is an HTTP
@@ -210,6 +213,19 @@ metrics:
     labels:
       grafana_dashboard: "1"
     folder: Argus
+
+# Where evidence files (captured pages, uploads) are kept: "database", or "s3" for an S3-compatible bucket
+# (AWS S3, MinIO, Cloudflare R2, Backblaze B2, Wasabi, Ceph). Files are encrypted with secrets.encryptionKey
+# before upload; the access key goes in secrets.s3AccessKeyId / s3SecretAccessKey. A bucket inside the cluster
+# (MinIO) is in a private range: add it to networkPolicy.internalEgress, e.g. [{cidr: 10.96.0.0/12, port: 9000}].
+evidenceStorage:
+  type: database
+  s3:
+    endpoint: ""          # e.g. https://s3.eu-west-2.amazonaws.com or http://minio.storage:9000
+    bucket: ""
+    region: us-east-1
+    pathStyle: true       # false for AWS virtual-hosted addressing (bucket.s3.<region>.amazonaws.com)
+    prefix: ""
 
 # OpenTelemetry traces, sent over OTLP/HTTP to a collector (Jaeger, Tempo, Honeycomb, Datadog...).
 # Spans hold route templates, ids, module names, counts and outcomes, never what is investigated.

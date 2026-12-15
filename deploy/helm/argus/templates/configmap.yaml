@@ -61,6 +61,16 @@ data:
   ARGUS_LOG_LEVEL: {{ .Values.config.logLevel | upper | quote }}
   ARGUS_METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}
   ARGUS_TRACING_ENABLED: {{ .Values.tracing.enabled | quote }}
+  ARGUS_EVIDENCE_STORE: {{ .Values.evidenceStorage.type | quote }}
+  {{- with .Values.evidenceStorage.s3 }}
+  {{- if .endpoint }}
+  ARGUS_S3_ENDPOINT: {{ .endpoint | quote }}
+  ARGUS_S3_BUCKET: {{ .bucket | quote }}
+  ARGUS_S3_REGION: {{ .region | quote }}
+  ARGUS_S3_PATH_STYLE: {{ .pathStyle | quote }}
+  ARGUS_S3_PREFIX: {{ .prefix | quote }}
+  {{- end }}
+  {{- end }}
   {{- if .Values.tracing.enabled }}
   {{- with .Values.tracing.endpoint }}
   ARGUS_TRACING_ENDPOINT: {{ . | quote }}

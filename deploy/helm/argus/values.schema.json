@@ -449,6 +449,27 @@
       "type": "integer",
       "minimum": 30
     },
+    "evidenceStorage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": ["database", "s3"]
+        },
+        "s3": {
+          "type": "object",
+          "properties": {
+            "endpoint": {"type": "string", "pattern": "^(https?://.+)?$"},
+            "bucket": {"type": "string", "maxLength": 63},
+            "region": {"type": "string", "minLength": 1},
+            "pathStyle": {"type": "boolean"},
+            "prefix": {"type": "string"}
+          }
+        }
+      },
+      "if": {"properties": {"type": {"const": "s3"}}},
+      "then": {"properties": {"s3": {"required": ["endpoint", "bucket"],
+                                    "properties": {"endpoint": {"minLength": 1}, "bucket": {"minLength": 1}}}}}
+    },
     "tracing": {
       "type": "object",
       "properties": {

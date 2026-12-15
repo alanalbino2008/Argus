@@ -13,3 +13,6 @@ autoscaling:
   enabled: true
 secrets:
   existingSecret: argus-secrets
+evidenceStorage:
+  type: s3
+  s3: {endpoint: "https://s3.eu-west-2.amazonaws.com", bucket: argus-evidence, region: eu-west-2, pathStyle: false}
