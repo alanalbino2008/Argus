@@ -37,6 +37,9 @@ async def _run(role: str, stop: asyncio.Event | None) -> int:
     for sig in (signal.SIGTERM, signal.SIGINT):
         with contextlib.suppress(NotImplementedError, RuntimeError):  # Windows has no signal handlers
             loop.add_signal_handler(sig, stop.set)
+    await _wait_for_database(stop)
+    if stop.is_set():
+        return 0
     async with lifespan(app):
         if role == "worker":
             worker = app.state.worker
@@ -51,3 +54,30 @@ async def _run(role: str, stop: asyncio.Event | None) -> int:
         logger.info("Stopping: %s", "finishing or giving back the jobs this worker is running" if role == "worker"
                     else "stopping the scheduled checks and giving up the lease")  # fmt: skip
     return 0
+
+
+async def _wait_for_database(stop: asyncio.Event) -> None:
+    """In a fresh deployment the database may still be starting: wait for it (up to
+    ``ARGUS_MIGRATE_WAIT_SECONDS``, 90 by default) rather than exit and be restarted with a growing back-off."""
+    import os
+    import time
+
+    from sqlalchemy import text
+
+    from argus.core.settings import get_settings
+    from argus.storage import Database
+
+    deadline = time.monotonic() + float(os.environ.get("ARGUS_MIGRATE_WAIT_SECONDS", "90"))
+    while not stop.is_set():
+        db = Database(get_settings().database_url)
+        try:
+            async with db.engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            return
+        except (OSError, ConnectionError) as exc:  # refused / DNS not ready / reset
+            if time.monotonic() >= deadline:
+                raise
+            logger.warning("Database not reachable yet (%s); retrying...", type(exc).__name__)
+            await asyncio.sleep(2)
+        finally:
+            await db.dispose()

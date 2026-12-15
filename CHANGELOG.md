@@ -2,6 +2,13 @@
 
 ## [1.204.0] — Servers tell each other at once
 
+1.202.0 and 1.203.0 were not released on their own: this release includes them (see their entries below).
+
+### Fixed
+- Worker and scheduler pods (Helm) now wait for the database and bring its schema up to date before they
+  start, as the web pods do; they could crash and restart while PostgreSQL was still starting. `argus --worker`
+  and `argus --scheduler` themselves also wait for the database (up to `ARGUS_MIGRATE_WAIT_SECONDS`).
+
 ### Added
 - **Pushed signals between servers.** On PostgreSQL, `LISTEN`/`NOTIFY` (on SQLite, within the process). A
   signal is only a nudge to look at the database, so one that is missed costs only time.

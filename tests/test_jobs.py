@@ -464,3 +464,32 @@ async def test_a_job_that_stops_cleanly_when_asked(pods, kinds):
         await worker.drain(timeout=1)
         runner.cancel()
         await asyncio.gather(runner, return_exceptions=True)
+
+
+async def test_argus_worker_waits_for_the_database(tmp_path, monkeypatch):
+    from argus.jobs import runner
+
+    tries: list[int] = []
+    real = runner._wait_for_database
+
+    class Refused:
+        def __init__(self, *_args, **_kwargs):
+            self.engine = self
+
+        def connect(self):
+            tries.append(1)
+            raise ConnectionRefusedError("the database is still starting")
+
+        async def dispose(self):
+            return None
+
+    monkeypatch.setenv("ARGUS_MIGRATE_WAIT_SECONDS", "0")
+    monkeypatch.setattr("argus.storage.Database", Refused)
+    monkeypatch.setattr(runner.asyncio, "sleep", lambda _s: asyncio.sleep(0))
+    with pytest.raises(ConnectionRefusedError):  # gives up after ARGUS_MIGRATE_WAIT_SECONDS
+        await real(asyncio.Event())
+    assert tries == [1]
+    stop = asyncio.Event()
+    stop.set()
+    await real(stop)  # asked to stop while waiting: returns at once
+    assert tries == [1]

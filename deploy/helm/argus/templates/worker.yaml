@@ -37,6 +37,22 @@ spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.migrations.enabled }}
+      initContainers:
+        # Waits for the database and brings its schema up to date before this pod starts (as on the web
+        # pods; the migration holds an advisory lock, so it runs once however many pods start together).
+        - name: migrate
+          image: {{ include "argus.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["argus", "--migrate"]
+          env: {{- include "argus.databaseEnv" . | nindent 12 }}
+          securityContext: {{- include "argus.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      {{- end }}
       containers:
         - name: worker
           image: {{ include "argus.image" . }}
