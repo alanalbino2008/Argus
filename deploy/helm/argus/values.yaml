@@ -267,8 +267,11 @@ pageIndex:
 # 1.218.0: local copies of open registers, imported by the scheduler and compared at each refresh. A list of
 # gleif, companies_house, psc, sec. In the database: gleif about 3 GB, companies_house 5 GB, psc 10 GB; sec needs
 # config.secUserAgent. Downloads wait in downloadDir (default: the pod's temp folder; give it room: up to 2.5 GB).
+# 1.219.0: geonames (towns, for matching places across languages) is never downloaded: GeoNames' robots.txt asks
+# robots not to. Save cities1000.zip and admin1CodesASCII.txt into a volume and give its path as geonamesFiles.
 registers:
   enabled: []
+  geonamesFiles: ""
   refreshDays: 7
   changesKeepDays: 730
   downloadDir: ""

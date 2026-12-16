@@ -34,6 +34,7 @@ from argus.api.opsec_routes import route_for
 from argus.api.playbook_routes import RUNS, ScanFn, _available
 from argus.core.models import EntityType, ScanConfig
 from argus.evidence.capture import CaptureError, capture_upload, capture_url
+from argus.intel import gazetteer
 from argus.intel import review as R
 from argus.intel import subjects as S
 from argus.intel.avatars import fingerprint
@@ -719,6 +720,11 @@ class SubjectRun:
             except Exception as exc:  # one search failing never stops the others
                 logger.exception("Subject run %s search failed", self.run_id)
                 status, detail, found = "failed", f"{type(exc).__name__}: {exc}"[:300], []
+            if found:
+                try:  # the town each record gives, as one place (1.219.0: needs GeoNames loaded)
+                    await gazetteer.tag(found)
+                except Exception:
+                    logger.exception("Subject run %s: places not resolved", self.run_id)
 
             def record(row: SubjectRow, data: dict[str, Any], index: int = index, step: dict[str, Any] = step,
                        status: str = status, detail: str = detail, found: list = found) -> None:  # fmt: skip

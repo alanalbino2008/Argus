@@ -589,7 +589,13 @@ class Settings(BaseSettings):
     registers: str = Field(
         default="",
         description="Local copies of open registers to import and keep current, comma-separated: gleif, "
-        "companies_house, psc, sec ('' = none). In the database: GLEIF about 3 GB, Companies House 5 GB, PSC 10 GB",
+        "companies_house, psc, sec, geonames ('' = none). In the database: GLEIF about 3 GB, Companies House 5 GB, "
+        "PSC 10 GB, GeoNames (cities1000) about 0.5 GB",
+    )
+    geonames_files: str | None = Field(
+        default=None,
+        description="The folder holding the GeoNames files you saved (cities1000.zip and admin1CodesASCII.txt): "
+        "Argus never downloads them, as GeoNames asks robots not to. Default: ARGUS_REGISTER_FILES",
     )
     register_refresh_days: int = Field(default=7, ge=1, le=90, description="Days between register imports")
     register_files: str | None = Field(

@@ -34,7 +34,9 @@ from sqlalchemy import and_, or_, select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from argus.api.deps import WorkspaceContext, audit, in_workspace
+from argus.collect import local
 from argus.core.models import EntityType
+from argus.intel import gazetteer
 from argus.intel.query import QueryError
 from argus.knowledge import access, aql, changes, matching, review
 from argus.security.auth import Role
@@ -96,7 +98,8 @@ async def index() -> dict[str, Any]:
             "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities",
             "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query",
             "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns",
-            "index": f"{PREFIX}/index", "registers": f"{PREFIX}/registers"},
+            "index": f"{PREFIX}/index", "registers": f"{PREFIX}/registers",
+            "places": f"{PREFIX}/places"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -537,6 +540,15 @@ async def register_changes(request: Request, ws: WorkspaceContext = VIEWER,
         _register(request, register)
     items = await request.app.state.registers.changes(register=register, record_id=id, since=since, limit=limit)
     return {"items": items, "count": len(items)}
+
+
+# ---------------------------------------------------------------------------- places
+@router.get("/places")
+async def place_lookup(request: Request, ws: WorkspaceContext = VIEWER,
+                       q: str = Query(..., min_length=2, max_length=300, description="A place as written")) -> dict[str, Any]:  # fmt: skip
+    """A place as Argus reads it (1.219.0): the town, region and country, and with GeoNames loaded the one place
+    it most likely is, with its position and the other places of that name. Answered here: nothing is sent out."""
+    return {"place": (await gazetteer.resolve(q)).public(), "gazetteer": local.ready("geonames") is not None}
 
 
 # ---------------------------------------------------------------------------- problem details

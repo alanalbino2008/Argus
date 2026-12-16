@@ -796,6 +796,11 @@ the addresses published on a website) and it follows the money.
   was added, changed or removed, field by field). Scans read the copy first and the API only for the rest, so
   Companies House works without a key for companies and owners. Off by default (`ARGUS_REGISTERS`)
   ([`docs/explained/213-register-copies.md`](docs/explained/213-register-copies.md)).
+- **Places, the same in any language**: "München, Bayern" and "Munich, Germany" are one town. Country names in
+  about 20 languages and the US states are built in. A GeoNames copy you save yourself (Argus never downloads it)
+  resolves towns by their names in other languages. Records naming the same town back each other up, and "Find on
+  map" places towns without the outside geocoder. GeoNames is off by default (`ARGUS_REGISTERS=geonames`)
+  ([`docs/explained/214-gazetteer.md`](docs/explained/214-gazetteer.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -8,6 +8,9 @@ down. The registers also publish everything as free bulk files. Argus imports th
 * **Companies House PSC** (``companies_house_psc``): the people and companies with significant control of
   them. Open Government Licence v3.0. Separate, because it is large (about 15 million records).
 * **SEC EDGAR** (``sec``): the list of US-listed companies with their CIK, tickers and exchange. Public domain.
+* **GeoNames** (``geonames``, 1.219.0): towns and their names in other languages, for
+  :mod:`argus.intel.gazetteer`. CC BY 4.0. Only ever imported from files the operator saved: GeoNames' robots.txt
+  asks robots not to fetch its downloads.
 
 Each import is compared with the last: records added, changed (with the fields before and after) and removed
 are kept as changes, so "when did this company's registered office move?" has an answer. A file with far fewer
@@ -38,6 +41,8 @@ import aiohttp
 from sqlalchemy import delete, func, insert, select, update
 
 from argus import __version__
+from argus.intel import gazetteer
+from argus.intel.gazetteer import place_key
 from argus.intel.names import company_tokens, person_tokens
 from argus.storage.db import Database, RegisterChangeRow, RegisterImportRow, RegisterRecordRow
 
@@ -65,8 +70,20 @@ REGISTERS: dict[str, dict[str, str]] = {
     "sec": {"title": "SEC EDGAR company list", "publisher": "US Securities and Exchange Commission",
             "licence": "Public domain", "url": "https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data",
             "setting": "sec"},
+    "geonames": {"title": "GeoNames places", "publisher": "GeoNames", "licence": "CC BY 4.0",
+                 "url": "https://www.geonames.org/", "setting": "geonames"},
+    "geonames_names": {"title": "GeoNames place names in other languages", "publisher": "GeoNames",
+                       "licence": "CC BY 4.0", "url": "https://www.geonames.org/", "setting": "geonames"},
 }  # fmt: skip
-SETTING_NAMES = {"gleif", "companies_house", "psc", "sec"}
+SETTING_NAMES = {"gleif", "companies_house", "psc", "sec", "geonames"}
+PLACES = ("geonames", "geonames_names")
+# Never downloaded: GeoNames' robots.txt asks robots not to fetch its downloads, so the operator saves the files.
+FOLDER_ONLY = {
+    "geonames": "GeoNames asks robots not to fetch its downloads: save cities1000.zip (or cities500, cities5000, "
+                "cities15000) and admin1CodesASCII.txt from https://download.geonames.org/export/dump/ into "
+                "the folder in ARGUS_GEONAMES_FILES",
+}  # fmt: skip
+FOLDER_ONLY["geonames_names"] = FOLDER_ONLY["geonames"]
 
 
 @dataclass
@@ -76,10 +93,17 @@ class Rec:
     data: dict[str, Any]
     link_id: str = ""
     person: bool = False  # the name is a person's (PSC), keyed as one
+    place: bool = False  # the name is a place's: every word counts ("The Hague", "Sankt Gallen")
 
 
-def name_key(name: str, *, person: bool = False) -> str:
+def name_key(name: str, *, person: bool = False, place: bool = False) -> str:
+    if place:
+        return place_key(name)
     return " ".join(person_tokens(name) if person else company_tokens(name))[:200]
+
+
+def _key(rec: Rec) -> str:
+    return name_key(rec.name, person=rec.person, place=rec.place) if rec.name else ""
 
 
 def _digest(rec: Rec) -> str:
@@ -274,9 +298,80 @@ def parse_sec(paths: list[Path]) -> Iterator[Rec]:
         yield Rec(cik, company["name"], _clean(company))
 
 
+MAX_ALIASES = 40  # other names kept per place (London has hundreds, mostly in scripts nobody searches)
+
+
+def _geonames_rows(paths: list[Path]) -> tuple[dict[str, str], Iterator[list[str]]]:
+    """The region names (admin1CodesASCII.txt) and the rows of the cities files (tab-separated, no header)."""
+    regions: dict[str, str] = {}
+    for path in paths:
+        if path.name.lower().startswith("admin1"):
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                cols = line.split("\t")
+                if len(cols) >= 2 and "." in cols[0]:
+                    regions[cols[0]] = cols[1].strip()
+
+    def rows() -> Iterator[list[str]]:
+        cities = [p for p in paths if not p.name.lower().startswith(("admin1", "readme"))]
+        for text in _members(cities, (".txt",)):
+            for line in text:
+                cols = line.rstrip("\r\n").split("\t")
+                if len(cols) >= 15 and cols[0].isdigit() and cols[6] == "P":  # populated places only
+                    yield cols
+
+    return regions, rows()
+
+
+def _place(cols: list[str], regions: dict[str, str]) -> dict[str, Any]:
+    country, admin1 = cols[8].strip().upper(), cols[10].strip()
+    try:
+        population = int(cols[14] or 0)
+    except ValueError:
+        population = 0
+    lat: float | None
+    lon: float | None
+    try:
+        lat, lon = round(float(cols[4]), 4), round(float(cols[5]), 4)
+    except ValueError:
+        lat = lon = None
+    return _clean({"ascii": cols[2].strip(), "country": country, "admin1": admin1,
+                   "region": regions.get(f"{country}.{admin1}", ""), "population": population, "lat": lat,
+                   "lon": lon, "feature": cols[7].strip(), "timezone": cols[17].strip() if len(cols) > 17 else ""})  # fmt: skip
+
+
+def parse_geonames(paths: list[Path]) -> Iterator[Rec]:
+    """cities1000.txt and friends (the GeoNames table, tab-separated) with admin1CodesASCII.txt for region names."""
+    regions, rows = _geonames_rows(paths)
+    for cols in rows:
+        if cols[1].strip():
+            yield Rec(cols[0], cols[1].strip(), _place(cols, regions), place=True)
+
+
+def parse_geonames_names(paths: list[Path]) -> Iterator[Rec]:
+    """Each place's other names ("München", "Monaco di Baviera", "Munich"), linked to the place, with enough of it
+    (country, region, population) to choose between towns of the same name without a second lookup."""
+    regions, rows = _geonames_rows(paths)
+    for cols in rows:
+        own = {place_key(cols[1]), place_key(cols[2])}
+        place = _place(cols, regions)
+        summary: dict[str, Any] = {k: place[k] for k in ("country", "admin1", "region", "population") if k in place}
+        seen: set[str] = set()
+        for alias in cols[3].split(","):
+            alias = alias.strip()
+            key = place_key(alias)
+            if len(key) < 2 or key in own or key in seen or (alias.isupper() and len(alias) <= 4):
+                continue  # its own name, a repeat, or a code (LON, NYC): not a name people write
+            seen.add(key)
+            digest = hashlib.md5(key.encode(), usedforsecurity=False).hexdigest()[:12]
+            yield Rec(f"{cols[0]}/{digest}", alias[:200], {"place": cols[0], **summary}, link_id=cols[0], place=True)
+            if len(seen) >= MAX_ALIASES:
+                break
+
+
 PARSERS: dict[str, Callable[[list[Path]], Iterator[Rec]]] = {
     "gleif": parse_gleif, "gleif_parents": parse_gleif_parents, "companies_house": parse_companies_house,
-    "companies_house_psc": parse_psc, "sec": parse_sec,
+    "companies_house_psc": parse_psc, "sec": parse_sec, "geonames": parse_geonames,
+    "geonames_names": parse_geonames_names,
 }  # fmt: skip
 # Saved copies in ARGUS_REGISTER_FILES, by register.
 SAVED = {
@@ -285,6 +380,8 @@ SAVED = {
     "companies_house": ("BasicCompanyData*.zip", "BasicCompanyData*.csv"),
     "companies_house_psc": ("persons-with-significant-control-snapshot-*.zip", "psc-snapshot-*.zip"),
     "sec": ("company_tickers*.json",),
+    "geonames": ("cities*.zip", "cities*.txt", "admin1CodesASCII.txt"),
+    "geonames_names": ("cities*.zip", "cities*.txt", "admin1CodesASCII.txt"),
 }
 
 
@@ -361,7 +458,7 @@ class RegisterStore:
         if record_id:
             query = query.where(RegisterRecordRow.record_id == record_id.strip())
         elif name:
-            key = name_key(name, person=register == "companies_house_psc")
+            key = name_key(name, person=register == "companies_house_psc", place=register in PLACES)
             if not key:
                 return []
             query = query.where(RegisterRecordRow.name_key == key)
@@ -459,6 +556,8 @@ class RegisterStore:
             raise
         await self._finish(import_id, "ok", counts, "")
         self._ready[register] = {"version": version, "at": self.clock()}
+        if register in PLACES:
+            gazetteer.forget()
         logger.info("Register %s imported (%s): %s", register, version, counts)
         return {"import_id": import_id, **counts}
 
@@ -490,7 +589,7 @@ class RegisterStore:
             if fresh:
                 await s.execute(insert(RegisterRecordRow), [
                     {"register": register, "record_id": rec.record_id, "name": rec.name[:500],
-                     "name_key": name_key(rec.name, person=rec.person) if rec.name else "", "link_id": rec.link_id[:100],
+                     "name_key": _key(rec), "link_id": rec.link_id[:100],
                      "data": rec.data, "digest": digest, "import_id": import_id, "first_seen": now, "changed_at": now,
                      "removed_at": None} for rec, digest in fresh])  # fmt: skip
                 counts["added"] += len(fresh)
@@ -513,7 +612,7 @@ class RegisterStore:
                 for rec, digest, restored in changed:
                     row = before[rec.record_id]
                     fields = _diff({"name": row.name, **row.data}, {"name": rec.name, **rec.data})
-                    row.name, row.name_key = rec.name[:500], name_key(rec.name, person=rec.person) if rec.name else ""
+                    row.name, row.name_key = rec.name[:500], _key(rec)
                     row.link_id, row.data, row.digest = rec.link_id[:100], rec.data, digest
                     row.import_id, row.changed_at, row.removed_at = import_id, now, None
                     s.add(RegisterChangeRow(register=register, record_id=rec.record_id, link_id=rec.link_id[:100],
@@ -611,8 +710,13 @@ class RegisterStore:
             return [(s.sec_tickers_url, "")]
         raise ValueError(register)
 
+    def _folder(self, register: str) -> str | None:
+        if register in PLACES:
+            return getattr(self.settings, "geonames_files", None) or self.settings.register_files
+        return self.settings.register_files
+
     def _saved(self, register: str) -> list[Path]:
-        folder = Path(self.settings.register_files)
+        folder = Path(self._folder(register) or ".")
         found: set[Path] = set()
         for pattern in SAVED[register]:
             found.update(p for p in folder.glob(pattern) if p.is_file())
@@ -623,18 +727,20 @@ class RegisterStore:
         async with self._lock:
             last = await self._last_good(register)
             parser = PARSERS[register]
-            if self.settings.register_files:
+            folder = self._folder(register)
+            if folder:
                 paths = self._saved(register)
-                if not paths:
-                    await self._note(
-                        register, "failed", "", self.settings.register_files, "no saved copy in the folder"
-                    )
+                if not [p for p in paths if not p.name.lower().startswith("admin1")]:
+                    await self._note(register, "failed", "", folder, "no saved copy in the folder")
                     return {"status": "failed", "error": "no saved copy in the folder"}
                 version = ", ".join(f"{p.name} ({p.stat().st_size:,} bytes)" for p in paths)
                 if last == version and not force:
                     await self._note(register, "unchanged", version, "folder")
                     return {"status": "unchanged"}
                 return await self.import_records(register, parser(paths), version=version, source="folder")
+            if register in FOLDER_ONLY:
+                await self._note(register, "failed", "", "", FOLDER_ONLY[register])
+                return {"status": "failed", "error": FOLDER_ONLY[register]}
             if register == "sec" and not self.settings.sec_user_agent:
                 await self._note(register, "failed", "", "", "the SEC asks for ARGUS_SEC_USER_AGENT")
                 return {"status": "failed", "error": "the SEC asks for ARGUS_SEC_USER_AGENT"}

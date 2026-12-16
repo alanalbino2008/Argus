@@ -25,8 +25,10 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from argus.api.case_routes import _case, _repo
 from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.api.opsec_routes import route_for
+from argus.collect import local
 from argus.core.http import DEFAULT_USER_AGENT
 from argus.evidence.inspect import photo_facts
+from argus.intel import gazetteer
 from argus.intel.account_watch import client
 from argus.intel.fact_timeline import case_facts
 from argus.intel.places import build_places, build_timeline, kml, timeline_csv
@@ -155,7 +157,7 @@ async def case_places(case_id: str, request: Request, ws: WorkspaceContext = VIE
     places = build_places(await repo.items(case_id), await _photos_of(request, await repo.captures(case_id)))
     settings = request.app.state.settings
     return {**places, "tiles": bool(settings.map_tile_url), "attribution": settings.map_attribution,
-            "geocoding": bool(settings.geocoder_url)}  # fmt: skip
+            "geocoding": bool(settings.geocoder_url) or local.ready("geonames") is not None}  # fmt: skip
 
 
 @router.get("/cases/{case_id}/places.kml")
@@ -193,15 +195,26 @@ async def _spaced() -> None:
 
 @router.post("/cases/{case_id}/items/{item_id}/geocode")
 async def geocode_item(case_id: str, item_id: str, request: Request, ws: WorkspaceContext = ANALYST):
-    """Look up an address's position (sends the address to the geocoder, through the case's route)."""
+    """Look up an address's position. A town ("Akron, Ohio") is placed from the local GeoNames copy when it is
+    loaded, and nothing leaves the server; anything else is sent to the geocoder, through the case's route."""
     case = await _case(request, ws, case_id)
     settings = request.app.state.settings
-    if not settings.geocoder_url:
-        raise HTTPException(status_code=409, detail="Address look-up is switched off on this server")
     item = await _repo(request).get_item(item_id, case_id)
     if item is None or item["kind"] != "entity":
         raise HTTPException(status_code=404, detail="Entity not found")
     query = str((item["data"] or {}).get("value") or item["title"]).strip()[:300]
+    place = await gazetteer.resolve(query) if local.ready("geonames") is not None else None
+    if place is not None and place.id and place.certain and place.lat is not None:
+        data = dict(item["data"] or {})
+        data["attributes"] = {**(data.get("attributes") or {}), "lat": str(place.lat), "lon": str(place.lon),
+                              "geocoded_name": place.label, "geocoded_by": "gazetteer", "place": place.id,
+                              "credit": gazetteer.CREDIT}  # fmt: skip
+        updated = await _repo(request).update_item(item_id, case_id, data=data)
+        await audit(request, ws.principal, "case.geocode", case_id,
+                    details={"item": item_id, "route": "none (local gazetteer)", "place": place.id})  # fmt: skip
+        return updated
+    if not settings.geocoder_url:
+        raise HTTPException(status_code=409, detail="Address look-up is switched off on this server")
     route = route_for(settings, case, None)  # an anonymous case refuses to look up directly
     await _spaced()
     try:

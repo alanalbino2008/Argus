@@ -546,6 +546,13 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Gazetteer (1.219.0).** Built-in country and US state names need nothing. For towns, save GeoNames'
+`cities1000.zip` and `admin1CodesASCII.txt` (https://download.geonames.org/export/dump/) by hand into a folder the
+server can read. Set `ARGUS_GEONAMES_FILES` to it (Helm: `registers.geonamesFiles`, on a mounted volume) and add
+`geonames` to `ARGUS_REGISTERS`. Argus never downloads these files, as GeoNames' robots.txt asks. Without them, the
+import fails with instructions in Owner console → Data sources → Register copies. Plan about 0.55 GB in the
+database and two minutes for the first import. To update, replace the files; the next pass imports them.
+
 **Register copies (1.218.0).** Off by default; `ARGUS_REGISTERS=gleif,companies_house,psc,sec` (Helm:
 `registers.enabled`) turns on the ones you list. Plan the database for them: about 3 GB for `gleif`, 5 GB for
 `companies_house` and 10 GB for `psc`, indexes included, and the same again in temporary space while a file is

@@ -78,6 +78,9 @@ data:
   {{- with .Values.registers.downloadDir }}
   ARGUS_REGISTER_DOWNLOAD_DIR: {{ . | quote }}
   {{- end }}
+  {{- with .Values.registers.geonamesFiles }}
+  ARGUS_GEONAMES_FILES: {{ . | quote }}
+  {{- end }}
   {{- with .Values.ctFollower.contact }}
   ARGUS_CT_CONTACT: {{ . | quote }}
   {{- end }}

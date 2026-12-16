@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.219.0] — Places, the same in any language
+
+### Added
+- **Gazetteer** (`argus/intel/gazetteer.py`): reads "town, region, country" with country names in about 20
+  languages, common short forms (UK, USA, England) and the US states built in. Where a part could be a US state or
+  a country (Georgia, DE, CA), both readings are kept, the state first.
+- **GeoNames copy** (`ARGUS_REGISTERS=geonames`, off by default): the operator saves `cities1000.zip` and
+  `admin1CodesASCII.txt` into `ARGUS_GEONAMES_FILES` (default: `ARGUS_REGISTER_FILES`), and the scheduler imports
+  them as two registers, `geonames` (towns) and `geonames_names` (up to 40 other names each). Argus never
+  downloads them: GeoNames' robots.txt asks robots not to. Data © GeoNames, CC BY 4.0, credited wherever it is
+  shown.
+- **Person search:** records found with a "town, region or country" location are given the GeoNames place they
+  resolve to (`facts.place`). Records from independent sources naming the same place back each other up, whatever
+  the language ("München, Bayern" and "Munich, Germany").
+- **Case map:** "Find on map" places a town from the GeoNames copy without sending it to the geocoder (audit route
+  "none (local gazetteer)"). Street addresses still use the geocoder.
+- **API:** `GET /api/v2/places?q=`.
+- **Helm:** `registers.geonamesFiles`.
+
 ## [1.218.0] — Local copies of open registers
 
 ### Added

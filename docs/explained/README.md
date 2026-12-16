@@ -212,3 +212,4 @@ designed that way, and how it was tested. Newest last.
 | 211 | [The Argus Index: search every page you captured](211-argus-index.md) |
 | 212 | [Four more sanctions lists: the EU, Canada, Switzerland and Australia](212-more-sanctions-lists.md) |
 | 213 | [Local copies of open registers](213-register-copies.md) |
+| 214 | [Places, the same in any language](214-gazetteer.md) |
