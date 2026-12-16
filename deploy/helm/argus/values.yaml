@@ -154,6 +154,10 @@ config:
   sanctionsSdnUrl: https://www.treasury.gov/ofac/downloads/sdn.csv   # OFAC list; "" = off
   ukSanctionsUrl: https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.csv   # "" = off
   unSanctionsUrl: https://scsanctions.un.org/resources/xml/en/consolidated.xml   # "" = off
+  euSanctionsUrl: "https://webgate.ec.europa.eu/fsd/fsf/public/files/xmlFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw"   # "" = off
+  canadaSanctionsUrl: https://www.international.gc.ca/world-monde/assets/office_docs/international_relations-relations_internationales/sanctions/sema-lmes.xml   # "" = off
+  swissSanctionsUrl: "https://www.sesam.search.admin.ch/sesam-search-web/pages/downloadXmlGesamtliste.xhtml?lang=en&action=downloadXmlGesamtlisteAction"   # SECO, about 50 MB; "" = off
+  australiaSanctionsUrl: https://www.dfat.gov.au/sites/default/files/regulation8_consolidated.xlsx   # DFAT; "" = off
   secUserAgent: ""               # "Organisation contact@email": the SEC requires it; "" = EDGAR off
   ownerEmail: ""                 # your email: the only person who can open the owner console (account menu → Owner console)
   trialDays: 14

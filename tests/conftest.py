@@ -32,6 +32,8 @@ def _no_live_username_catalog(monkeypatch):
     monkeypatch.setenv("ARGUS_SANCTIONS_SDN_URL", "")  # nor the sanctions lists
     monkeypatch.setenv("ARGUS_UK_SANCTIONS_URL", "")
     monkeypatch.setenv("ARGUS_UN_SANCTIONS_URL", "")
+    for name in ("EU", "CANADA", "SWISS", "AUSTRALIA"):
+        monkeypatch.setenv(f"ARGUS_{name}_SANCTIONS_URL", "")
     # "Run now" cooldowns would stop tests that run a watch several times; tests of the cooldown set it.
     monkeypatch.setenv("ARGUS_WATCH_RUN_COOLDOWN_SECONDS", "0")
     # Searches are spaced out to keep within the search plan's rate; tests of the spacing set it to 1.

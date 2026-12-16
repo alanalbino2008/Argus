@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.217.0] — Four more sanctions lists
+
+### Added
+- **EU, Canadian, Swiss and Australian sanctions lists** in sanctions screening, beside the US, UK and UN: the EU
+  Consolidated List, Canada's Consolidated Autonomous Sanctions List, SECO's Swiss list (people taken off it are
+  left out) and DFAT's Consolidated List (read from its Excel workbook). Each loads on its own, once a day.
+- **Credit for each list**: every match shows the publisher and licence and links to the publisher's page; the
+  same fields (`publisher`, `licence`, `source_url`) are in screening results, the dossier and the list status.
+- **Settings:** `ARGUS_EU_SANCTIONS_URL`, `ARGUS_CANADA_SANCTIONS_URL`, `ARGUS_SWISS_SANCTIONS_URL`,
+  `ARGUS_AUSTRALIA_SANCTIONS_URL` ("" turns one off). `ARGUS_SANCTIONS_FILE` folders also read
+  `eu-sanctions.xml`, `sema-lmes.xml`, `swiss-sanctions.xml` and `regulation8_consolidated.xlsx`. Helm:
+  `config.euSanctionsUrl`, `canadaSanctionsUrl`, `swissSanctionsUrl`, `australiaSanctionsUrl`.
+
 ## [1.216.0] — The Argus Index
 
 ### Added

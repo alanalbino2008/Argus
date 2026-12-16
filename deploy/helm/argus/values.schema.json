@@ -306,6 +306,18 @@
         "unSanctionsUrl": {
           "type": "string"
         },
+        "euSanctionsUrl": {
+          "type": "string"
+        },
+        "canadaSanctionsUrl": {
+          "type": "string"
+        },
+        "swissSanctionsUrl": {
+          "type": "string"
+        },
+        "australiaSanctionsUrl": {
+          "type": "string"
+        },
         "secUserAgent": {
           "type": "string"
         },

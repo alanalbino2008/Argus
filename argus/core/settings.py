@@ -446,6 +446,24 @@ class Settings(BaseSettings):
         default="https://scsanctions.un.org/resources/xml/en/consolidated.xml",
         description="UN Security Council Consolidated List (XML); '' = off",
     )
+    eu_sanctions_url: str = Field(
+        default="https://webgate.ec.europa.eu/fsd/fsf/public/files/xmlFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw",
+        description="The EU's consolidated financial sanctions list (XML, the public link the EU publishes); '' = off",
+    )
+    canada_sanctions_url: str = Field(
+        default="https://www.international.gc.ca/world-monde/assets/office_docs/international_relations-"
+        "relations_internationales/sanctions/sema-lmes.xml",
+        description="Canada's Consolidated Autonomous Sanctions List (XML); '' = off",
+    )
+    swiss_sanctions_url: str = Field(
+        default="https://www.sesam.search.admin.ch/sesam-search-web/pages/downloadXmlGesamtliste.xhtml"
+        "?lang=en&action=downloadXmlGesamtlisteAction",
+        description="Switzerland's sanctions list from SECO (XML, about 50 MB); '' = off",
+    )
+    australia_sanctions_url: str = Field(
+        default="https://www.dfat.gov.au/sites/default/files/regulation8_consolidated.xlsx",
+        description="Australia's Consolidated List from DFAT (Excel); '' = off",
+    )
     faa_registry_url: str = Field(
         default="",
         description="The FAA aircraft register download (https://registry.faa.gov/database/ReleasableAircraft.zip, "
@@ -457,7 +475,8 @@ class Settings(BaseSettings):
     sanctions_file: str | None = Field(
         default=None,
         description="A folder of saved sanctions files for offline use: sdn.csv, sdn_comments.csv, alt.csv, "
-        "UK-Sanctions-List.csv, consolidated.xml",
+        "UK-Sanctions-List.csv, consolidated.xml, eu-sanctions.xml, sema-lmes.xml, swiss-sanctions.xml, "
+        "regulation8_consolidated.xlsx",
     )
     map_tile_url: str = Field(
         default="https://tile.openstreetmap.org/{z}/{x}/{y}.png",

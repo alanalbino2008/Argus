@@ -210,3 +210,4 @@ designed that way, and how it was tested. Newest last.
 | 209 | [Reading the Certificate Transparency logs ourselves](209-ct-follower.md) |
 | 210 | [Our own DNS history](210-dns-history.md) |
 | 211 | [The Argus Index: search every page you captured](211-argus-index.md) |
+| 212 | [Four more sanctions lists: the EU, Canada, Switzerland and Australia](212-more-sanctions-lists.md) |

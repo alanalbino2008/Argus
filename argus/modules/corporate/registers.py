@@ -295,7 +295,7 @@ def differences(known: dict[str, Any], listed: dict[str, str]) -> list[str]:
 
 class SanctionsScreenModule(BaseModule):
     name = "sanctions_screen"
-    description = "Screens people and companies against the US (OFAC), UK and UN sanctions lists by name"
+    description = "Screens people and companies against the US (OFAC), UK, UN, EU, Canadian, Swiss and Australian sanctions lists by name"
     supported_entity_types: ClassVar[list[EntityType]] = [EntityType.PERSON, EntityType.ORGANIZATION]
     third_party_safe = True
     attack_techniques = ("T1593",)

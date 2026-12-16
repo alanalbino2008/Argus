@@ -97,7 +97,8 @@ def lists_folder(tmp_path, monkeypatch):
 
 async def test_screening_people_and_companies(lists_folder):
     await watchlists.load(FakeSession({}))
-    assert watchlists.status()["sources"]["UN Consolidated List"] == {"status": "ok", "listings": 2}
+    un = watchlists.status()["sources"]["UN Consolidated List"]
+    assert (un["status"], un["listings"], un["publisher"]) == ("ok", 2, "United Nations Security Council")
     putin = watchlists.screen("Vladimir Putin", kind="person")
     assert {m["list"] for m in putin} == {"US OFAC SDN", "UK Sanctions List"}
     assert putin[0]["details"]["Date of birth"] and putin[0]["score"] >= 0.95

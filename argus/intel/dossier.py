@@ -63,7 +63,8 @@ def _graph_facts(graphs: list[tuple[str, str, Any]], names: set[str], kind: str)
                 if md.get(key) and key not in facts:
                     facts[key] = md[key]
             sanctions += [{"list": s.get("list"), "name": s.get("name"), "score": s.get("score"),
-                           "conflicts": s.get("conflicts") or []} for s in md.get("sanction_matches") or []]  # fmt: skip
+                           "conflicts": s.get("conflicts") or [], "publisher": s.get("publisher", ""),
+                           "licence": s.get("licence", "")} for s in md.get("sanction_matches") or []]  # fmt: skip
             leaks += [{"name": h.get("name"), "url": h.get("url")} for h in md.get("offshore_leaks") or []]
             notices += [{"type": n.get("type"), "date": n.get("date"), "url": n.get("url"),
                          "match": md.get("insolvency_notice_match")} for n in md.get("insolvency_notices") or []]  # fmt: skip

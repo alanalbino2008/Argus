@@ -841,7 +841,7 @@ function walletBlock(entity) {
   </div>`;
 }
 
-const ext = (url, text) => html`<a href="${url}" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer">${text} ↗</a>`;
+const ext = (url, text) => html`<a href="${url}" style="text-decoration:underline" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer">${text} ↗</a>`;
 const kvRows = (rows) => html`<dl class="kv">${rows.filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length)).map(([k, v]) => html`<dt>${k}</dt><dd>${Array.isArray(v) ? v.join(", ") : v}</dd>`)}</dl>`;
 
 /** Sanctions name matches and Offshore Leaks hits: shown on people and companies alike. */
@@ -852,7 +852,8 @@ function screeningBlock(md) {
       <div class="callout warn" style="margin-bottom:8px">${ico("alert")}<span>A similar name appears on a sanctions list. A similar name is not the same person: compare the dates of birth, nationality and other details before relying on it.</span></div>
       ${md.sanction_matches.map((m) => html`<div class="list-row"><span class="pill ${m.score >= 0.97 ? "critical" : "warn"}">${Math.round(m.score * 100)}%</span>
         <div class="list-main"><div class="list-title">${m.matched_name}${m.matched_name !== m.name ? html` <span class="muted">(alias of ${m.name})</span>` : ""}</div>
-        <div class="list-sub">${m.list}${m.programs?.length ? ` · ${m.programs.join(", ")}` : ""}${Object.entries(m.details || {}).map(([k, v]) => ` · ${k}: ${v}`).join("")}</div>
+        <div class="list-sub">${m.source_url ? ext(m.source_url, m.list) : m.list}${m.programs?.length ? ` · ${m.programs.join(", ")}` : ""}${Object.entries(m.details || {}).map(([k, v]) => ` · ${k}: ${v}`).join("")}</div>
+        ${m.publisher ? html`<div class="muted small">Data: ${m.publisher}${m.licence ? `, ${m.licence}` : ""}</div>` : ""}
         ${m.conflicts?.length ? html`<div class="small" style="margin-top:4px;color:var(--ok-text)">${ico("check")} Probably a different person: ${m.conflicts.join("; ")}</div>` : ""}</div></div>`)}</div>`);
   }
   if (md.matched_person) {

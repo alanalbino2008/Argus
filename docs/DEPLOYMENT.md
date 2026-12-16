@@ -546,6 +546,14 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**More sanctions lists (1.217.0).** On by default, like the US, UK and UN lists. The server now also downloads,
+once a day, from `webgate.ec.europa.eu` (EU), `www.international.gc.ca` (Canada), `www.sesam.search.admin.ch`
+(Switzerland, about 50 MB) and `www.dfat.gov.au` (Australia): allow those hosts through an egress proxy or
+firewall, or set a list's URL to "" to turn it off. Reading all seven peaks at about 130 MB of memory in each process
+that screens. Offline installs: add `eu-sanctions.xml`, `sema-lmes.xml`, `swiss-sanctions.xml` and
+`regulation8_consolidated.xlsx` to the `ARGUS_SANCTIONS_FILE` folder; a missing file turns that list off. No
+migration.
+
 **Argus Index (1.216.0).** Off by default; `ARGUS_PAGE_INDEX=true` (Helm: `pageIndex.enabled`) turns it on. The
 process holding the scheduler lease reads each capture's text once, 25 at a time, starting with every capture made
 before it was turned on, so the first pass on a large evidence store takes a while (and reads evidence from object

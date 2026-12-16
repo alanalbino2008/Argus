@@ -26,6 +26,10 @@ data:
   ARGUS_SANCTIONS_SDN_URL: {{ .Values.config.sanctionsSdnUrl | quote }}
   ARGUS_UK_SANCTIONS_URL: {{ .Values.config.ukSanctionsUrl | quote }}
   ARGUS_UN_SANCTIONS_URL: {{ .Values.config.unSanctionsUrl | quote }}
+  ARGUS_EU_SANCTIONS_URL: {{ .Values.config.euSanctionsUrl | quote }}
+  ARGUS_CANADA_SANCTIONS_URL: {{ .Values.config.canadaSanctionsUrl | quote }}
+  ARGUS_SWISS_SANCTIONS_URL: {{ .Values.config.swissSanctionsUrl | quote }}
+  ARGUS_AUSTRALIA_SANCTIONS_URL: {{ .Values.config.australiaSanctionsUrl | quote }}
   ARGUS_SEC_USER_AGENT: {{ .Values.config.secUserAgent | quote }}
   ARGUS_OWNER_EMAIL: {{ .Values.config.ownerEmail | default "" | quote }}
   ARGUS_TRIAL_DAYS: {{ .Values.config.trialDays | quote }}

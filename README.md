@@ -437,7 +437,7 @@ the addresses published on a website) and it follows the money.
   company each director runs.
 - **The global LEI register**: legal identity and parent companies up to the ultimate owner.
 - **SEC filings** for US-listed companies.
-- **US, UK and UN sanctions lists**, matched by name with a score. Argus points out when the date
+- **US, UK, UN, EU, Canadian, Swiss and Australian sanctions lists**, matched by name with a score. Argus points out when the date
   of birth or nationality shows it is probably a different person.
 - **ICIJ Offshore Leaks** (Panama, Paradise and Pandora Papers).
 - Premium sources come through **Argus Connect**: no keys needed, paid for in **Argus credits**
@@ -788,6 +788,9 @@ the addresses published on a website) and it follows the money.
   -left-out words; see one address's history (what changed between captures) and export its captures as one WARC
   file. Restricted cases stay private; off by default (`ARGUS_PAGE_INDEX=true`)
   ([`docs/explained/211-argus-index.md`](docs/explained/211-argus-index.md)).
+- **Seven sanctions lists**: the EU, Canadian, Swiss and Australian lists join the US, UK and UN, straight from
+  each government's file, with the publisher and licence shown under every match
+  ([`docs/explained/212-more-sanctions-lists.md`](docs/explained/212-more-sanctions-lists.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
@@ -983,7 +986,7 @@ Argus ships **57 collector modules**. *Active* modules connect to the target's o
 | **`political_donations`** *(FEC key optional: ARGUS_FEC_API_KEY)* | `PERSON` | Political donations by name: US FEC (town, employer, occupation) and UK Electoral Commission (free) |
 | **`patents_trademarks`** *(keys optional: ARGUS_PATENTSVIEW_API_KEY, ARGUS_LENS_API_KEY)* | `PERSON` | Patents by inventor name (town, assignee, co-inventors), and patents and trademarks through web search |
 | **`offshore_leaks`** | `PERSON, ORGANIZATION` | ICIJ Offshore Leaks Database (Panama, Paradise, Pandora Papers...): people and companies named |
-| **`sanctions_screen`** | `PERSON, ORGANIZATION` | Screens people and companies against the US (OFAC), UK and UN sanctions lists by name |
+| **`sanctions_screen`** | `PERSON, ORGANIZATION` | Screens people and companies against the US (OFAC), UK, UN, EU, Canadian, Swiss and Australian sanctions lists by name |
 
 **Legal records**
 
