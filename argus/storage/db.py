@@ -1339,6 +1339,19 @@ class LeaseRow(Base):
     info: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
+class CaseScanRow(Base):
+    """Which scans are in which cases (1.210.0), as plain ids: a case's scan items keep the scan's id inside their
+    encrypted details, where a query across the workspace can't reach it. Kept in step with the items (an item
+    removed takes its row with it); used to hide the scans of restricted cases from people who can't open them."""
+
+    __tablename__ = "case_scans"
+
+    item_id: Mapped[str] = mapped_column(String(32), ForeignKey("case_items.id", ondelete="CASCADE"), primary_key=True)
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    investigation_id: Mapped[str] = mapped_column(String(32), index=True)
+
+
 class KnowledgeKeyRow(Base):
     """A workspace's lookup key for its knowledge graph (1.208.0): random, sealed with the encryption key.
 

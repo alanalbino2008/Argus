@@ -1455,3 +1455,7 @@ details.fold .list-title { white-space: normal; overflow-wrap: anywhere; }
 .why:not(.agree):not(.conflict) { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
 a.why { text-decoration: none; }
 a.why:hover { text-decoration: underline; }
+
+/* "Seen in other scans" (1.210.0): the cases each scan is in, under it */
+.kg-cases { display: flex; flex-wrap: wrap; gap: 4px; margin: -2px 0 6px 8px; }
+.kg-cases .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

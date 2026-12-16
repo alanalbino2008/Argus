@@ -546,6 +546,11 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Across cases (1.210.0).** No new setting. Migration 0057 adds `case_scans`, which records which scans are in
+which cases. Each server fills it from existing cases the first time someone looks something up in the knowledge
+graph, which needs the case vault open (as it is for reading the cases). This takes a moment on a workspace with
+many cases.
+
 **Knowledge graph backfill (1.209.0).** No new setting. To add the scans from before the graph was turned on,
 first rehearse on a copy of the production database (a restored backup) with the production
 `ARGUS_ENCRYPTION_KEY`: `argus --knowledge-backfill` against the copy must end with "Every completed scan is

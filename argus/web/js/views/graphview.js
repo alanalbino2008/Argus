@@ -9,12 +9,13 @@ import { $, $$, dmy, formatDay, html, on, setHTML, timeAgo, toast } from "../dom
 import { ENTITY_TYPES, typeInfo } from "../icons.js";
 import * as graph from "../graph.js";
 import { isRunning, on as onState, state } from "../state.js";
-import { addEntityToCase } from "./cases.js";
+import { addEntityToCase, showCase } from "./cases.js";
 
 let actions;
 let selected = null;
 let pivotsFor = null;
 let pivots = [];
+let sightings = null; // from the knowledge graph (1.210.0): { scans, total }, or null while it is off
 // Argus Query Language: the last query, its result or error, the syntax help and link analysis.
 let query = { text: "", result: null, error: null, busy: false };
 let queryHelp = null;
@@ -167,6 +168,7 @@ export function initGraphView(appActions) {
   on($("#pane-details"), "click", "[data-select]", (_e, el) => graph.selectNode(el.dataset.select));
   on($("#pane-intel"), "click", "[data-select]", (_e, el) => graph.selectNode(el.dataset.select));
   on($("#pane-details"), "click", "[data-open]", (_e, el) => actions.open(el.dataset.open));
+  on($("#pane-details"), "click", "[data-show-case]", (_e, el) => showCase(el.dataset.showCase).catch((err) => toast(err.message, "error")));
   on($("#pane-details"), "click", "[data-path]", (_e, el) => actions.showPath(state.paths.paths[Number(el.dataset.path)]));
   on($("#graph-empty"), "click", "[data-action]", (_e, el) => actions[el.dataset.action]?.());
 
@@ -531,7 +533,14 @@ function humanKey(k) {
 async function loadPivots(entity) {
   pivotsFor = entity.id;
   pivots = [];
+  sightings = null;
   if (String(entity.value).length < 2) return;
+  try {
+    // The knowledge graph first: any spelling, with sources, dates and cases, and need-to-know.
+    const kg = await api.get(`/api/knowledge/sightings?type=${enc(entity.type)}&value=${enc(entity.value)}&investigation_id=${enc(state.investigation?.id || "")}`);
+    if (pivotsFor !== entity.id) return;
+    if (kg.enabled) { sightings = kg; renderDetails(); return; }
+  } catch { /* fall back to the search */ }
   try {
     const hits = await api.get(`/api/entities/search?q=${enc(entity.value)}&type=${enc(entity.type)}&limit=20`);
     if (pivotsFor !== entity.id) return;
@@ -575,9 +584,23 @@ function renderDetails() {
     ${meta.length ? html`<div class="section"><div class="section-title">Details</div><dl class="kv">${meta.map(([k, v]) => html`<dt>${humanKey(k)}</dt><dd>${formatValue(v)}</dd>`)}</dl></div>` : ""}
     ${neighbours.length ? html`<div class="section"><div class="section-title">Connected to</div>
       ${neighbours.map((n) => html`<div class="list-row clickable" data-select="${n.id}">${entityIcon(n.type)}<div class="list-main"><div class="list-title">${n.label}</div><div class="list-sub">${typeInfo(n.type).label}</div></div></div>`)}</div>` : ""}
-    <div class="section"><div class="section-title">Seen in other investigations</div>
+    ${sightings ? sightingsBlock(sightings) : html`<div class="section"><div class="section-title">Seen in other investigations</div>
       ${pivots.length ? pivots.map((h) => html`<div class="list-row clickable" data-open="${h.investigation_id}"><div class="list-main"><div class="list-title">${h.investigation_target}</div><div class="list-sub">${timeAgo(h.investigation_created_at)}</div></div>${ico("external")}</div>`)
-        : html`<p class="muted small">Not seen in any other investigation.</p>`}</div>`);
+        : html`<p class="muted small">Not seen in any other investigation.</p>`}</div>`}`);
+}
+
+/** "Seen in other scans", from the knowledge graph: each scan with its sources, when, and the cases it's in. */
+function sightingsBlock(found) {
+  const names = found.scans.some((x) => !x.shared);
+  return html`<div class="section"><div class="section-title">Seen in other scans${found.total ? ` (${found.total})` : ""}</div>
+    ${found.scans.length ? found.scans.map((x) => html`<div class="kg-sighting">
+        <div class="list-row clickable" data-open="${x.investigation_id}"><div class="list-main"><div class="list-title">${x.target}</div>
+          <div class="list-sub">${x.sources.map(humanSource).join(", ")} · ${x.first && x.last && x.first.slice(0, 10) !== x.last.slice(0, 10) ? `${formatDay(x.first)} – ${formatDay(x.last)}` : formatDay(x.last || x.first)}${x.shared ? "" : " · same name"}</div></div>${ico("external")}</div>
+        ${x.cases.length ? html`<div class="kg-cases">${x.cases.map((c) => html`<button class="btn sm ghost" data-show-case="${c.id}" title="Open the case">${ico(c.restricted ? "shield" : "report")}${c.title}</button>`)}</div>` : ""}
+      </div>`)
+      : html`<p class="muted small">Not seen in any other scan you can see.</p>`}
+    ${found.total > found.scans.length ? html`<p class="muted small">Showing the ${found.scans.length} most recent.</p>` : ""}
+    ${names ? html`<p class="muted small">"Same name": found under the same name, which isn't proof it's the same person or company.</p>` : ""}</div>`;
 }
 
 /** Purpose-built panels for profile facts, software lifecycle and CVE threat intelligence. */

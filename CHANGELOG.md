@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.210.0] — Across cases in the knowledge graph
+
+### Added
+- **Seen in other scans** (investigation graph → details), from the knowledge graph when it's on: the other
+  scans that found the value in any spelling, with their sources, dates and the cases they're in (click to open
+  the scan or the case). Names are marked "same name". While the graph is off, the panel keeps v1's search.
+- **Need-to-know in the knowledge graph:** a scan in a restricted case the reader isn't on is left out of every
+  answer. Anything only it found is "not found", and counts and dates come only from what the reader may see.
+  One restricted case is enough to hide a scan.
+- **API v2:** `GET /api/v2/entities` (in any spelling with `type` and `value`), `/api/v2/entities/{id}` (with
+  its scans and cases) and `/api/v2/entities/{id}/claims` (cursor pages, with the scan, its cases and the other
+  end of each link).
+- **`case_scans`:** which scans are in which cases, as plain ids (migration 0057). It's kept in step with the
+  cases' scan items, and filled from earlier cases the first time it's needed. Nothing is answered until then.
+
 ## [1.209.0] — Knowledge graph backfill
 
 ### Added

@@ -17,11 +17,19 @@ import secrets
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 
 from argus.evidence.capture import Capture, canonical, sha256
 from argus.security import vault
-from argus.storage.db import CaseItemRow, CaseRow, Database, EvidenceCaptureRow, EvidenceCustodyRow, EvidenceFileRow
+from argus.storage.db import (
+    CaseItemRow,
+    CaseRow,
+    CaseScanRow,
+    Database,
+    EvidenceCaptureRow,
+    EvidenceCustodyRow,
+    EvidenceFileRow,
+)
 from argus.storage.objects import EvidenceObjects, ObjectDamaged, ObjectStoreError
 
 GENESIS = "0" * 64
@@ -83,6 +91,15 @@ def _capture(row: EvidenceCaptureRow) -> dict[str, Any]:
 
 def custody_hash(prev: str, seq: int, at: str, by: str, action: str, detail: str, digest: str) -> str:
     return hashlib.sha256("|".join([prev, str(seq), at, by, action, detail, digest]).encode()).hexdigest()
+
+
+async def link_scan(s: Any, item: CaseItemRow, workspace_id: str) -> None:
+    """Record, as plain ids, which scan a case's scan item holds (1.210.0); see :class:`CaseScanRow`."""
+    await s.flush()  # the item first: the link refers to it
+    await s.execute(delete(CaseScanRow).where(CaseScanRow.item_id == item.id))
+    scan = str((item.data or {}).get("investigation_id") or "") if item.kind == "scan" else ""
+    if scan:
+        s.add(CaseScanRow(item_id=item.id, case_id=item.case_id, workspace_id=workspace_id, investigation_id=scan[:32]))
 
 
 def visible(case: CaseRow | dict[str, Any], who: str) -> bool:
@@ -217,6 +234,7 @@ class CaseRepository:
             case = await s.get(CaseRow, case_id)
             if case is not None:
                 case.updated_at = moment
+                await link_scan(s, row, case.workspace_id)
         return _item(row)
 
     async def items(self, case_id: str) -> list[dict[str, Any]]:
@@ -239,6 +257,10 @@ class CaseRepository:
                 if key in ITEM_FIELDS:
                     setattr(row, key, value)
             row.updated_at = _now()
+            if row.kind == "scan" and "data" in changes:
+                case = await s.get(CaseRow, case_id)
+                if case is not None:
+                    await link_scan(s, row, case.workspace_id)
             return _item(row)
 
     async def delete_item(self, item_id: str, case_id: str) -> bool:

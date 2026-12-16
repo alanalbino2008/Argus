@@ -97,6 +97,7 @@ from argus.api.fingerprint_watch_routes import router as fingerprint_watch_route
 from argus.api.import_routes import router as import_router
 from argus.api.inspect_routes import router as inspect_router
 from argus.api.integrity_routes import router as integrity_router
+from argus.api.knowledge_routes import router as knowledge_router
 from argus.api.legal_routes import router as legal_router
 from argus.api.map_routes import router as map_router
 from argus.api.monitor_routes import router as monitor_router
@@ -792,6 +793,7 @@ app.include_router(owner_console_router)
 app.include_router(analyst_router)
 app.include_router(query_router)
 app.include_router(annotation_router)
+app.include_router(knowledge_router)
 app.include_router(fingerprint_watch_router)
 app.include_router(brand_watch_router)
 app.include_router(taxii_router)

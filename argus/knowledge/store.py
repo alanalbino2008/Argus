@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import anyio
-from sqlalchemy import delete, exists, func, or_, select, true, update
+from sqlalchemy import and_, delete, exists, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -297,6 +297,108 @@ class KnowledgeGraph:
                     .order_by(KnowledgeClaimRow.retrieved_at))).all()  # fmt: skip
                 out.append({**_entity(row), "claims": [_claim(c) for c in claims]})
         return out
+
+    # ------------------------------------------------------------------ reading, with need-to-know (1.210.0)
+    # ``hidden`` is the set of scans the reader may not see (see :mod:`argus.knowledge.access`): their claims are
+    # left out of everything below, and an entity with no other claim is not found.
+
+    async def lookup_key(self, workspace_id: str, entity_type: str, value: str) -> str | None:
+        """The lookup hash for a value, or None when it has nothing to look up."""
+        normalised = normalise(entity_type, value)
+        return self.hash(await self.key(workspace_id), entity_type, normalised) if normalised else None
+
+    @staticmethod
+    def _seen_by(hidden: set[str]) -> Any:
+        c = KnowledgeClaimRow
+        return or_(c.investigation_id.is_(None), c.investigation_id.not_in(sorted(hidden))) if hidden else true()
+
+    async def summaries(self, workspace_id: str, hidden: set[str], *, entity_type: str | None = None,
+                        lookup: str | None = None, entity_id: str | None = None, limit: int = 50,
+                        after: tuple[datetime, str] | None = None) -> list[dict[str, Any]]:  # fmt: skip
+        """Entities with what the reader may see of them: ``claims`` and ``scans`` counted, ``first_seen`` and
+        ``last_seen`` from those claims alone. Most recently seen first; ``after`` is the (last_seen, id) of the
+        previous page's last entity."""
+        e, c = KnowledgeEntityRow, KnowledgeClaimRow
+        last = func.max(c.retrieved_at)
+        stmt = (select(e, func.count(c.id), func.count(func.distinct(c.investigation_id)), func.min(c.retrieved_at), last)
+                .join(c, or_(c.subject_id == e.id, c.object_id == e.id))
+                .where(e.workspace_id == workspace_id, self._seen_by(hidden))
+                .group_by(e.id).order_by(last.desc(), e.id.desc()).limit(limit))  # fmt: skip
+        if entity_type is not None:
+            stmt = stmt.where(e.type == entity_type)
+        if lookup is not None:
+            stmt = stmt.where(e.lookup == lookup)
+        if entity_id is not None:
+            stmt = stmt.where(e.id == entity_id)
+        if after is not None:
+            stmt = stmt.having(or_(last < after[0], and_(last == after[0], e.id < after[1])))
+        async with self.db.session() as s:
+            rows = (await s.execute(stmt)).all()
+        return [{**_entity(row), "claims": int(n), "scans": int(scans), "first_seen": _iso(first),
+                 "last_seen": _iso(latest), "_last": _aware(latest)} for row, n, scans, first, latest in rows]  # fmt: skip
+
+    async def claims_of(self, workspace_id: str, entity_id: str, hidden: set[str], *, limit: int = 50,
+                        after: tuple[datetime, str] | None = None) -> list[dict[str, Any]]:  # fmt: skip
+        """An entity's claims the reader may see, newest first, each with the entity at its other end (``other``)
+        for a link. ``after`` is the (retrieved_at, id) of the previous page's last claim."""
+        c = KnowledgeClaimRow
+        stmt = (select(c).where(c.workspace_id == workspace_id, or_(c.subject_id == entity_id, c.object_id == entity_id),
+                                self._seen_by(hidden))
+                .order_by(c.retrieved_at.desc(), c.id.desc()).limit(limit))  # fmt: skip
+        if after is not None:
+            stmt = stmt.where(or_(c.retrieved_at < after[0], and_(c.retrieved_at == after[0], c.id < after[1])))
+        async with self.db.session() as s:
+            rows = (await s.scalars(stmt)).all()
+            others = {cid for r in rows for cid in (r.subject_id, r.object_id) if cid and cid != entity_id}
+            linked = {o.id: o for o in (await s.scalars(select(KnowledgeEntityRow).where(
+                KnowledgeEntityRow.id.in_(sorted(others)), KnowledgeEntityRow.workspace_id == workspace_id))).all()}  # fmt: skip
+        out = []
+        for r in rows:
+            other_id = r.object_id if r.subject_id == entity_id else r.subject_id
+            other = linked.get(other_id) if other_id else None
+            out.append({**_claim(r), "direction": "out" if r.subject_id == entity_id else "in",
+                        "other": {"id": other.id, "type": other.type, "value": other.value, "label": other.label}
+                        if other else None, "_at": _aware(r.retrieved_at)})  # fmt: skip
+        return out
+
+    async def sightings(self, workspace_id: str, entity_type: str, value: str, hidden: set[str],
+                        *, limit: int = 500) -> list[dict[str, Any]]:  # fmt: skip
+        """Every scan the reader may see in which this value was found, most recent first: ``{investigation_id,
+        sources, first, last, claims, shared}``. ``shared`` is false for a name, found per scan: the same name
+        in two scans isn't necessarily the same person or company."""
+        lookup = await self.lookup_key(workspace_id, entity_type, value)
+        if lookup is None:
+            return []
+        e = KnowledgeEntityRow
+        return await self._sightings(workspace_id, hidden, and_(e.type == entity_type, e.lookup == lookup), limit)
+
+    async def sightings_of(self, workspace_id: str, entity_id: str, hidden: set[str],
+                           *, limit: int = 500) -> list[dict[str, Any]]:  # fmt: skip
+        """As :meth:`sightings`, for one entity."""
+        return await self._sightings(workspace_id, hidden, KnowledgeEntityRow.id == entity_id, limit)
+
+    async def _sightings(self, workspace_id: str, hidden: set[str], which: Any, limit: int) -> list[dict[str, Any]]:
+        e, c = KnowledgeEntityRow, KnowledgeClaimRow
+        stmt = (select(c.investigation_id, c.source_module, e.scope, func.count(c.id), func.min(c.retrieved_at),
+                       func.max(c.retrieved_at))
+                .join(e, or_(c.subject_id == e.id, c.object_id == e.id))
+                .where(e.workspace_id == workspace_id, which, c.investigation_id.is_not(None), self._seen_by(hidden))
+                .group_by(c.investigation_id, c.source_module, e.scope).limit(limit))  # fmt: skip
+        async with self.db.session() as s:
+            rows = (await s.execute(stmt)).all()
+        scans: dict[str, dict[str, Any]] = {}
+        for inv, source, scope, n, earliest, newest in rows:
+            first, latest = _aware(earliest), _aware(newest)
+            one = scans.setdefault(str(inv), {"investigation_id": inv, "sources": [], "claims": 0, "first": first,
+                                         "last": latest, "shared": not scope})  # fmt: skip
+            if source not in one["sources"]:
+                one["sources"].append(source)
+            one["claims"] += int(n)
+            one["first"] = min(one["first"], first) if one["first"] and first else one["first"] or first
+            one["last"] = max(one["last"], latest) if one["last"] and latest else one["last"] or latest
+        epoch = datetime.min.replace(tzinfo=UTC)
+        out = sorted(scans.values(), key=lambda x: x["last"] or epoch, reverse=True)
+        return [{**x, "sources": sorted(x["sources"]), "first": _iso(x["first"]), "last": _iso(x["last"])} for x in out]
 
     async def counts(self, workspace_id: str | None = None) -> dict[str, int]:
         """How many entities and claims there are, in one workspace or in all."""

@@ -11,6 +11,9 @@ resource added to it from now on:
 * **Every response says its version** in ``Argus-API-Version: 2``.
 
 Authentication, workspaces, roles and need-to-know (restricted cases) are v1's, unchanged.
+
+**Entities and claims** (1.210.0) read the workspace knowledge graph, with need-to-know: what was found only in
+scans of restricted cases the caller can't open is left out, and an entity only they found is "not found".
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ from sqlalchemy import and_, or_, select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from argus.api.deps import WorkspaceContext, in_workspace
+from argus.core.models import EntityType
+from argus.knowledge import access
 from argus.security.auth import Role
 from argus.storage.case_repo import visible
 from argus.storage.db import CaseRow, InvestigationRow
@@ -84,7 +89,8 @@ async def index() -> dict[str, Any]:
     """What v2 offers so far. v2 is a preview: resources are added through the 1.2xx releases and it is stable
     from Argus 2.0.0."""
     return {"version": 2, "status": "preview", "resources": {"cases": f"{PREFIX}/cases",
-            "investigations": f"{PREFIX}/investigations"}, "docs": "/api/docs"}  # fmt: skip
+            "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities"},
+            "docs": "/api/docs"}  # fmt: skip
 
 
 @router.get("/investigations")
@@ -131,6 +137,98 @@ async def cases(request: Request, ws: WorkspaceContext = VIEWER, limit: int = Qu
               "tags": list(c.tags or []), "created_by": c.created_by, "created_at": _iso(c.created_at),
               "updated_at": _iso(c.updated_at)} for c in found]  # fmt: skip
     last = (found[limit - 1].created_at, found[limit - 1].id) if len(found) > limit else None
+    return page(items, limit, last)
+
+
+# ---------------------------------------------------------------------------- the knowledge graph (1.210.0)
+TYPES = "^(" + "|".join(t.value for t in EntityType) + ")$"
+
+
+def _graph_on(request: Request) -> Any:
+    if not request.app.state.settings.knowledge_graph:
+        raise HTTPException(404, "The knowledge graph isn't turned on here (ARGUS_KNOWLEDGE_GRAPH)")
+    return request.app.state.knowledge
+
+
+async def _hidden(request: Request, ws: WorkspaceContext) -> set[str]:
+    return await access.hidden_scans(request.app.state.db, ws.id, ws.principal.name)
+
+
+def _public(item: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in item.items() if not k.startswith("_")}
+
+
+async def _scans(request: Request, ws: WorkspaceContext, ids: set[str]) -> dict[str, dict[str, Any]]:
+    """Each scan's target and date, with the cases it's in that the caller can open."""
+    if not ids:
+        return {}
+    cases = await access.cases_of(request.app.state.db, ws.id, ws.principal.name, ids)
+    async with request.app.state.db.session() as s:
+        rows = (await s.execute(select(InvestigationRow.id, InvestigationRow.target, InvestigationRow.created_at)
+                                .where(InvestigationRow.workspace_id == ws.id,
+                                       InvestigationRow.id.in_(sorted(ids))))).all()  # fmt: skip
+    return {r.id: {"id": r.id, "target": r.target, "created_at": _iso(r.created_at), "cases": cases.get(r.id, [])}
+            for r in rows}  # fmt: skip
+
+
+@router.get("/entities")
+async def entities(request: Request, ws: WorkspaceContext = VIEWER,
+                   type: str | None = Query(None, pattern=TYPES, description="An entity type, such as email"),
+                   value: str | None = Query(None, min_length=1, max_length=2048,
+                                             description="Find this value (with type), in any spelling"),
+                   limit: int = Query(50, ge=1, le=200),
+                   cursor: str | None = Query(None, max_length=400)) -> dict[str, Any]:  # fmt: skip
+    """Entities in the workspace's knowledge graph, most recently seen first. With ``type`` and ``value``, the
+    entities with that value, however it was written (``ALICE@Example.com`` finds ``alice@example.com``): one for
+    an identifier, one per scan for a name."""
+    kg = _graph_on(request)
+    lookup = None
+    if value is not None:
+        if type is None:
+            raise HTTPException(422, "Give the type with the value, such as type=email")
+        lookup = await kg.lookup_key(ws.id, type, value)
+        if lookup is None:
+            return page([], limit, None)
+    rows = await kg.summaries(ws.id, await _hidden(request, ws), entity_type=type, lookup=lookup, limit=limit + 1,
+                              after=decode_cursor(cursor) if cursor else None)  # fmt: skip
+    last = (rows[limit - 1]["_last"], rows[limit - 1]["id"]) if len(rows) > limit else None
+    return page([_public(r) for r in rows], limit, last)
+
+
+@router.get("/entities/{entity_id}")
+async def entity(request: Request, entity_id: str, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
+    """One entity: what the caller may see of it, with the scans and cases it was found in."""
+    kg = _graph_on(request)
+    hidden = await _hidden(request, ws)
+    found = await kg.summaries(ws.id, hidden, entity_id=entity_id[:32], limit=1)
+    if not found:
+        raise HTTPException(404, "No such entity")
+    sightings = await kg.sightings_of(ws.id, entity_id[:32], hidden)
+    scans = await _scans(request, ws, {x["investigation_id"] for x in sightings})
+    cases: dict[str, dict[str, Any]] = {}
+    for scan in scans.values():
+        for case in scan["cases"]:
+            cases.setdefault(case["id"], case)
+    return {**_public(found[0]), "found_in": [{**scans[x["investigation_id"]], "sources": x["sources"],
+            "first": x["first"], "last": x["last"]} for x in sightings if x["investigation_id"] in scans],
+            "cases": list(cases.values())}  # fmt: skip
+
+
+@router.get("/entities/{entity_id}/claims")
+async def claims(request: Request, entity_id: str, ws: WorkspaceContext = VIEWER,
+                 limit: int = Query(50, ge=1, le=200),
+                 cursor: str | None = Query(None, max_length=400)) -> dict[str, Any]:  # fmt: skip
+    """What each source said about the entity, newest first: the source, when, when it was true, its reliability
+    grade, the scan it came from (with its cases) and, for a link, the entity at the other end."""
+    kg = _graph_on(request)
+    hidden = await _hidden(request, ws)
+    if not await kg.summaries(ws.id, hidden, entity_id=entity_id[:32], limit=1):
+        raise HTTPException(404, "No such entity")
+    rows = await kg.claims_of(ws.id, entity_id[:32], hidden, limit=limit + 1,
+                              after=decode_cursor(cursor) if cursor else None)  # fmt: skip
+    scans = await _scans(request, ws, {r["investigation_id"] for r in rows[:limit] if r["investigation_id"]})
+    items = [{**_public(r), "scan": scans.get(r["investigation_id"] or "")} for r in rows]
+    last = (rows[limit - 1]["_at"], rows[limit - 1]["id"]) if len(rows) > limit else None
     return page(items, limit, last)
 
 

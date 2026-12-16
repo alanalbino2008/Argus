@@ -761,6 +761,10 @@ the addresses published on a website) and it follows the money.
   adding was interrupted, and checks every scan is complete in it (Owner console → Background work). Rehearse it
   on a copy of production with `argus --knowledge-backfill`; `--check-only` adds nothing
   ([`docs/explained/204-knowledge-graph-backfill.md`](docs/explained/204-knowledge-graph-backfill.md)).
+- **Seen in other scans, across cases**: with the knowledge graph on, an entity's details list the other scans
+  that found it in any spelling, with their sources, dates and cases. Restricted cases stay need-to-know: what only
+  their scans found is "not found" for anyone not on them. API v2 gains `entities` and `claims`
+  ([`docs/explained/205-knowledge-graph-across-cases.md`](docs/explained/205-knowledge-graph-across-cases.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
