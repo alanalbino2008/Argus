@@ -14,7 +14,9 @@ For a **person** (a name typed in), it searches the register of officers. A matc
 only a possibility (many people share names), so these are marked possible, with the date of
 birth the register shows (month and year) to tell them apart.
 
-Lookups use the server's Companies House key (``ARGUS_COMPANIES_HOUSE_API_KEY``); without one it is off.
+Lookups use the server's Companies House key (``ARGUS_COMPANIES_HOUSE_API_KEY``). Since 1.218.0, when the server
+keeps a local copy of Companies House's bulk data (``ARGUS_REGISTERS=companies_house,psc``), the company and its
+people with significant control come from the copy, and the key is needed only for officers and people searches.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from typing import Any, ClassVar
 
 from argus.accounts.connect_client import available, lookup
 from argus.accounts.connectors import ConnectError
+from argus.collect import local
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.core.settings import get_settings
@@ -54,6 +57,17 @@ def _officer_id(item: dict[str, Any]) -> str | None:
     return parts[1] if len(parts) >= 3 and parts[0] == "officers" else None
 
 
+def _psc_item(record: dict[str, Any]) -> dict[str, Any]:
+    """A PSC from the local copy, shaped like the API's."""
+    d = record["data"]
+    born = str(d.get("born") or "")
+    year, _, month = born.partition("-")
+    return {"kind": d.get("kind", ""), "name": record["name"], "nationality": d.get("nationality"),
+            "date_of_birth": {"year": int(year), "month": int(month)} if year.isdigit() and month.isdigit() else None,
+            "country_of_residence": d.get("country_of_residence"), "natures_of_control": d.get("natures_of_control"),
+            "notified_on": d.get("notified_on"), "ceased_on": d.get("ceased_on")}  # fmt: skip
+
+
 class CompaniesHouseModule(BaseModule):
     name = "companies_house"
     description = "UK Companies House: company details, directors, owners (PSC) and directors' other companies"
@@ -63,12 +77,14 @@ class CompaniesHouseModule(BaseModule):
 
     @classmethod
     def is_configured(cls) -> bool:
-        return available("companies_house")
+        return available("companies_house") or local.ready("companies_house") is not None
 
     def can_handle(self, entity: Entity) -> bool:
         md = entity.metadata
         if entity.type == EntityType.ORGANIZATION:
             return entity.depth == 0 or bool(md.get("company_number") and md.get("registry") == "UK Companies House")
+        if not available("companies_house"):
+            return False  # officers and people searches need the API
         return entity.depth == 0 or bool(md.get("ch_officer_id"))
 
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
@@ -89,7 +105,18 @@ class CompaniesHouseModule(BaseModule):
     async def _company(self, entity: Entity, session: HttpClient) -> AsyncIterator[Entity | Relation]:
         md = entity.metadata
         number = md.get("company_number")
-        if not number:
+        api = available("companies_house")
+        copy = local.ready("companies_house")
+        record = None
+        if copy is not None:  # 1.218.0: the local copy first
+            hits = await copy.find("companies_house", record_id=number) if number else \
+                await copy.find("companies_house", name=entity.value, limit=5)  # fmt: skip
+            hits.sort(key=lambda h: (h["data"].get("status", "").lower() != "active", h["record_id"]))
+            record = hits[0] if hits else None
+            local.answered("companies_house", "local" if record else "api")
+        if record is None and not api:
+            return
+        if record is None and not number:
             found = await lookup(session, "companies_house", "search_companies", {"q": entity.value})
             scored = sorted(((similarity(entity.value, i.get("title", ""), kind="company"), i) for i in found.get("items") or []),
                             key=lambda pair: -pair[0])  # fmt: skip
@@ -99,15 +126,39 @@ class CompaniesHouseModule(BaseModule):
                                                   "status": i.get("company_status"), "score": s} for s, i in scored[:5]]  # fmt: skip
                 return
             number = scored[0][1]["company_number"]
-        company = await lookup(session, "companies_house", "company", {"number": number})
-        if company.get("not_found"):
-            return
-        md.update(registry="UK Companies House", company_number=company.get("company_number", number),
-                  legal_name=company.get("company_name"), company_status=company.get("company_status"),
-                  incorporated=company.get("date_of_creation"), dissolved=company.get("date_of_cessation"),
-                  company_type=company.get("type"), sic_codes=company.get("sic_codes") or [],
-                  registered_address=_address(company.get("registered_office_address")),
-                  register_url=f"{REGISTER}/company/{company.get('company_number', number)}")  # fmt: skip
+        if record is not None:
+            d = record["data"]
+            number = record["record_id"]
+            md.update({k: v for k, v in {
+                "registry": "UK Companies House", "company_number": number, "legal_name": d.get("company_name"),
+                "company_status": (d.get("status") or "").lower() or None, "incorporated": d.get("incorporated"),
+                "dissolved": d.get("dissolved"), "company_type": d.get("category"),
+                "sic_codes": [str(c).split(" ", 1)[0] for c in d.get("sic") or []],
+                "registered_address": d.get("address"),
+                "former_names": [f"{n['name']} (until {n['until']})" if n.get("until") else n["name"]
+                                 for n in d.get("previous_names") or [] if n.get("name")],
+                "register_url": f"{REGISTER}/company/{number}", "register_copy": local.credit(record),
+            }.items() if v})  # fmt: skip
+        else:
+            if copy is None:
+                local.answered("companies_house", "api")
+            company = await lookup(session, "companies_house", "company", {"number": number})
+            if company.get("not_found"):
+                return
+            md.update(registry="UK Companies House", company_number=company.get("company_number", number),
+                      legal_name=company.get("company_name"), company_status=company.get("company_status"),
+                      incorporated=company.get("date_of_creation"), dissolved=company.get("date_of_cessation"),
+                      company_type=company.get("type"), sic_codes=company.get("sic_codes") or [],
+                      registered_address=_address(company.get("registered_office_address")),
+                      register_url=f"{REGISTER}/company/{company.get('company_number', number)}")  # fmt: skip
+        if api:
+            async for item in self._officers(entity, session):
+                yield item
+        async for item in self._owners(entity, session, api):
+            yield item
+
+    async def _officers(self, entity: Entity, session: HttpClient) -> AsyncIterator[Entity | Relation]:
+        md = entity.metadata
         officers = await lookup(session, "companies_house", "officers", {"number": md["company_number"]})
         followed = 0
         limit = get_settings().companies_house_officer_limit
@@ -135,8 +186,22 @@ class CompaniesHouseModule(BaseModule):
                                         f"{'' if active else ' (resigned)'}",
                                   metadata={"role": item.get("officer_role"), "from": item.get("appointed_on"),
                                             "to": item.get("resigned_on")})  # fmt: skip
-        psc = await lookup(session, "companies_house", "psc", {"number": md["company_number"]})
-        for item in (psc.get("items") or [])[:25]:
+
+    async def _owners(self, entity: Entity, session: HttpClient, api: bool) -> AsyncIterator[Entity | Relation]:
+        """People and companies with significant control: from the local copy when there is one, else the API."""
+        md = entity.metadata
+        copy = local.ready("companies_house_psc")
+        if copy is not None:
+            items = [_psc_item(r) for r in await copy.linked("companies_house_psc", md["company_number"])]
+            local.answered("companies_house_psc", "local")
+        elif api:
+            local.answered("companies_house_psc", "api")
+            items = (await lookup(session, "companies_house", "psc", {"number": md["company_number"]})).get(
+                "items"
+            ) or []
+        else:
+            return
+        for item in items[:25]:
             kind = item.get("kind", "")
             if "individual" in kind:
                 etype, name = EntityType.PERSON, person_name(item.get("name", ""))

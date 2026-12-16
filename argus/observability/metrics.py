@@ -73,6 +73,12 @@ SSO_LOGINS = Counter(
 RATE_LIMITED = Counter("argus_rate_limited_total", "Requests refused by a limit", ["limit"], registry=REGISTRY)
 
 # ------------------------------------------------------------------ scans
+REGISTER_LOOKUPS = Counter(
+    "argus_register_lookups_total",
+    "Company register lookups, by register and by what answered: the local copy or the live API (1.218.0)",
+    ["register", "answered_by"],
+    registry=REGISTRY,
+)
 SCANS_STARTED = Counter("argus_scans_started_total", "Scans launched", ["trigger"], registry=REGISTRY)
 SCANS_FINISHED = Counter(
     "argus_scans_finished_total", "Scans that ended, by final status", ["status"], registry=REGISTRY

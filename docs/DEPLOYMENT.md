@@ -546,6 +546,16 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Register copies (1.218.0).** Off by default; `ARGUS_REGISTERS=gleif,companies_house,psc,sec` (Helm:
+`registers.enabled`) turns on the ones you list. Plan the database for them: about 3 GB for `gleif`, 5 GB for
+`companies_house` and 10 GB for `psc`, indexes included, and the same again in temporary space while a file is
+compared (PostgreSQL's autovacuum reclaims it). The process holding the scheduler lease downloads the files
+(`goldencopy.gleif.org`, `download.companieshouse.gov.uk`, `www.sec.gov`) into `ARGUS_REGISTER_DOWNLOAD_DIR` (the
+temp folder by default; the largest, PSC, is 2.7 GB zipped) and imports them: the first full import of all four
+takes about an hour. `sec` needs `ARGUS_SEC_USER_AGENT`. Offline installs put the publishers' files in
+`ARGUS_REGISTER_FILES` (`*lei2*.csv.zip`, `*-rr-*.csv.zip`, `BasicCompanyData*.zip`,
+`persons-with-significant-control-snapshot-*.zip`, `company_tickers*.json`). Migration 0063 adds the three tables.
+
 **More sanctions lists (1.217.0).** On by default, like the US, UK and UN lists. The server now also downloads,
 once a day, from `webgate.ec.europa.eu` (EU), `www.international.gc.ca` (Canada), `www.sesam.search.admin.ch`
 (Switzerland, about 50 MB) and `www.dfat.gov.au` (Australia): allow those hosts through an egress proxy or

@@ -586,6 +586,32 @@ class Settings(BaseSettings):
         default=None, description="Cert Spotter API key: more lookalike names checked per brand-watch run"
     )
     # --- Certificate Transparency follower (1.214.0, Argus 2.0) ------------------------------
+    registers: str = Field(
+        default="",
+        description="Local copies of open registers to import and keep current, comma-separated: gleif, "
+        "companies_house, psc, sec ('' = none). In the database: GLEIF about 3 GB, Companies House 5 GB, PSC 10 GB",
+    )
+    register_refresh_days: int = Field(default=7, ge=1, le=90, description="Days between register imports")
+    register_files: str | None = Field(
+        default=None,
+        description="A folder of saved register files to import instead of downloading (offline installs)",
+    )
+    register_download_dir: str | None = Field(
+        default=None, description="Where downloads wait while they are imported (default: the system temp folder)"
+    )
+    register_max_download_gb: int = Field(default=20, ge=1, le=200, description="Largest register file to download")
+    register_changes_keep_days: int = Field(default=730, ge=30, description="Days register changes are kept")
+    gleif_golden_copy_url: str = Field(
+        default="https://goldencopy.gleif.org/api/v2/golden-copies/publishes/latest",
+        description="GLEIF's list of its latest golden copy files",
+    )
+    companies_house_download_url: str = Field(
+        default="https://download.companieshouse.gov.uk", description="Companies House's bulk data downloads"
+    )
+    sec_tickers_url: str = Field(
+        default="https://www.sec.gov/files/company_tickers_exchange.json",
+        description="The SEC's list of listed companies (needs ARGUS_SEC_USER_AGENT)",
+    )
     ct_follower: bool = Field(
         default=False,
         description="Read the Certificate Transparency logs directly and match brand watches as certificates "

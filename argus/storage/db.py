@@ -1585,6 +1585,69 @@ class IndexTermRow(Base):
     count: Mapped[int] = mapped_column(Integer)
 
 
+class RegisterRecordRow(Base):
+    """One record in Argus's local copy of an open register (1.218.0): a company, a person with significant
+    control, an LEI or a parent link. Public data, shared by every workspace; nothing a customer typed is here."""
+
+    __tablename__ = "register_records"
+    __table_args__ = (
+        Index("ix_register_records_name", "register", "name_key"),
+        Index("ix_register_records_link", "register", "link_id"),
+        Index("ix_register_records_import", "register", "import_id"),
+    )
+
+    register: Mapped[str] = mapped_column(String(32), primary_key=True)
+    record_id: Mapped[str] = mapped_column(String(100), primary_key=True)  # company number, LEI, CIK...
+    name: Mapped[str] = mapped_column(String(500), default="")
+    name_key: Mapped[str] = mapped_column(String(200), default="")  # folded, legal forms dropped
+    link_id: Mapped[str] = mapped_column(String(100), default="")  # the company a PSC hangs off; a link's child
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    digest: Mapped[str] = mapped_column(String(32))
+    import_id: Mapped[int] = mapped_column(Integer)  # the last import whose file had it
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RegisterChangeRow(Base):
+    """What changed in a register between two imports: a record added, changed or removed (1.218.0)."""
+
+    __tablename__ = "register_changes"
+    __table_args__ = (
+        Index("ix_register_changes_record", "register", "record_id", "at"),
+        Index("ix_register_changes_at", "at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    register: Mapped[str] = mapped_column(String(32))
+    record_id: Mapped[str] = mapped_column(String(100))
+    link_id: Mapped[str] = mapped_column(String(100), default="")
+    kind: Mapped[str] = mapped_column(String(16))  # added, changed, removed, restored
+    fields: Mapped[dict[str, Any]] = mapped_column(JSON)  # {field: [before, after]}
+    import_id: Mapped[int] = mapped_column(Integer)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RegisterImportRow(Base):
+    """One import of a register's bulk file (1.218.0): when, which file, how many records and changes."""
+
+    __tablename__ = "register_imports"
+    __table_args__ = (Index("ix_register_imports_register", "register", "started_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    register: Mapped[str] = mapped_column(String(32))
+    version: Mapped[str] = mapped_column(String(200), default="")  # the publisher's file date or name
+    source: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(16))  # requested, running, ok, unchanged, failed, interrupted
+    records: Mapped[int] = mapped_column(Integer, default=0)
+    added: Mapped[int] = mapped_column(Integer, default=0)
+    changed: Mapped[int] = mapped_column(Integer, default=0)
+    removed: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(String(500), default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 

@@ -264,6 +264,16 @@ dnsHistory:
 pageIndex:
   enabled: false
 
+# 1.218.0: local copies of open registers, imported by the scheduler and compared at each refresh. A list of
+# gleif, companies_house, psc, sec. In the database: gleif about 3 GB, companies_house 5 GB, psc 10 GB; sec needs
+# config.secUserAgent. Downloads wait in downloadDir (default: the pod's temp folder; give it room: up to 2.5 GB).
+registers:
+  enabled: []
+  refreshDays: 7
+  changesKeepDays: 730
+  downloadDir: ""
+  maxDownloadGb: 20
+
 # ---------------------------------------------------------------------------- networking
 service:
   type: ClusterIP

@@ -71,6 +71,13 @@ data:
   ARGUS_DNS_HISTORY: {{ .Values.dnsHistory.enabled | quote }}
   ARGUS_DNS_HISTORY_KEEP_DAYS: {{ .Values.dnsHistory.keepDays | quote }}
   ARGUS_PAGE_INDEX: {{ .Values.pageIndex.enabled | quote }}
+  ARGUS_REGISTERS: {{ join "," .Values.registers.enabled | quote }}
+  ARGUS_REGISTER_REFRESH_DAYS: {{ .Values.registers.refreshDays | quote }}
+  ARGUS_REGISTER_CHANGES_KEEP_DAYS: {{ .Values.registers.changesKeepDays | quote }}
+  ARGUS_REGISTER_MAX_DOWNLOAD_GB: {{ .Values.registers.maxDownloadGb | quote }}
+  {{- with .Values.registers.downloadDir }}
+  ARGUS_REGISTER_DOWNLOAD_DIR: {{ . | quote }}
+  {{- end }}
   {{- with .Values.ctFollower.contact }}
   ARGUS_CT_CONTACT: {{ . | quote }}
   {{- end }}

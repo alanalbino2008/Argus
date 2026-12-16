@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.218.0] — Local copies of open registers
+
+### Added
+- **Register copies** (`ARGUS_REGISTERS=gleif,companies_house,psc,sec`, off by default): GLEIF's LEI records and
+  parent links, Companies House's companies and people with significant control, and the SEC's company list,
+  imported from the publishers' free bulk files by the scheduler, every 7 days by default
+  (`ARGUS_REGISTER_REFRESH_DAYS`) and only when a newer file is out. Files are streamed, never held in memory.
+- **Compared at each refresh**: records added, changed (each field before and after), removed and restored are
+  kept for two years (`ARGUS_REGISTER_CHANGES_KEEP_DAYS`). A file with fewer than half the records of the last
+  one is refused, and the last good copy stays in use.
+- **Scans read the copies first**: Companies House companies (with former names and dates) and their PSCs, GLEIF
+  records and parents, and the SEC company list, with the API used only for the rest. Companies House works
+  without a key for companies and owners; officers still need it. The company panel credits the copy and its
+  licence.
+- `argus_register_lookups_total{register, answered_by}`: lookups answered by the copy or by the API.
+- **API:** `GET /api/v2/registers`, `/api/v2/registers/{register}/records?name=|id=`, `/api/v2/registers/changes`.
+- **Owner console:** Data sources → Register copies (status, last import, Import again) and a health line.
+- **Settings:** `ARGUS_REGISTERS`, `ARGUS_REGISTER_REFRESH_DAYS`, `ARGUS_REGISTER_CHANGES_KEEP_DAYS`,
+  `ARGUS_REGISTER_DOWNLOAD_DIR`, `ARGUS_REGISTER_MAX_DOWNLOAD_GB`, `ARGUS_REGISTER_FILES` (saved copies for offline
+  installs), `ARGUS_GLEIF_GOLDEN_COPY_URL`, `ARGUS_COMPANIES_HOUSE_DOWNLOAD_URL`, `ARGUS_SEC_TICKERS_URL`. Helm:
+  `registers.*`. Migration 0063 adds `register_records`, `register_changes` and `register_imports`.
+
 ## [1.217.0] — Four more sanctions lists
 
 ### Added

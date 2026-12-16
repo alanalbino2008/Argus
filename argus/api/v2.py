@@ -96,7 +96,7 @@ async def index() -> dict[str, Any]:
             "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities",
             "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query",
             "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns",
-            "index": f"{PREFIX}/index"},
+            "index": f"{PREFIX}/index", "registers": f"{PREFIX}/registers"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -487,6 +487,56 @@ async def index_export(request: Request, ws: WorkspaceContext = ANALYST,
     return Response(data, media_type="application/warc",
                     headers={"Content-Disposition": 'attachment; filename="argus-captures.warc"',
                              "Argus-Captures": str(count)})  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- local copies of registers
+def _register(request: Request, register: str) -> Any:
+    store = request.app.state.registers
+    if register not in store.enabled:
+        raise HTTPException(404, "That register isn't copied here (ARGUS_REGISTERS)")
+    return store
+
+
+LINKED = {"companies_house": "companies_house_psc", "gleif": "gleif_parents"}
+
+
+@router.get("/registers")
+async def register_list(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
+    """The open registers this server keeps local copies of (1.218.0), with their licence and as-of date."""
+    keep = ("register", "title", "publisher", "licence", "url", "loaded", "as_of", "records")
+    items = [{k: r[k] for k in keep} for r in await request.app.state.registers.status() if r["enabled"]]
+    return {"items": items}
+
+
+@router.get("/registers/{register}/records")
+async def register_records(request: Request, register: str, ws: WorkspaceContext = VIEWER,
+                           name: str | None = Query(None, min_length=1, max_length=300),
+                           id: str | None = Query(None, min_length=1, max_length=100),
+                           removed: bool = Query(False, description="Include records the register no longer has"),
+                           limit: int = Query(10, ge=1, le=100)) -> dict[str, Any]:  # fmt: skip
+    """Records in a local copy, by id (company number, LEI, CIK) or by name (any case, accents and legal form).
+    A company comes with its people with significant control, an LEI with its parent links, when those are copied."""
+    if bool(name) == bool(id):
+        raise HTTPException(422, "Give one of name or id")
+    store = _register(request, register)
+    items = await store.find(register, name=name, record_id=id, limit=limit, removed=removed)
+    linked = LINKED.get(register)
+    if linked and linked in store.enabled:
+        for item in items:
+            item["linked"] = await store.linked(linked, item["record_id"])
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/registers/changes")
+async def register_changes(request: Request, ws: WorkspaceContext = VIEWER,
+                           register: str | None = Query(None, max_length=32),
+                           id: str | None = Query(None, max_length=100, description="A record, or what hangs off it"),
+                           since: datetime | None = Query(None), limit: int = Query(100, ge=1, le=1000)) -> dict[str, Any]:  # fmt: skip
+    """What changed between imports: records added, changed (each field before and after), removed, restored."""
+    if register:
+        _register(request, register)
+    items = await request.app.state.registers.changes(register=register, record_id=id, since=since, limit=limit)
+    return {"items": items, "count": len(items)}
 
 
 # ---------------------------------------------------------------------------- problem details

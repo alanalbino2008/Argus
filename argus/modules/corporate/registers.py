@@ -25,6 +25,7 @@ from collections.abc import AsyncIterator
 from typing import Any, ClassVar
 from urllib.parse import quote
 
+from argus.collect import local
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.core.settings import get_settings
@@ -66,6 +67,19 @@ class GleifModule(BaseModule):
         return entity.type == EntityType.ORGANIZATION and entity.depth <= 1 and bool(get_settings().gleif_url)
 
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
+        copy = local.ready("gleif")
+        if copy is not None:  # 1.218.0: the local copy of the golden copy first
+            hits = await copy.find("gleif", name=entity.value, limit=5)
+            hits.sort(
+                key=lambda h: (h["data"].get("entity_status") != "ACTIVE", h["data"].get("lei_status") != "ISSUED")
+            )
+            local.answered("gleif", "local" if hits else "api")
+            if hits:
+                async for item in self._from_copy(entity, hits[0]):
+                    yield item
+                return
+        else:
+            local.answered("gleif", "api")
         base = get_settings().gleif_url.rstrip("/")
         async with session.get(f"{base}/lei-records", params={"filter[fulltext]": entity.value, "page[size]": "5"},
                                headers={"Accept": "application/vnd.api+json"}) as resp:  # fmt: skip
@@ -86,12 +100,38 @@ class GleifModule(BaseModule):
                 parent = _lei_record((await resp.json(content_type=None)).get("data") or {})
             if not parent.get("legal_name") or parent.get("lei") == record["lei"]:
                 continue
-            name = company_name(parent["legal_name"])
-            org = Entity.create(EntityType.ORGANIZATION, name, label=name, metadata=parent, source_module=self.name,
-                                confidence=0.95, depth=entity.depth + 1)  # fmt: skip
-            yield org
-            yield Relation.create(entity.id, org.id, RelationType.SUBSIDIARY_OF,
-                                  label="Direct parent" if relation == "direct-parent" else "Ultimate parent")  # fmt: skip
+            for item in self._parent(entity, parent, relation):
+                yield item
+
+    def _parent(self, entity: Entity, parent: dict[str, Any], relation: str) -> list[Entity | Relation]:
+        name = company_name(parent["legal_name"])
+        org = Entity.create(EntityType.ORGANIZATION, name, label=name, metadata=parent, source_module=self.name,
+                            confidence=0.95, depth=entity.depth + 1)  # fmt: skip
+        return [org, Relation.create(entity.id, org.id, RelationType.SUBSIDIARY_OF,
+                                     label="Direct parent" if relation == "direct-parent" else "Ultimate parent")]  # fmt: skip
+
+    async def _from_copy(self, entity: Entity, hit: dict[str, Any]) -> AsyncIterator[Entity | Relation]:
+        record = {k: hit["data"][k] for k in LEI_FIELDS if hit["data"].get(k)}
+        entity.metadata.update({**record, "lei_url": f"https://search.gleif.org/#/record/{record['lei']}",
+                                "lei_copy": local.credit(hit)})  # fmt: skip
+        links = local.ready("gleif_parents")
+        if links is None:
+            return
+        copy = local.ready("gleif")
+        for link in await links.linked("gleif_parents", record["lei"]):
+            d = link["data"]
+            if d.get("relation") not in ("direct-parent", "ultimate-parent") or d.get("status", "ACTIVE") != "ACTIVE":
+                continue
+            found = await copy.find("gleif", record_id=d["parent"]) if copy is not None else []
+            if not found or d["parent"] == record["lei"]:
+                continue
+            parent = {k: found[0]["data"][k] for k in LEI_FIELDS if found[0]["data"].get(k)}
+            for item in self._parent(entity, parent, d["relation"]):
+                yield item
+
+
+LEI_FIELDS = ("lei", "legal_name", "jurisdiction", "entity_status", "registered_address", "head_office",
+              "registered_as", "lei_status")  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- SEC EDGAR
@@ -111,19 +151,23 @@ class SecEdgarModule(BaseModule):
 
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
         headers = {"User-Agent": get_settings().sec_user_agent, "Accept": "application/json"}
-        if time.monotonic() - _tickers["loaded"] > 86400 or not _tickers["rows"]:
-            async with session.get("https://www.sec.gov/files/company_tickers.json", headers=headers) as resp:
-                if resp.status != 200:
-                    return
-                data = await resp.json(content_type=None)
-            _tickers["rows"] = [
-                (str(v.get("title", "")), int(v.get("cik_str", 0)), v.get("ticker")) for v in data.values()
-            ]
-            _tickers["loaded"] = time.monotonic()
-        best = max(((similarity(entity.value, title, kind="company"), cik, ticker) for title, cik, ticker in _tickers["rows"]),
-                   key=lambda row: row[0], default=(0.0, 0, None))  # fmt: skip
-        if best[0] < MATCH:
-            return
+        copy = local.ready("sec")
+        if copy is not None:  # 1.218.0: the company list from the local copy, matched by name
+            hits = await copy.find("sec", name=entity.value, limit=1)
+            local.answered("sec", "local")
+            if not hits:
+                return
+            best: tuple[float, int, Any] = (
+                1.0,
+                int(hits[0]["record_id"]),
+                (hits[0]["data"].get("tickers") or [None])[0],
+            )
+        else:
+            local.answered("sec", "api")
+            found = await self._from_list(entity, session, headers)
+            if found is None:
+                return
+            best = found
         cik = f"{best[1]:010d}"
         async with session.get(f"https://data.sec.gov/submissions/CIK{cik}.json", headers=headers) as resp:
             if resp.status != 200:
@@ -145,6 +189,22 @@ class SecEdgarModule(BaseModule):
         }.items() if v})  # fmt: skip
         return
         yield  # pragma: no cover - this module only enriches the company
+
+    async def _from_list(self, entity: Entity, session: HttpClient,
+                         headers: dict[str, str]) -> tuple[float, int, Any] | None:  # fmt: skip
+        """The best match in the SEC's company list (fetched once a day per process), or None."""
+        if time.monotonic() - _tickers["loaded"] > 86400 or not _tickers["rows"]:
+            async with session.get("https://www.sec.gov/files/company_tickers.json", headers=headers) as resp:
+                if resp.status != 200:
+                    return None
+                data = await resp.json(content_type=None)
+            _tickers["rows"] = [
+                (str(v.get("title", "")), int(v.get("cik_str", 0)), v.get("ticker")) for v in data.values()
+            ]
+            _tickers["loaded"] = time.monotonic()
+        best = max(((similarity(entity.value, title, kind="company"), cik, ticker) for title, cik, ticker in _tickers["rows"]),
+                   key=lambda row: row[0], default=(0.0, 0, None))  # fmt: skip
+        return best if best[0] >= MATCH else None
 
 
 # ---------------------------------------------------------------------------- SEC insiders (a person)

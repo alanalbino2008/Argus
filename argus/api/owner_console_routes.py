@@ -147,6 +147,11 @@ async def health(app: Any) -> list[dict[str, str]]:
 
         line = ct_health(await app.state.ct_follower.status())
         checks.append(_check(line["name"], line["status"], line["detail"], line.get("fix", "")))
+    if getattr(app.state, "registers", None) is not None and app.state.registers.enabled:  # 1.218.0
+        from argus.collect.registers import health as register_health
+
+        line = register_health(await app.state.registers.status())
+        checks.append(_check(line["name"], line["status"], line["detail"], line.get("fix", "")))
     from argus.observability import tracing
 
     if (traced := tracing.health()) is not None:  # 1.205.0
@@ -332,6 +337,27 @@ async def ct_follower(request: Request):
     if not state.settings.ct_follower:
         return {"enabled": False, "current": False, "why": "", "list": None, "logs": []}
     return await state.ct_follower.status()
+
+
+@router.get("/registers")
+async def register_copies(request: Request):
+    """Local copies of open registers (1.218.0): each one's licence, last import and how many records it holds."""
+    await require_owner(request)
+    store = request.app.state.registers
+    return {"enabled": bool(store.enabled), "registers": await store.status(),
+            "folder": bool(request.app.state.settings.register_files)}  # fmt: skip
+
+
+@router.post("/registers/{register}/refresh", status_code=202)
+async def refresh_register_copy(request: Request, register: str):
+    """Import a register again at the next pass of the scheduler, even if its file hasn't changed."""
+    await require_owner(request)
+    store = request.app.state.registers
+    if register not in store.enabled:
+        raise HTTPException(404, "That register isn't turned on here (ARGUS_REGISTERS)")
+    await store.request(register)
+    await audit(request, OWNER, "owner.register_refresh", "registers", details={"register": register})
+    return {"requested": register}
 
 
 @router.post("/knowledge-graph/backfill", status_code=202)

@@ -234,9 +234,29 @@ function paidUsageCard(u) {
     ${sources.map((p) => html`<tr><td>${p.name}${p.configured ? "" : html` <span class="muted small">(no key now)</span>`}</td><td>${p.total} ${unit(p)}</td><td>${p.limit ? p.limit : html`<span class="muted">No limit</span>`}</td><td>${most(p)}</td></tr>`)}</tbody></table></div></div>`;
 }
 
+// 1.218.0: local copies of open registers, imported on a schedule and compared at each refresh.
+const IMPORT_STATUS = { ok: ["ok", "Imported"], unchanged: ["ok", "No new file"], running: ["", "Importing"], requested: ["", "Asked for"], failed: ["critical", "Failed"], interrupted: ["warn", "Interrupted"] };
+function registersCard(r) {
+  if (!r || !r.enabled) return "";
+  const on = r.registers.filter((x) => x.enabled);
+  const last = (x) => {
+    const i = x.last_import;
+    if (!i) return html`<span class="muted">Not yet</span>`;
+    const [cls, label] = IMPORT_STATUS[i.status] || ["", i.status];
+    const counts = i.status === "ok" ? html`<div class="muted small">${i.records.toLocaleString()} read: ${i.added.toLocaleString()} added, ${i.changed.toLocaleString()} changed, ${i.removed.toLocaleString()} removed</div>` : "";
+    return html`<span class="pill ${cls}">${label}</span> <span class="small">${timeAgo(i.finished_at || i.started_at)}</span>${counts}${i.error ? html`<div class="small">${i.error}</div>` : ""}`;
+  };
+  return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Register copies</h2>
+    <p class="muted small">Argus keeps its own copy of these registers' free bulk files${r.folder ? " (read from the saved-copies folder)" : ""}, checks for a new file regularly and keeps what changed between files. Scans read the copy first and use the register's API only for what the copy doesn't have.</p>
+    <div class="table-scroll"><table class="table"><thead><tr><th>Register</th><th>Records</th><th>As of</th><th>Last import</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
+    ${on.map((x) => html`<tr><td><b>${x.title}</b><div class="muted small">${x.publisher}, ${x.licence}</div></td><td>${x.records.toLocaleString()}</td>
+      <td class="small">${x.as_of ? x.as_of.slice(0, 10) : "—"}</td><td>${last(x)}</td>
+      <td class="actions"><button class="btn sm" type="button" data-act="register-refresh" data-id="${x.register}">Import again</button></td></tr>`)}</tbody></table></div></div>`;
+}
+
 async function viewSources() {
-  const [health, usage] = await Promise.all([call("GET", "/api/owner/console/sources/health"), call("GET", "/api/owner/console/sources/usage"), loadConfig()]);
-  shell(html`${sourceHealthCard(health)}${paidUsageCard(usage)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
+  const [health, usage, registers] = await Promise.all([call("GET", "/api/owner/console/sources/health"), call("GET", "/api/owner/console/sources/usage"), call("GET", "/api/owner/console/registers"), loadConfig()]);
+  shell(html`${sourceHealthCard(health)}${paidUsageCard(usage)}${registersCard(registers)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
 }
 
 // 1.201.0: the durable job queue: what is waiting, running and failed, and the workers taking the work.
@@ -636,6 +656,11 @@ on(root, "click", "[data-act]", async (_e, b) => {
     } finally {
       await show("jobs");
     }
+  });
+  if (act === "register-refresh") return guarded(async () => {
+    await call("POST", `/api/owner/console/registers/${encodeURIComponent(b.dataset.id)}/refresh`);
+    toast("Asked for: it is imported at the scheduler's next pass, within the hour", "success", 6000);
+    await show("sources");
   });
   if (act === "kg-backfill") return guarded(async () => {
     b.disabled = true;

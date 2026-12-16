@@ -791,6 +791,11 @@ the addresses published on a website) and it follows the money.
 - **Seven sanctions lists**: the EU, Canadian, Swiss and Australian lists join the US, UK and UN, straight from
   each government's file, with the publisher and licence shown under every match
   ([`docs/explained/212-more-sanctions-lists.md`](docs/explained/212-more-sanctions-lists.md)).
+- **Local copies of open registers**: GLEIF, Companies House (companies and people with significant control) and
+  the SEC's company list, imported from their free bulk files on a schedule and compared at each refresh (what
+  was added, changed or removed, field by field). Scans read the copy first and the API only for the rest, so
+  Companies House works without a key for companies and owners. Off by default (`ARGUS_REGISTERS`)
+  ([`docs/explained/213-register-copies.md`](docs/explained/213-register-copies.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

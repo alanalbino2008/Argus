@@ -428,6 +428,15 @@ async def lifespan(app: FastAPI):
     app.state.index = ArgusIndex(db, app.state.cases, app.state.knowledge, enabled=settings.page_index)
     if settings.page_index:
         start_loop(lambda: app.state.index.run_forever(), name="argus-index")
+    from argus.collect import local as local_registers
+    from argus.collect.registers import RegisterStore
+
+    # 1.218.0: local copies of open registers, imported by the scheduler and read by every process that scans
+    app.state.registers = RegisterStore(db, settings)
+    if app.state.registers.enabled:
+        await app.state.registers.refresh_ready()
+        local_registers.install(app.state.registers)
+        start_loop(lambda: app.state.registers.run_forever(), name="register-imports")
     dns_task = None
     if settings.dns_history:
         resolver.install(app.state.dns_history)
@@ -598,6 +607,7 @@ async def lifespan(app: FastAPI):
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
         paid_lookups.unbind(app.state.paid_lookups)  # its database is closed below
+        local_registers.uninstall(app.state.registers)
         if dns_task is not None:
             dns_task.cancel()
             await asyncio.gather(dns_task, return_exceptions=True)

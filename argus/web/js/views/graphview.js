@@ -51,7 +51,7 @@ const HIDDEN_META = new Set([
   "explorer_url", "sanctions", "sanctioned_counterparties", "service", "coinjoins", "transactions_examined",
   "first_seen", "last_seen", "label", "ens", "traceable",
   "registry", "company_number", "legal_name", "company_status", "incorporated", "dissolved", "company_type", "sic_codes",
-  "registered_address", "register_url", "registry_candidates", "lei", "jurisdiction", "entity_status", "head_office",
+  "registered_address", "register_url", "register_copy", "lei_copy", "registry_candidates", "lei", "jurisdiction", "entity_status", "head_office",
   "registered_as", "lei_status", "lei_url", "sec_cik", "ticker", "sec_name", "sic", "state_of_incorporation",
   "business_address", "former_names", "recent_filings", "sec_url", "sanction_matches", "offshore_leaks",
   "offshore_leaks_credit", "source_registry", "role", "appointed", "resigned", "nationality", "occupation", "born",
@@ -962,6 +962,7 @@ function companyBlock(md) {
         ["Dissolved", md.dissolved && formatDay(md.dissolved)], ["Type", md.company_type], ["Business (SIC)", md.sic_codes], ["Activity", md.industry || md.activity_code],
         ["Employees", md.employees], ["Former names", md.former_names], ["Website", md.website], ["Registered office", md.registered_address]])}
       ${md.register_url ? html`<p class="small" style="margin-top:6px">${ext(md.register_url, "Open on the register")}${md.opencorporates_url && md.opencorporates_url !== md.register_url ? html` · ${ext(md.opencorporates_url, "OpenCorporates")}` : ""}</p>` : ""}
+      ${md.register_copy ? html`<p class="muted small">From Argus's copy of the register. Data: ${md.register_copy}</p>` : ""}
       ${md.same_name_elsewhere?.length ? html`<p class="muted small" style="margin-top:6px">${ico("info")} Companies with the same name are also registered in: ${md.same_name_elsewhere.map((c) => c.registry || c.jurisdiction).join(", ")}. Check this is the one you mean.</p>` : ""}</div>`);
   } else if (md.registry_candidates?.length) {
     out.push(html`<div class="section"><div class="section-title">Possible register matches</div>
@@ -971,7 +972,8 @@ function companyBlock(md) {
   if (md.lei) {
     out.push(html`<div class="section"><div class="section-title">Legal Entity Identifier (GLEIF)</div>
       ${kvRows([["LEI", md.lei], ["Legal name", md.legal_name], ["Jurisdiction", md.jurisdiction], ["Status", md.entity_status], ["Registered address", md.registered_address], ["Head office", md.head_office], ["Local register ID", md.registered_as]])}
-      ${md.lei_url ? html`<p class="small" style="margin-top:6px">${ext(md.lei_url, "Open in the LEI search")}</p>` : ""}</div>`);
+      ${md.lei_url ? html`<p class="small" style="margin-top:6px">${ext(md.lei_url, "Open in the LEI search")}</p>` : ""}
+      ${md.lei_copy ? html`<p class="muted small">From Argus's copy of the LEI register. Data: ${md.lei_copy}</p>` : ""}</div>`);
   }
   if (md.sec_cik) {
     out.push(html`<div class="section"><div class="section-title">SEC filings (United States)</div>
