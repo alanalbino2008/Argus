@@ -546,6 +546,11 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Change feed (1.213.0).** No new setting. Migration 0059 adds an index to `kg_claims`; on a large graph in
+PostgreSQL it takes a moment to build, during which writes to the table wait. With this release the knowledge graph
+is complete as planned. Before relying on it, rehearse the backfill on a copy of production (see "Knowledge graph
+backfill (1.209.0)" below).
+
 **Queries across all scans (1.212.0).** No new setting or migration. A query across all scans runs on the API
 server that receives it: it reads the graph in batches, so a broad query reading tens of thousands of entities
 takes a few seconds of database and CPU time. Each query reads for at most 20 seconds and loads at most 20,000

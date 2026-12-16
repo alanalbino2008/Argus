@@ -2,7 +2,7 @@
 // entity to everything else - its facts, neighbours, attack paths and other investigations.
 
 import { imageSearchLinks } from "./research.js";
-import { api, enc } from "../api.js";
+import { activeWorkspace, api, enc } from "../api.js";
 import { empty, entityIcon, ico, noInvestigation, severityPill } from "../components.js";
 import { fillRecent } from "../recent.js";
 import { $, $$, dmy, formatDay, html, on, setHTML, timeAgo, toast } from "../dom.js";
@@ -17,6 +17,7 @@ let pivotsFor = null;
 let pivots = [];
 let sightings = null; // from the knowledge graph (1.210.0): { scans, total }, or null while it is off
 let kgEntity = null; // 1.211.0: { entity, matches, merges, reviews } for the selected entity, from the graph
+let kgNews = null; // 1.213.0: { id, items, next } what's new about it since this browser last marked it seen
 let kgBusy = false;
 // Argus Query Language: the last query, its result or error, the syntax help and link analysis.
 let query = { text: "", result: null, error: null, busy: false };
@@ -183,6 +184,7 @@ export function initGraphView(appActions) {
   on($("#pane-details"), "click", "[data-select]", (_e, el) => graph.selectNode(el.dataset.select));
   on($("#pane-intel"), "click", "[data-select]", (_e, el) => graph.selectNode(el.dataset.select));
   on($("#pane-details"), "click", "[data-open]", (_e, el) => actions.open(el.dataset.open));
+  on($("#pane-details"), "click", "[data-kg-seen]", () => { if (kgNews) { markSeen(kgNews.id, kgNews.next); kgNews = null; renderDetails(); } });
   on($("#pane-details"), "click", "[data-kg-merge]", (_e, el) => kgAction(() => api.post(`/api/v2/entities/${enc(el.dataset.kgMerge)}/merge`, { into: kgEntity.entity.id }), "Merged: read as one from now on. You can undo it."));
   on($("#pane-details"), "click", "[data-kg-distinct]", (_e, el) => kgAction(() => api.post(`/api/v2/entities/${enc(kgEntity.entity.id)}/distinct`, { other: el.dataset.kgDistinct }), "Noted: not suggested again"));
   on($("#pane-details"), "click", "[data-kg-undo]", (_e, el) => kgAction(() => api.post(`/api/v2/merges/${enc(el.dataset.kgUndo)}/undo`, {}), "Merge undone"));
@@ -623,13 +625,18 @@ async function loadPivots(entity) {
   pivots = [];
   sightings = null;
   kgEntity = null;
+  kgNews = null;
   if (String(entity.value).length < 2) return;
   try {
     // The knowledge graph first: any spelling, with sources, dates and cases, and need-to-know.
     const query = `type=${enc(entity.type)}&value=${enc(entity.value)}&investigation_id=${enc(state.investigation?.id || "")}`;
     const [kg, one] = await Promise.all([api.get(`/api/knowledge/sightings?${query}`), api.get(`/api/knowledge/entity?${query}`).catch(() => null)]);
     if (pivotsFor !== entity.id) return;
-    if (kg.enabled) { sightings = kg; kgEntity = one?.entity ? one : null; renderDetails(); return; }
+    if (kg.enabled) {
+      sightings = kg; kgEntity = one?.entity ? one : null; renderDetails();
+      if (kgEntity) loadNews(entity.id, kgEntity.entity.id);
+      return;
+    }
   } catch { /* fall back to the search */ }
   try {
     const hits = await api.get(`/api/entities/search?q=${enc(entity.value)}&type=${enc(entity.type)}&limit=20`);
@@ -674,6 +681,7 @@ function renderDetails() {
     ${meta.length ? html`<div class="section"><div class="section-title">Details</div><dl class="kv">${meta.map(([k, v]) => html`<dt>${humanKey(k)}</dt><dd>${formatValue(v)}</dd>`)}</dl></div>` : ""}
     ${neighbours.length ? html`<div class="section"><div class="section-title">Connected to</div>
       ${neighbours.map((n) => html`<div class="list-row clickable" data-select="${n.id}">${entityIcon(n.type)}<div class="list-main"><div class="list-title">${n.label}</div><div class="list-sub">${typeInfo(n.type).label}</div></div></div>`)}</div>` : ""}
+    ${kgNews?.items.length ? newsBlock(kgNews) : ""}
     ${kgEntity ? matchingBlocks(kgEntity) : ""}
     ${sightings ? sightingsBlock(sightings) : html`<div class="section"><div class="section-title">Seen in other investigations</div>
       ${pivots.length ? pivots.map((h) => html`<div class="list-row clickable" data-open="${h.investigation_id}"><div class="list-main"><div class="list-title">${h.investigation_target}</div><div class="list-sub">${timeAgo(h.investigation_created_at)}</div></div>${ico("external")}</div>`)
@@ -698,6 +706,42 @@ function matchingBlocks({ entity, matches = [], merges = [], reviews = [] }) {
       ${merged.map((m) => html`<div class="list-row"><div class="list-main"><div class="list-title">${m.entity === m.into ? m.entity : `${m.entity} → ${m.into}`}</div>
         <div class="list-sub">${m.by} · ${timeAgo(m.at)}${m.reason ? ` · ${m.reason}` : ""}</div></div>
         ${edit ? html`<button class="btn sm ghost" data-kg-undo="${m.id}" ${kgBusy ? "disabled" : ""}>Undo</button>` : ""}</div>`)}</div>` : ""}`;
+}
+
+// ------------------------------------------------------------------ what's new (1.213.0)
+// Where this browser last marked each entity seen: a cursor into the knowledge graph's change feed. A convenience
+// kept per browser; the feed itself is the record.
+const seenKey = (id) => `argus_kg_seen:${activeWorkspace() || ""}:${id}`;
+function seenCursor(id) { try { return localStorage.getItem(seenKey(id)); } catch { return null; } }
+function markSeen(id, cursor) { try { if (cursor) localStorage.setItem(seenKey(id), cursor); } catch { /* private mode */ } }
+
+async function loadNews(selectedId, id) {
+  const cursor = seenCursor(id);
+  try {
+    if (!cursor) { // the first look: start from now, so the next look shows what's new since
+      const start = await api.get(`/api/v2/entities/${enc(id)}/changes?since=now&limit=1`);
+      markSeen(id, start.next_cursor);
+      return;
+    }
+    const body = await api.get(`/api/v2/entities/${enc(id)}/changes?cursor=${enc(cursor)}&limit=20`);
+    if (pivotsFor !== selectedId) return;
+    kgNews = { id, items: body.data, next: body.next_cursor };
+    renderDetails();
+  } catch { /* optional */ }
+}
+
+function newsBlock({ items }) {
+  const what = (x) => {
+    if (x.kind !== "link") return `Found by ${humanSource(x.source)}`;
+    const to = x.link.to?.label || "something";
+    const name = humanKey(x.link.type.toLowerCase());
+    if (x.change === "ended") return `${name} ${to}: ended ${x.link.valid_to}`;
+    return `${name} ${to}${x.link.valid_from ? ` (from ${x.link.valid_from})` : ""}`;
+  };
+  return html`<div class="section kg-news"><div class="section-title">New since you last looked (${items.length}${items.length === 20 ? "+" : ""})</div>
+    ${items.map((x) => html`<div class="list-row"><span class="pill ${x.change === "ended" ? "warn" : ""}">${x.change === "ended" ? "Ended" : "New"}</span>
+      <div class="list-main"><div class="list-title">${what(x)}</div><div class="list-sub">${humanSource(x.source)} · ${timeAgo(x.at)}</div></div></div>`)}
+    <div class="kg-actions"><button class="btn sm ghost" data-kg-seen>Mark as seen</button></div></div>`;
 }
 
 async function kgAction(run, done) {

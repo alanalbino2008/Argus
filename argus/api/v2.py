@@ -23,7 +23,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
@@ -36,7 +36,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.core.models import EntityType
 from argus.intel.query import QueryError
-from argus.knowledge import access, aql, matching, review
+from argus.knowledge import access, aql, changes, matching, review
 from argus.security.auth import Role
 from argus.storage.case_repo import visible
 from argus.storage.db import CaseRow, InvestigationRow
@@ -94,7 +94,8 @@ async def index() -> dict[str, Any]:
     from Argus 2.0.0."""
     return {"version": 2, "status": "preview", "resources": {"cases": f"{PREFIX}/cases",
             "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities",
-            "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query"},
+            "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query",
+            "changes": f"{PREFIX}/changes"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -352,6 +353,53 @@ async def query(request: Request, ws: WorkspaceContext = VIEWER,
     await audit(request, ws.principal, "knowledge.query", None,
                 details={"count": result["count"], "scope": result["scope"], "complete": result["complete"]})  # fmt: skip
     return result
+
+
+INCLUDE = "^(all|(new|again|ended)(,(new|again|ended))*)$"
+
+
+@router.get("/changes")
+async def change_feed(request: Request, ws: WorkspaceContext = VIEWER, limit: int = Query(50, ge=1, le=200),
+                      cursor: str | None = Query(None, max_length=400),
+                      since: str | None = Query(None, max_length=40, description="An ISO time, or now"),
+                      type: str | None = Query(None, pattern=TYPES),
+                      include: str = Query("new,ended", pattern=INCLUDE)) -> dict[str, Any]:  # fmt: skip
+    """What the knowledge graph learned, oldest first: each claim as ``new`` (first known), ``again`` (said again)
+    or ``ended`` (a link said to have ended). Keep ``next_cursor`` and ask again with it for what changed since;
+    ``since=now`` starts from now. By default ``again`` is left out."""
+    return await _feed(request, ws, None, limit=limit, cursor=cursor, since=since, entity_type=type, include=include)
+
+
+@router.get("/entities/{entity_id}/changes")
+async def entity_changes(request: Request, entity_id: str, ws: WorkspaceContext = VIEWER,
+                         limit: int = Query(50, ge=1, le=200), cursor: str | None = Query(None, max_length=400),
+                         since: str | None = Query(None, max_length=40, description="An ISO time, or now"),
+                         include: str = Query("new,ended", pattern=INCLUDE)) -> dict[str, Any]:  # fmt: skip
+    """The change feed for one entity (with anything merged into it): what was learned about it and its links."""
+    kg = _graph_on(request)
+    if not await kg.summaries(ws.id, await _hidden(request, ws), entity_id=entity_id[:32], limit=1):
+        raise HTTPException(404, "No such entity")
+    return await _feed(request, ws, entity_id[:32], limit=limit, cursor=cursor, since=since, entity_type=None,
+                       include=include)  # fmt: skip
+
+
+async def _feed(request: Request, ws: WorkspaceContext, entity_id: str | None, *, limit: int, cursor: str | None,
+                since: str | None, entity_type: str | None, include: str) -> dict[str, Any]:  # fmt: skip
+    kg = _graph_on(request)
+    if cursor:
+        after: tuple[datetime, str] | None = decode_cursor(cursor)
+    elif since:
+        try:
+            when = datetime.now(UTC) if since == "now" else datetime.fromisoformat(since)
+        except ValueError as exc:
+            raise HTTPException(400, "since is an ISO time (2026-12-01T09:00:00Z) or now") from exc
+        after = (when if when.tzinfo else when.replace(tzinfo=UTC), "")
+    else:
+        after = None
+    kinds = changes.KINDS if include == "all" else tuple(include.split(","))
+    items, last = await changes.feed(kg, ws.id, await _hidden(request, ws), after=after, entity_id=entity_id,
+                                     entity_type=entity_type, include=kinds, limit=limit)  # fmt: skip
+    return {"data": items, "next_cursor": encode_cursor(*last) if last else None}
 
 
 @router.get("/entities/{entity_id}/claims")
