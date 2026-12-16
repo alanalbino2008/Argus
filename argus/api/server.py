@@ -422,6 +422,12 @@ async def lifespan(app: FastAPI):
     # 1.215.0: every DNS answer scans see, kept per workspace (written in batches by every process that scans)
     app.state.dns_history = dns_history.DnsHistory(db, app.state.knowledge, enabled=settings.dns_history,
                                                    keep_days=settings.dns_history_keep_days)  # fmt: skip
+    from argus.collect.index import ArgusIndex
+
+    # 1.216.0: the Argus Index, every captured page searchable by word (indexed by the scheduler)
+    app.state.index = ArgusIndex(db, app.state.cases, app.state.knowledge, enabled=settings.page_index)
+    if settings.page_index:
+        start_loop(lambda: app.state.index.run_forever(), name="argus-index")
     dns_task = None
     if settings.dns_history:
         resolver.install(app.state.dns_history)

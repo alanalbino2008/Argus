@@ -546,6 +546,13 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Argus Index (1.216.0).** Off by default; `ARGUS_PAGE_INDEX=true` (Helm: `pageIndex.enabled`) turns it on. The
+process holding the scheduler lease reads each capture's text once, 25 at a time, starting with every capture made
+before it was turned on, so the first pass on a large evidence store takes a while (and reads evidence from object
+storage, if you use it). Migration 0062 adds `index_pages`, which holds a second, encrypted copy of each page's text
+(up to 500,000 characters), and `index_terms`, about one row per distinct word per page: plan for the database to
+grow by roughly the size of the captured text again. Nothing new is fetched from the internet.
+
 **DNS history (1.215.0).** Off by default; `ARGUS_DNS_HISTORY=true` (Helm: `dnsHistory.enabled`) turns it on.
 Every process that runs scans (`all` and `worker` roles) buffers the DNS answers it sees and writes them every five
 seconds, and once more on a clean stop; an answer seen in the last few seconds before a crash is lost, which only

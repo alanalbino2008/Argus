@@ -95,7 +95,8 @@ async def index() -> dict[str, Any]:
     return {"version": 2, "status": "preview", "resources": {"cases": f"{PREFIX}/cases",
             "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities",
             "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query",
-            "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns"},
+            "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns",
+            "index": f"{PREFIX}/index"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -440,6 +441,52 @@ async def dns_history(request: Request, ws: WorkspaceContext = VIEWER,
     records = await request.app.state.dns_history.lookup(ws.id, await _hidden(request, ws), name=name or "",
                                                          value=value or "", zone=zone or "")  # fmt: skip
     return {"items": records, "count": len(records)}
+
+
+def _index_on(request: Request) -> Any:
+    if not request.app.state.settings.page_index:
+        raise HTTPException(404, "The Argus Index isn't turned on here (ARGUS_PAGE_INDEX)")
+    return request.app.state.index
+
+
+@router.get("/index/status")
+async def index_status(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
+    """Whether the Argus Index is on here, and how much of the workspace's evidence it has read."""
+    if not request.app.state.settings.page_index:
+        return {"enabled": False}
+    return {"enabled": True, **await request.app.state.index.status(ws.id)}
+
+
+@router.get("/index")
+async def index_search(request: Request, ws: WorkspaceContext = VIEWER,
+                       q: str = Query(..., min_length=1, max_length=500,
+                                      description='Words, "exact phrases" and -left-out words'),
+                       case_id: str | None = Query(None, max_length=32, description="Only this case"),
+                       limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:  # fmt: skip
+    """The Argus Index (1.216.0): pages captured as evidence in the workspace's cases, found by their words. Every
+    word and phrase must be on the page. Pages in restricted cases you aren't on are left out."""
+    found = await _index_on(request).search(ws.id, ws.principal.name, q, case_id=case_id, limit=limit)
+    return {**found, "status": await request.app.state.index.status(ws.id)}
+
+
+@router.get("/index/history")
+async def index_history(request: Request, ws: WorkspaceContext = VIEWER,
+                        url: str = Query(..., min_length=4, max_length=2048)) -> dict[str, Any]:  # fmt: skip
+    """Every capture of an address you can see, oldest first, with the lines that changed each time."""
+    items = await _index_on(request).history(ws.id, ws.principal.name, url)
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/index/export")
+async def index_export(request: Request, ws: WorkspaceContext = ANALYST,
+                       url: str = Query(..., min_length=4, max_length=2048)) -> Response:  # fmt: skip
+    """The captures of an address you can see as one WARC file. Each export is logged on every capture in it."""
+    data, count = await _index_on(request).export(ws.id, ws.principal.name, url, by=ws.principal.name)
+    if not count:
+        raise HTTPException(404, "No capture of this address that you can see")
+    return Response(data, media_type="application/warc",
+                    headers={"Content-Disposition": 'attachment; filename="argus-captures.warc"',
+                             "Argus-Captures": str(count)})  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- problem details

@@ -66,6 +66,7 @@ data:
   ARGUS_CT_FOLLOWER: {{ .Values.ctFollower.enabled | quote }}
   ARGUS_DNS_HISTORY: {{ .Values.dnsHistory.enabled | quote }}
   ARGUS_DNS_HISTORY_KEEP_DAYS: {{ .Values.dnsHistory.keepDays | quote }}
+  ARGUS_PAGE_INDEX: {{ .Values.pageIndex.enabled | quote }}
   {{- with .Values.ctFollower.contact }}
   ARGUS_CT_CONTACT: {{ . | quote }}
   {{- end }}

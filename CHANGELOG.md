@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.216.0] — The Argus Index
+
+### Added
+- **The Argus Index** (`ARGUS_PAGE_INDEX=true`, off by default): every page captured as evidence, and text files
+  added to cases, searchable by word across the workspace's cases. Words, "exact phrases" and -left-out words;
+  any case, no accents; ranked by how specific the words are. A **Search captured pages** box on the Cases page,
+  and `GET /api/v2/index`.
+- **History of an address**: every capture of it, oldest first, with the lines added and removed each time
+  (`GET /api/v2/index/history`).
+- **WARC export** of an address's captures in one file, for replay tools and archives; logged in each capture's
+  chain of custody (`GET /api/v2/index/export`, analysts and admins).
+- `GET /api/v2/index/status`: whether the index is on and how much it has read.
+- Need-to-know as in the case views; words and addresses stored as keyed hashes and the text encrypted; indexing
+  logged as "indexed" in the chain of custody. Captures made before it was turned on are indexed too.
+- **Settings:** `ARGUS_PAGE_INDEX`. Helm: `pageIndex.enabled`. Migration 0062 adds `index_pages` and
+  `index_terms`.
+
 ## [1.215.0] — Our own DNS history
 
 ### Added

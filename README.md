@@ -784,6 +784,10 @@ the addresses published on a website) and it follows the money.
   was first and last seen. Select a domain or an address to see what it pointed to, or what pointed to it, or ask
   `GET /api/v2/dns`. Need-to-know applies; off by default (`ARGUS_DNS_HISTORY=true`)
   ([`docs/explained/210-dns-history.md`](docs/explained/210-dns-history.md)).
+- **Argus Index**: search every page captured as evidence across your cases, by words, "exact phrases" and
+  -left-out words; see one address's history (what changed between captures) and export its captures as one WARC
+  file. Restricted cases stay private; off by default (`ARGUS_PAGE_INDEX=true`)
+  ([`docs/explained/211-argus-index.md`](docs/explained/211-argus-index.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -595,6 +595,12 @@ class Settings(BaseSettings):
         default=365, ge=1, le=3650,
         description="How long answers seen outside a scan (brand-watch triage) are kept; a scan's go with the scan",
     )  # fmt: skip
+    # --- Argus Index (1.216.0, Argus 2.0) -------------------------------------------------
+    page_index: bool = Field(
+        default=False,
+        description="Index the text of every captured page so the workspace's evidence can be searched by word, "
+        "with each address's change history and a WARC export",
+    )
     fingerprint_watch_enabled: bool = Field(
         default=True, description="Re-run watched fingerprints' Shodan/Censys searches and alert on new servers"
     )

@@ -1551,6 +1551,40 @@ class DnsHistoryRow(Base):
     source: Mapped[str] = mapped_column(String(64))
 
 
+class IndexPageRow(Base):
+    """A captured page in the Argus Index (1.216.0): its visible text, kept for snippets and phrase checks."""
+
+    __tablename__ = "index_pages"
+    __table_args__ = (Index("ix_index_pages_url", "workspace_id", "url_key", "captured_at"),)
+
+    capture_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("evidence_captures.id", ondelete="CASCADE"), primary_key=True
+    )
+    workspace_id: Mapped[str] = mapped_column(String(32), index=True)
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    url_key: Mapped[str] = mapped_column(String(64))  # the page's address, keyed hash ("" for an upload)
+    text_key: Mapped[str] = mapped_column(String(64))  # its text, keyed hash: unchanged between captures?
+    text: Mapped[str] = mapped_column(EncryptedLongText(label="index_pages.text"), default="")
+    words: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16))  # indexed | no_text | unreadable
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class IndexTermRow(Base):
+    """A word on an indexed page, by keyed hash, with how often it appears there (1.216.0)."""
+
+    __tablename__ = "index_terms"
+    __table_args__ = (Index("ix_index_terms_term", "workspace_id", "term_key"),)
+
+    capture_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("index_pages.capture_id", ondelete="CASCADE"), primary_key=True
+    )
+    term_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    count: Mapped[int] = mapped_column(Integer)
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 

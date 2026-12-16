@@ -13,7 +13,7 @@ import { openProfile } from "./profile.js";
 import { openCoverage, openDirectorCheck, openDocumentReader, openImageSearch, openPageHistory, openReadiness, openReviews, openWindowSearch } from "./research.js";
 import { empty, ico } from "../components.js";
 import { attachMenu } from "../menu.js";
-import { $, closeModal, confirmDialog, formatDate, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
+import { $, closeModal, confirmDialog, formatDate, formatDay, html, on, openModal, setHTML, timeAgo, toast } from "../dom.js";
 import { on as onState, state } from "../state.js";
 import { loadRoutes, routeOptions, routeWarning } from "../opsec.js";
 
@@ -28,6 +28,8 @@ let kinds = null; // relationship kinds, loaded once
 let actionsRef = null;
 let pendingEntity = null; // an entity sent from the graph, waiting for a case to be chosen
 const thumbs = new Map(); // capture id -> object URL of its screenshot
+// 1.216.0: the Argus Index. on: null until asked; result of the last search; history of one address.
+const idx = { on: null, status: null, q: "", busy: false, result: null, error: "", history: null };
 
 const ENTITY_TYPES = ["person", "organisation", "username", "account", "email", "phone", "domain", "ip", "address",
   "location", "vehicle", "document", "wallet", "other"];
@@ -58,6 +60,7 @@ function renderList() {
       </div>
     </div>
     ${cases.some((c) => c.review_due) ? html`<div class="callout warn" style="margin-bottom:12px">${ico("history")}<span><b>${cases.filter((c) => c.review_due).length} case(s) haven't been touched in a long time.</b> Data protection law expects you to keep personal information only while you need it: close, export or delete the ones you've finished with.</span></div>` : ""}
+    ${idx.on ? indexCard() : ""}
     ${!cases.length ? html`<div class="card">${empty("report", "No cases yet", canEdit() ? "Create a case to start an evidence record." : "Cases shared with you will appear here.",
         canEdit() ? html`<button class="btn primary" data-act="new-case">${ico("plus")}New case</button><button class="btn" data-act="investigate">${ico("person")}Investigate a person</button>` : "")}</div>`
       : html`<div class="case-grid">${cases.map((c) => html`<div class="case-tile"><button class="card card-pad case-card" data-open-case="${c.id}">
@@ -319,6 +322,60 @@ async function openCase(id) {
   renderCase();
 }
 
+// ---------------------------------------------------------------------------- the Argus Index (1.216.0)
+const day = (iso) => formatDay(iso);
+
+function indexCard() {
+  const st = idx.status || {};
+  const r = idx.result;
+  return html`<section class="card card-pad index-card" aria-labelledby="index-title">
+    <h2 id="index-title" class="section-title">Search captured pages</h2>
+    <form data-index-form class="index-form" role="search">
+      <input class="input" type="search" name="q" value="${idx.q}" aria-label="Search captured pages" placeholder='Words, "an exact phrase", -left out' maxlength="500">
+      <button class="btn" type="submit" ${idx.busy ? "disabled" : ""}>${ico("search")}Search</button>
+    </form>
+    <p class="muted small">${st.indexed ?? 0} of ${st.captures ?? 0} captures searchable${st.waiting ? ` · ${st.waiting} waiting to be read` : ""}. Pages in restricted cases you aren't on are left out.</p>
+    ${idx.error ? html`<p class="error-text">${idx.error}</p>` : ""}
+    ${r ? html`<div class="index-results">${r.items.length ? r.items.map((i) => html`<div class="index-hit">
+        <div class="index-hit-head"><button class="link-btn" data-index-open="${i.case.id}">${i.title || i.url}</button>
+          <span class="muted small">${i.case.restricted ? html`${ico("shield")} ` : ""}${i.case.title} · ${day(i.captured_at)}</span></div>
+        ${i.url ? html`<div class="muted small index-url">${i.url}</div>` : ""}
+        <p class="small index-snippet">${i.snippet}</p>
+        ${i.kind === "web" && i.url ? html`<button class="btn sm ghost" data-index-history="${i.url}">${ico("history")}History of this address</button>` : ""}
+      </div>`) : html`<p class="muted small">No captured page has all of these words.</p>`}
+      ${r.total > r.items.length ? html`<p class="muted small">Showing ${r.items.length} of ${r.total}.</p>` : ""}</div>` : ""}
+    ${idx.history ? historyBlock(idx.history) : ""}
+  </section>`;
+}
+
+function historyBlock({ url, items }) {
+  return html`<div class="index-history"><h3 class="section-title">History of ${url}</h3>
+    <ol class="index-timeline">${items.map((h) => html`<li><b>${day(h.captured_at)}</b> <span class="muted small">${h.case.title}</span>
+      ${h.changed === undefined ? html`<span class="muted small">· first capture</span>` : h.changed
+        ? html`<span class="small">· changed: ${h.changes.added} line(s) added, ${h.changes.removed} removed</span>
+          ${h.changes.removed_lines.length || h.changes.added_lines.length ? html`<ul class="index-diff">${h.changes.removed_lines.map((l) => html`<li class="removed"><span class="sr-only">Removed: </span>− ${l}</li>`)}${h.changes.added_lines.map((l) => html`<li class="added"><span class="sr-only">Added: </span>+ ${l}</li>`)}</ul>` : ""}`
+        : html`<span class="muted small">· unchanged</span>`}</li>`)}</ol>
+    ${canEdit() ? html`<button class="btn sm" data-index-export="${url}">${ico("download")}Export as WARC</button>` : ""}</div>`;
+}
+
+async function loadIndexStatus() {
+  try {
+    idx.status = await api.get("/api/v2/index/status");
+    idx.on = !!idx.status.enabled;
+  } catch { idx.on = false; }
+}
+
+async function searchIndex(q) {
+  idx.q = q.trim();
+  if (!idx.q) return;
+  idx.busy = true; idx.error = ""; idx.history = null; renderList();
+  try {
+    const found = await api.get(`/api/v2/index?q=${enc(idx.q)}&limit=50`);
+    idx.result = found; idx.status = { enabled: true, ...found.status };
+  } catch (err) { idx.error = err.message; }
+  idx.busy = false; renderList();
+}
+
 export async function refresh() {
   if (!root) return;
   try {
@@ -326,6 +383,7 @@ export async function refresh() {
       current = await loadCase(current.id);
       renderCase();
     } else {
+      if (idx.on === null) await loadIndexStatus();
       cases = await api.get("/api/cases");
       renderList();
     }
@@ -622,7 +680,22 @@ export function initCases(el, actions) {
     $(`#${prefix}-anonymous`).addEventListener("change", () => syncSafety(prefix));
     $(`#${prefix}-egress`).addEventListener("change", () => prefix === "safety" && syncSafety(prefix));
   });
-  onState("workspace", () => { cases = null; current = null; });
+  onState("workspace", () => { cases = null; current = null; Object.assign(idx, { on: null, result: null, history: null, q: "" }); });
+  root.addEventListener("submit", (e) => {
+    if (!e.target.matches("[data-index-form]")) return;
+    e.preventDefault();
+    searchIndex(String(new FormData(e.target).get("q") || ""));
+  });
+  on(root, "click", "[data-index-open]", (_e, btn) => openCase(btn.dataset.indexOpen).catch((err) => toast(err.message, "error")));
+  on(root, "click", "[data-index-history]", async (_e, btn) => {
+    try {
+      const url = btn.dataset.indexHistory;
+      idx.history = { url, items: (await api.get(`/api/v2/index/history?url=${enc(url)}`)).items };
+      renderList();
+      root.querySelector(".index-history")?.scrollIntoView({ block: "nearest" });
+    } catch (err) { toast(err.message, "error"); }
+  });
+  on(root, "click", "[data-index-export]", (_e, btn) => download(`/api/v2/index/export?url=${enc(btn.dataset.indexExport)}`, "argus-captures.warc").catch((err) => toast(err.message, "error")));
   on(root, "click", "[data-del-case]", async (e, btn) => {
     e.preventDefault();
     const c = cases.find((x) => x.id === btn.dataset.delCase);
