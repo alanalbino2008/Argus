@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.208.0] — The workspace knowledge graph
+
+### Added
+- **Knowledge graph (preview, `ARGUS_KNOWLEDGE_GRAPH`, off by default):** each finished scan is added to one
+  graph per workspace by a background job (`knowledge.ingest`).
+  - **Entities** and **claims**: each claim records the source module, the scan, when it was retrieved, when it
+    was true (from a range the source gave, such as an officer's appointment and resignation, or a record's
+    date), the source's reliability grade (A–F) and the source's details.
+  - **One spelling per value:** E.164 phones, lower-case and punycode emails and domains, standard IP addresses
+    and URLs.
+  - **Identifiers** (emails, domains, phones, wallets...) are shared across a workspace's scans; **names** stay
+    per scan, so namesakes are never merged.
+  - **Keyed lookups:** values are found by an HMAC under a random per-workspace key, sealed with the encryption
+    key and kept out of exports.
+  - Adding a scan twice changes nothing. Deleting a scan deletes its claims and anything only it found.
+- **Helm:** `knowledgeGraph.enabled`.
+
 ## [1.207.0] — Python 3.12, the first of API v2, and benchmarks
 
 ### Added

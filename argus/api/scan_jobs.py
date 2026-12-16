@@ -109,7 +109,7 @@ async def run(ctx: Context) -> dict[str, Any]:
             await watcher
     if engine.handed_over:
         raise Released
-    for follow_up in (server._after_scan_remediation(app, engine),
+    for follow_up in (server._after_scan_remediation(app, engine), server._into_knowledge_graph(app, engine),
                       server._evaluate_drift(app, engine) if inv.monitor_id else None,
                       server._evaluate_saved_queries(app, engine),
                       _import_into_case(app, spec, inv_id, inv.workspace_id)

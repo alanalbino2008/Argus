@@ -52,7 +52,8 @@ logger = logging.getLogger("argus.accounts.closure")
 LOCK = 0x4152_4755_434C_4F53  # "ARGUCLOS": one replica deletes at a time
 POLL_SECONDS = 3600.0
 KEPT = {"audit_events", "ai_usage", "paid_lookups"}  # never deleted with a workspace (see above)
-NOT_EXPORTED = {"api_keys", "ws_tickets", "audit_streams", "notification_channels", "notification_deliveries"}
+NOT_EXPORTED = {"api_keys", "ws_tickets", "audit_streams", "notification_channels", "notification_deliveries",
+                "kg_keys"}  # fmt: skip
 SECRET_COLUMNS = {"sealed", "password_hash", "totp_sealed", "recovery_hashes", "ticket_hash"}
 README = """This is everything your Argus workspace "{name}" held on {when}.
 

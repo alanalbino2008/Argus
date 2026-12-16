@@ -168,6 +168,7 @@ from argus.intel.remediation_clock import RemediationClock
 from argus.intel.stix import build_bundle
 from argus.intel.suppliers import min_grade as supplier_min_grade
 from argus.intel.suppliers import worse as grade_worse
+from argus.knowledge.store import KnowledgeGraph
 from argus.modules import get_default_modules, get_module_catalog, plugin_report
 from argus.modules.analytics.graph_analyzer import GraphIntelligenceAnalyzer
 from argus.notify.dispatcher import NotificationDispatcher
@@ -414,6 +415,7 @@ async def lifespan(app: FastAPI):
     )
     app.state.schedules = ScheduleRepository(db)
     app.state.secret_box = secret_box_from_settings(settings)
+    app.state.knowledge = KnowledgeGraph(db, app.state.secret_box)  # 1.208.0: the workspace knowledge graph
     try:  # 1.206.0: evidence files in an S3-compatible bucket
         app.state.evidence_objects = object_store_from_settings(settings, app.state.secret_box)
     except ValueError as exc:
@@ -1094,6 +1096,9 @@ async def launch_scan(
     task.add_done_callback(
         lambda _t: _spawn(_after_scan_remediation(app, engine), f"remediation-{engine.investigation_id}")
     )
+    task.add_done_callback(
+        lambda _t: _spawn(_into_knowledge_graph(app, engine), f"knowledge-{engine.investigation_id}")
+    )
     if monitor_id:
         task.add_done_callback(lambda _t: _spawn(_evaluate_drift(app, engine), f"drift-{engine.investigation_id}"))
     task.add_done_callback(
@@ -1143,6 +1148,19 @@ async def _playbook_scan(app: FastAPI, config: ScanConfig, *, by: str, purpose: 
     if task is not None:
         await asyncio.wait({task})
     return engine.investigation_id, engine.graph
+
+
+async def _into_knowledge_graph(app: FastAPI, engine: ArgusEngine) -> None:
+    """A finished scan is added to its workspace's knowledge graph (1.208.0, ``ARGUS_KNOWLEDGE_GRAPH``), by a job,
+    so a large scan doesn't hold up the server and an interrupted one is carried on."""
+    if not app.state.settings.knowledge_graph or engine.investigation.status != InvestigationStatus.COMPLETED:
+        return
+    from argus.jobs.handlers import KNOWLEDGE_INGEST
+    from argus.jobs.worker import defaults
+
+    inv = engine.investigation
+    await app.state.jobs.enqueue(KNOWLEDGE_INGEST, {"investigation_id": inv.id}, workspace_id=inv.workspace_id,
+                                 idempotency_key=f"kg-ingest:{inv.id}", **defaults(KNOWLEDGE_INGEST))  # fmt: skip
 
 
 async def _after_scan_remediation(app: FastAPI, engine: ArgusEngine) -> None:

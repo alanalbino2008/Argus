@@ -240,7 +240,7 @@ async function viewSources() {
 }
 
 // 1.201.0: the durable job queue: what is waiting, running and failed, and the workers taking the work.
-const JOB_KINDS = { "source_health.check": "Data source check", "scan.run": "Scan", "evidence.move": "Evidence move" };
+const JOB_KINDS = { "source_health.check": "Data source check", "scan.run": "Scan", "evidence.move": "Evidence move", "knowledge.ingest": "Knowledge graph" };
 const JOB_STATUS = { queued: ["", "Waiting"], running: ["ok", "Running"], done: ["ok", "Done"], failed: ["critical", "Failed"], dead: ["critical", "Gave up"], cancelled: ["", "Cancelled"] };
 const jobKind = (k) => JOB_KINDS[k] || k;
 const jobPill = (s) => { const [cls, label] = JOB_STATUS[s] || ["", s]; return html`<span class="pill ${cls}">${label}</span>`; };

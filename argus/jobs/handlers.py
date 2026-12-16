@@ -55,3 +55,23 @@ async def move_evidence(ctx: Context) -> dict[str, Any]:
     if ctx.leaving.is_set() and done["left"]:
         raise Released("The worker is stopping: another carries on with the move")
     return {"to": to, **done}
+
+
+KNOWLEDGE_INGEST = "knowledge.ingest"
+
+
+@job(KNOWLEDGE_INGEST, timeout=3600, max_attempts=5, priority=150)
+async def ingest_scan(ctx: Context) -> dict[str, Any]:
+    """A finished scan, added to its workspace's knowledge graph (1.208.0). Adding is idempotent: a job that
+    stopped part way is simply run again."""
+    inv_id = str(ctx.job.payload.get("investigation_id") or "")
+    state = ctx.app.state
+    if not state.settings.knowledge_graph:
+        return {"skipped": "the knowledge graph is off"}
+    inv = await state.repo.get_investigation(inv_id)
+    if inv is None:
+        return {"skipped": "the scan has been deleted"}
+    graph = await state.repo.load_graph(inv_id, shared=True)
+    if graph is None:  # pragma: no cover - deleted between the two reads
+        return {"skipped": "the scan has been deleted"}
+    return await state.knowledge.ingest(inv.workspace_id, inv_id, graph)

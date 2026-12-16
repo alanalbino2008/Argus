@@ -775,6 +775,11 @@ class Settings(BaseSettings):
         default=True, description="Bucket in the path (MinIO, most self-hosted stores); false: as a sub-domain"
     )
     s3_prefix: str = Field(default="", max_length=200, description="Keep Argus's objects under this prefix")
+    # --- Knowledge graph (1.208.0, Argus 2.0) ----------------------------------------------
+    knowledge_graph: bool = Field(
+        default=False,
+        description="Add every finished scan to its workspace's knowledge graph (preview: on by default in 2.0)",
+    )
     # --- Clustering (several replicas sharing one PostgreSQL database) ---------------------
     instance_id: str = Field(
         default_factory=lambda: os.environ.get("HOSTNAME") or socket.gethostname(),

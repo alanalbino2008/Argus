@@ -753,6 +753,10 @@ the addresses published on a website) and it follows the money.
   details, and every response names its version; v1 is unchanged. Benchmarks of graphs, queries, evidence sealing
   and the job queue run in CI against a baseline. Python 3.12 or newer
   ([`docs/explained/202-python-312-api-v2-benchmarks.md`](docs/explained/202-python-312-api-v2-benchmarks.md)).
+- **Knowledge graph (preview)**: every finished scan adds to one graph per workspace, as claims that say which
+  source found what, when, when it was true ("an officer from 2004 to 2012") and how reliable the source is.
+  Values are normalised (E.164 phones, punycode domains) and found by a per-workspace keyed hash
+  ([`docs/explained/203-knowledge-graph.md`](docs/explained/203-knowledge-graph.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -62,6 +62,7 @@ data:
   ARGUS_METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}
   ARGUS_TRACING_ENABLED: {{ .Values.tracing.enabled | quote }}
   ARGUS_EVIDENCE_STORE: {{ .Values.evidenceStorage.type | quote }}
+  ARGUS_KNOWLEDGE_GRAPH: {{ .Values.knowledgeGraph.enabled | quote }}
   {{- with .Values.evidenceStorage.s3 }}
   {{- if .endpoint }}
   ARGUS_S3_ENDPOINT: {{ .endpoint | quote }}

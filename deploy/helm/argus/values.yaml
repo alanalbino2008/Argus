@@ -237,6 +237,11 @@ tracing:
   sampleRatio: 0.1        # share of new traces kept; a caller's sampled trace is always followed
   serviceName: argus
 
+# The workspace knowledge graph (preview, on by default from Argus 2.0): every finished scan is added to one graph
+# per workspace, as dated, sourced claims, so a value found in one case can be found from another.
+knowledgeGraph:
+  enabled: false
+
 # ---------------------------------------------------------------------------- networking
 service:
   type: ClusterIP

@@ -546,6 +546,12 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Knowledge graph (1.208.0, preview).** `ARGUS_KNOWLEDGE_GRAPH=true` (Helm: `knowledgeGraph.enabled: true`)
+adds every finished scan to its workspace's knowledge graph, by a background job that any worker runs. It needs
+no other setting. Set `ARGUS_ENCRYPTION_KEY` so each workspace's lookup key is sealed (without one, the key is
+kept unsealed until one is set, and sealed then). Scans from before it was turned on are added by a later
+release's backfill.
+
 **Python 3.12 or newer (1.207.0).** A source install (`pip install .`) needs Python 3.12, 3.13 or 3.14. The
 Docker image and Helm chart already run 3.12, so nothing changes for them.
 

@@ -1339,6 +1339,71 @@ class LeaseRow(Base):
     info: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
+class KnowledgeKeyRow(Base):
+    """A workspace's lookup key for its knowledge graph (1.208.0): random, sealed with the encryption key.
+
+    Values are found by a keyed hash (HMAC-SHA256) of their normalised form, so a database copy alone can't be
+    searched for a known email or phone number by hashing guesses. Each workspace has its own key: the same
+    value gives unrelated hashes in two workspaces. Rotating ``ARGUS_ENCRYPTION_KEY`` re-seals the key, not the
+    hashes."""
+
+    __tablename__ = "kg_keys"
+
+    workspace_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    sealed: Mapped[str] = mapped_column(EncryptedText(600, label="kg_keys.sealed"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class KnowledgeEntityRow(Base):
+    """One thing in a workspace's knowledge graph (1.208.0): an email, a domain, a phone number... found in any of
+    its scans. Identifiers are one row across the workspace; names (people, organisations, places) one per scan,
+    because two people with one name are not one person."""
+
+    __tablename__ = "kg_entities"
+    __table_args__ = (Index("ux_kg_entities_key", "workspace_id", "type", "lookup", "scope", unique=True),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(String(32))
+    lookup: Mapped[str] = mapped_column(String(64))  # HMAC of the normalised value with the workspace's key
+    scope: Mapped[str] = mapped_column(String(64), default="", server_default="")  # "" or the scan, for names
+    value: Mapped[str] = mapped_column(EncryptedText(2048, label="kg_entities.value"))  # normalised
+    label: Mapped[str] = mapped_column(EncryptedText(2048, label="kg_entities.label"))  # as first found
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class KnowledgeClaimRow(Base):
+    """What a source said (1.208.0): that it found an entity (``seen``), or that two are linked (``link``), with
+    where and when it came from, when it was true, and how far the source can be relied on."""
+
+    __tablename__ = "kg_claims"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    subject_id: Mapped[str] = mapped_column(String(32), ForeignKey("kg_entities.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # seen | link
+    predicate: Mapped[str] = mapped_column(String(64))  # "seen", or the link's type (RESOLVES_TO, OFFICER_OF...)
+    object_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("kg_entities.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    investigation_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("investigations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    source_module: Mapped[str] = mapped_column(String(64))
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    valid_from: Mapped[str | None] = mapped_column(String(10), nullable=True)  # 2004, 2004-05 or 2004-05-01
+    valid_to: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    reliability: Mapped[str] = mapped_column(String(1), default="", server_default="")  # A-F
+    credibility: Mapped[str] = mapped_column(String(1), default="", server_default="")  # 1-6
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    data: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="kg_claims.data"))
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)  # one claim per scan, source and fact
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 
