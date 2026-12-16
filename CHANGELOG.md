@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.211.0] — Matching in the knowledge graph
+
+### Added
+- **Possibly the same person / organisation** (investigation graph → details, with the knowledge graph on):
+  people and organisations from other scans that may be the same, each with its evidence, strongest first. The
+  evidence is the same email, phone number, username, profile or wallet; the same domain or web address; or a
+  link to an organisation of the same name. The same name alone is never suggested.
+- **Merges with undo:** **Same — merge** reads the two as one: their scans, sources and claims together, and
+  "merged: the same" in **Seen in other scans**. A merge is a pointer, so no claim changes and **Undo** puts back
+  exactly what it changed. Each merge is recorded with its evidence and reason, and audited (`knowledge.merge`,
+  `knowledge.merge_undo`). **Not the same** is remembered (`knowledge.distinct`). Merging needs the Analyst role.
+- **Sources disagree:** different dates for the same link, or different values for a date of birth, a
+  nationality, a company number, a date of incorporation or a jurisdiction, become review items. An item can be
+  resolved (**Checked**) or dismissed (**Not a problem**), and a dismissed one stays dismissed. An item is shown
+  only to someone who can see every claim it rests on. The ingest job's result gives the count as `to_review`. The backfill now looks for contradictions in every scan
+  it checks, so running it once after upgrading makes the items for earlier scans.
+- **API v2:** `GET /api/v2/entities/{id}/matches`, `POST /api/v2/entities/{id}/merge`,
+  `POST /api/v2/entities/{id}/distinct`, `POST /api/v2/merges/{id}/undo`, `GET /api/v2/reviews` and
+  `POST /api/v2/reviews/{id}`. An entity now gives `merged`, `merges` and `reviews`, and each scan in `found_in`
+  says how it's the `same`.
+- Migration 0058: `kg_entities.merged_into`, `kg_merges` and `kg_reviews`.
+
 ## [1.210.0] — Across cases in the knowledge graph
 
 ### Added

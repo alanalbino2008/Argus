@@ -16,6 +16,8 @@ let selected = null;
 let pivotsFor = null;
 let pivots = [];
 let sightings = null; // from the knowledge graph (1.210.0): { scans, total }, or null while it is off
+let kgEntity = null; // 1.211.0: { entity, matches, merges, reviews } for the selected entity, from the graph
+let kgBusy = false;
 // Argus Query Language: the last query, its result or error, the syntax help and link analysis.
 let query = { text: "", result: null, error: null, busy: false };
 let queryHelp = null;
@@ -168,6 +170,10 @@ export function initGraphView(appActions) {
   on($("#pane-details"), "click", "[data-select]", (_e, el) => graph.selectNode(el.dataset.select));
   on($("#pane-intel"), "click", "[data-select]", (_e, el) => graph.selectNode(el.dataset.select));
   on($("#pane-details"), "click", "[data-open]", (_e, el) => actions.open(el.dataset.open));
+  on($("#pane-details"), "click", "[data-kg-merge]", (_e, el) => kgAction(() => api.post(`/api/v2/entities/${enc(el.dataset.kgMerge)}/merge`, { into: kgEntity.entity.id }), "Merged: read as one from now on. You can undo it."));
+  on($("#pane-details"), "click", "[data-kg-distinct]", (_e, el) => kgAction(() => api.post(`/api/v2/entities/${enc(kgEntity.entity.id)}/distinct`, { other: el.dataset.kgDistinct }), "Noted: not suggested again"));
+  on($("#pane-details"), "click", "[data-kg-undo]", (_e, el) => kgAction(() => api.post(`/api/v2/merges/${enc(el.dataset.kgUndo)}/undo`, {}), "Merge undone"));
+  on($("#pane-details"), "click", "[data-kg-review]", (_e, el) => kgAction(() => api.post(`/api/v2/reviews/${enc(el.dataset.kgReview)}`, { status: el.dataset.status }), el.dataset.status === "resolved" ? "Marked as checked" : "Dismissed"));
   on($("#pane-details"), "click", "[data-show-case]", (_e, el) => showCase(el.dataset.showCase).catch((err) => toast(err.message, "error")));
   on($("#pane-details"), "click", "[data-path]", (_e, el) => actions.showPath(state.paths.paths[Number(el.dataset.path)]));
   on($("#graph-empty"), "click", "[data-action]", (_e, el) => actions[el.dataset.action]?.());
@@ -534,12 +540,14 @@ async function loadPivots(entity) {
   pivotsFor = entity.id;
   pivots = [];
   sightings = null;
+  kgEntity = null;
   if (String(entity.value).length < 2) return;
   try {
     // The knowledge graph first: any spelling, with sources, dates and cases, and need-to-know.
-    const kg = await api.get(`/api/knowledge/sightings?type=${enc(entity.type)}&value=${enc(entity.value)}&investigation_id=${enc(state.investigation?.id || "")}`);
+    const query = `type=${enc(entity.type)}&value=${enc(entity.value)}&investigation_id=${enc(state.investigation?.id || "")}`;
+    const [kg, one] = await Promise.all([api.get(`/api/knowledge/sightings?${query}`), api.get(`/api/knowledge/entity?${query}`).catch(() => null)]);
     if (pivotsFor !== entity.id) return;
-    if (kg.enabled) { sightings = kg; renderDetails(); return; }
+    if (kg.enabled) { sightings = kg; kgEntity = one?.entity ? one : null; renderDetails(); return; }
   } catch { /* fall back to the search */ }
   try {
     const hits = await api.get(`/api/entities/search?q=${enc(entity.value)}&type=${enc(entity.type)}&limit=20`);
@@ -584,18 +592,48 @@ function renderDetails() {
     ${meta.length ? html`<div class="section"><div class="section-title">Details</div><dl class="kv">${meta.map(([k, v]) => html`<dt>${humanKey(k)}</dt><dd>${formatValue(v)}</dd>`)}</dl></div>` : ""}
     ${neighbours.length ? html`<div class="section"><div class="section-title">Connected to</div>
       ${neighbours.map((n) => html`<div class="list-row clickable" data-select="${n.id}">${entityIcon(n.type)}<div class="list-main"><div class="list-title">${n.label}</div><div class="list-sub">${typeInfo(n.type).label}</div></div></div>`)}</div>` : ""}
+    ${kgEntity ? matchingBlocks(kgEntity) : ""}
     ${sightings ? sightingsBlock(sightings) : html`<div class="section"><div class="section-title">Seen in other investigations</div>
       ${pivots.length ? pivots.map((h) => html`<div class="list-row clickable" data-open="${h.investigation_id}"><div class="list-main"><div class="list-title">${h.investigation_target}</div><div class="list-sub">${timeAgo(h.investigation_created_at)}</div></div>${ico("external")}</div>`)
         : html`<p class="muted small">Not seen in any other investigation.</p>`}</div>`}`);
 }
 
+/** Matching (1.211.0): who may be the same (with the evidence), the merges made, and where sources disagree. */
+function matchingBlocks({ entity, matches = [], merges = [], reviews = [] }) {
+  const edit = canAnnotate();
+  const merged = merges.filter((m) => m.kind === "merge" && !m.undone_at);
+  return html`
+    ${reviews.length ? html`<div class="section"><div class="section-title">Sources disagree (${reviews.length})</div>
+      ${reviews.map((r) => html`<div class="kg-review"><div class="list-title">${r.kind === "fact" ? r.about[0].toUpperCase() + r.about.slice(1) : `${humanKey(r.predicate.toLowerCase())} ${r.other_label}: ${r.field === "from" ? "from" : "until"}`}</div>
+        <ul class="kg-values">${r.values.map((v) => html`<li><b>${/^\d{4}-\d{2}-\d{2}$/.test(v.value) ? formatDay(v.value) : v.value}</b> <span class="muted">${humanSource(v.source)}</span></li>`)}</ul>
+        ${edit ? html`<div class="kg-actions"><button class="btn sm ghost" data-kg-review="${r.id}" data-status="resolved" ${kgBusy ? "disabled" : ""}>Checked</button><button class="btn sm ghost" data-kg-review="${r.id}" data-status="dismissed" ${kgBusy ? "disabled" : ""}>Not a problem</button></div>` : ""}</div>`)}</div>` : ""}
+    ${matches.length ? html`<div class="section"><div class="section-title">Possibly the same ${entity.type === "person" ? "person" : "organisation"}</div>
+      <p class="muted small">Found in other scans. Only you can decide: a merge can be undone.</p>
+      ${matches.map((m) => html`<div class="kg-match"><div class="list-title">${m.label}</div>
+        <ul class="kg-values">${m.evidence.map((e) => html`<li>${e}</li>`)}</ul>
+        ${edit ? html`<div class="kg-actions"><button class="btn sm" data-kg-merge="${m.id}" ${kgBusy ? "disabled" : ""}>Same — merge</button><button class="btn sm ghost" data-kg-distinct="${m.id}" ${kgBusy ? "disabled" : ""}>Not the same</button></div>` : ""}</div>`)}</div>` : ""}
+    ${merged.length ? html`<div class="section"><div class="section-title">Merged</div>
+      ${merged.map((m) => html`<div class="list-row"><div class="list-main"><div class="list-title">${m.entity === m.into ? m.entity : `${m.entity} → ${m.into}`}</div>
+        <div class="list-sub">${m.by} · ${timeAgo(m.at)}${m.reason ? ` · ${m.reason}` : ""}</div></div>
+        ${edit ? html`<button class="btn sm ghost" data-kg-undo="${m.id}" ${kgBusy ? "disabled" : ""}>Undo</button>` : ""}</div>`)}</div>` : ""}`;
+}
+
+async function kgAction(run, done) {
+  const entity = selected && state.entities.get(selected);
+  if (!entity || kgBusy) return;
+  kgBusy = true; renderDetails();
+  try { await run(); toast(done, "success"); } catch (err) { toast(err.message, "error"); }
+  kgBusy = false;
+  pivotsFor = null; loadPivots(entity);
+}
+
 /** "Seen in other scans", from the knowledge graph: each scan with its sources, when, and the cases it's in. */
 function sightingsBlock(found) {
-  const names = found.scans.some((x) => !x.shared);
+  const names = found.scans.some((x) => x.same === "name");
   return html`<div class="section"><div class="section-title">Seen in other scans${found.total ? ` (${found.total})` : ""}</div>
     ${found.scans.length ? found.scans.map((x) => html`<div class="kg-sighting">
         <div class="list-row clickable" data-open="${x.investigation_id}"><div class="list-main"><div class="list-title">${x.target}</div>
-          <div class="list-sub">${x.sources.map(humanSource).join(", ")} · ${x.first && x.last && x.first.slice(0, 10) !== x.last.slice(0, 10) ? `${formatDay(x.first)} – ${formatDay(x.last)}` : formatDay(x.last || x.first)}${x.shared ? "" : " · same name"}</div></div>${ico("external")}</div>
+          <div class="list-sub">${x.sources.map(humanSource).join(", ")} · ${x.first && x.last && x.first.slice(0, 10) !== x.last.slice(0, 10) ? `${formatDay(x.first)} – ${formatDay(x.last)}` : formatDay(x.last || x.first)}${x.same === "merged" ? " · merged: the same" : x.shared ? "" : " · same name"}</div></div>${ico("external")}</div>
         ${x.cases.length ? html`<div class="kg-cases">${x.cases.map((c) => html`<button class="btn sm ghost" data-show-case="${c.id}" title="Open the case">${ico(c.restricted ? "shield" : "report")}${c.title}</button>`)}</div>` : ""}
       </div>`)
       : html`<p class="muted small">Not seen in any other scan you can see.</p>`}

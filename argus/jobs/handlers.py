@@ -79,7 +79,11 @@ async def ingest_scan(ctx: Context) -> dict[str, Any]:
     graph = await state.repo.load_graph(inv_id, shared=True)
     if graph is None:  # pragma: no cover - deleted between the two reads
         return {"skipped": "the scan has been deleted"}
-    return await state.knowledge.ingest(inv.workspace_id, inv_id, graph)
+    from argus.knowledge import review
+
+    done = await state.knowledge.ingest(inv.workspace_id, inv_id, graph)
+    # Sources that now disagree about what this scan found (1.211.0): review items.
+    return {**done, "to_review": await review.refresh_scan(state.knowledge, inv.workspace_id, inv_id)}
 
 
 KNOWLEDGE_BACKFILL = "knowledge.backfill"

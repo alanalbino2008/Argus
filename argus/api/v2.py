@@ -14,6 +14,8 @@ Authentication, workspaces, roles and need-to-know (restricted cases) are v1's, 
 
 **Entities and claims** (1.210.0) read the workspace knowledge graph, with need-to-know: what was found only in
 scans of restricted cases the caller can't open is left out, and an entity only they found is "not found".
+**Matching** (1.211.0): suggested matches, merges an analyst can undo, "not the same", and review items where
+sources disagree.
 """
 
 from __future__ import annotations
@@ -24,16 +26,16 @@ import json
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import and_, or_, select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from argus.api.deps import WorkspaceContext, in_workspace
+from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.core.models import EntityType
-from argus.knowledge import access
+from argus.knowledge import access, matching, review
 from argus.security.auth import Role
 from argus.storage.case_repo import visible
 from argus.storage.db import CaseRow, InvestigationRow
@@ -49,6 +51,7 @@ def _versioned(response: Response) -> None:
 
 router = APIRouter(prefix=PREFIX, tags=["v2 (preview)"], dependencies=[Depends(_versioned)])
 VIEWER = Depends(in_workspace(Role.VIEWER))
+ANALYST = Depends(in_workspace(Role.ANALYST))
 
 
 # ---------------------------------------------------------------------------- cursors
@@ -89,7 +92,8 @@ async def index() -> dict[str, Any]:
     """What v2 offers so far. v2 is a preview: resources are added through the 1.2xx releases and it is stable
     from Argus 2.0.0."""
     return {"version": 2, "status": "preview", "resources": {"cases": f"{PREFIX}/cases",
-            "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities"},
+            "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities",
+            "reviews": f"{PREFIX}/reviews"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -209,9 +213,121 @@ async def entity(request: Request, entity_id: str, ws: WorkspaceContext = VIEWER
     for scan in scans.values():
         for case in scan["cases"]:
             cases.setdefault(case["id"], case)
+    root = found[0]["id"]
+    await review.refresh(kg, ws.id, root)
     return {**_public(found[0]), "found_in": [{**scans[x["investigation_id"]], "sources": x["sources"],
-            "first": x["first"], "last": x["last"]} for x in sightings if x["investigation_id"] in scans],
-            "cases": list(cases.values())}  # fmt: skip
+            "first": x["first"], "last": x["last"], "same": x["same"]} for x in sightings
+            if x["investigation_id"] in scans], "cases": list(cases.values()),
+            "merges": await _history(kg, ws, root, hidden),
+            "reviews": [_public(r) for r in await review.items(kg, ws.id, hidden, entity_id=root)]}  # fmt: skip
+
+
+async def _history(kg: Any, ws: WorkspaceContext, root: str, hidden: set[str]) -> list[dict[str, Any]]:
+    """The decisions about a group, naming only what the caller may see."""
+    out = []
+    for record in await matching.history(kg, ws.id, root):
+        ends = [
+            await kg.summaries(ws.id, hidden, entity_id=x, limit=1) for x in (record["entity_id"], record["into_id"])
+        ]
+        if all(ends):  # a decision about something the caller can't see isn't shown
+            out.append({**record, "entity": _label(ends[0]), "into": _label(ends[1])})
+    return out
+
+
+def _label(found: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return {"id": found[0]["id"], "label": found[0]["label"]} if found else None
+
+
+@router.get("/entities/{entity_id}/matches")
+async def matches(request: Request, entity_id: str, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
+    """People or organisations that may be the same as this one, best first, each with the evidence. The same name
+    alone is never enough. ``data`` is empty for other kinds of entity."""
+    kg = _graph_on(request)
+    hidden = await _hidden(request, ws)
+    if not await kg.summaries(ws.id, hidden, entity_id=entity_id[:32], limit=1):
+        raise HTTPException(404, "No such entity")
+    return {"data": await matching.suggestions(kg, ws.id, entity_id[:32], hidden), "next_cursor": None}
+
+
+@router.post("/entities/{entity_id}/merge", status_code=201)
+async def merge(request: Request, entity_id: str, ws: WorkspaceContext = ANALYST,
+                into: str = Body(..., embed=True, max_length=32),
+                reason: str = Body("", embed=True, max_length=500)) -> dict[str, Any]:  # fmt: skip
+    """Merge this entity (and anything merged into it) into ``into``: from now on they're read as one. Recorded,
+    audited, and undone with ``POST /api/v2/merges/{id}/undo``."""
+    kg = _graph_on(request)
+    try:
+        done = await matching.merge(kg, ws.id, entity_id[:32], into, by=ws.principal.name,
+                                    hidden=await _hidden(request, ws), reason=reason)  # fmt: skip
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except matching.MatchError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await review.refresh(kg, ws.id, done["into_id"])
+    await audit(request, ws.principal, "knowledge.merge", done["id"],
+                details={"entity": done["entity_id"], "into": done["into_id"], "evidence": done["evidence"]})  # fmt: skip
+    return done
+
+
+@router.post("/entities/{entity_id}/distinct", status_code=201)
+async def not_the_same(request: Request, entity_id: str, ws: WorkspaceContext = ANALYST,
+                       other: str = Body(..., embed=True, max_length=32),
+                       reason: str = Body("", embed=True, max_length=500)) -> dict[str, Any]:  # fmt: skip
+    """Record that this entity and ``other`` aren't the same, so they're no longer suggested."""
+    kg = _graph_on(request)
+    try:
+        done = await matching.distinct(kg, ws.id, entity_id[:32], other, by=ws.principal.name,
+                                       hidden=await _hidden(request, ws), reason=reason)  # fmt: skip
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except matching.MatchError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await audit(request, ws.principal, "knowledge.distinct", done["id"],
+                details={"entity": done["entity_id"], "other": done["into_id"]})  # fmt: skip
+    return done
+
+
+@router.post("/merges/{merge_id}/undo")
+async def undo_merge(request: Request, merge_id: str, ws: WorkspaceContext = ANALYST) -> dict[str, Any]:
+    """Undo a merge: what it merged is read on its own again. The record stays, marked as undone."""
+    kg = _graph_on(request)
+    try:
+        done = await matching.undo(kg, ws.id, merge_id[:32], by=ws.principal.name)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except matching.MatchError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    for root in {await kg.root(ws.id, done["entity_id"]), await kg.root(ws.id, done["into_id"])} - {None}:
+        await review.refresh(kg, ws.id, root)
+    await audit(request, ws.principal, "knowledge.merge_undo", done["id"],
+                details={"entity": done["entity_id"], "into": done["into_id"]})  # fmt: skip
+    return done
+
+
+@router.get("/reviews")
+async def reviews(request: Request, ws: WorkspaceContext = VIEWER, limit: int = Query(50, ge=1, le=200),
+                  cursor: str | None = Query(None, max_length=400),
+                  status: str = Query("open", pattern="^(open|resolved|dismissed|all)$")) -> dict[str, Any]:  # fmt: skip
+    """Where sources disagree, newest first: different dates for the same link, or different values for a fact
+    there is only one of. Only items whose every claim the caller may see."""
+    kg = _graph_on(request)
+    rows = await review.items(kg, ws.id, await _hidden(request, ws), status=None if status == "all" else status,
+                              limit=limit + 1, after=decode_cursor(cursor) if cursor else None)  # fmt: skip
+    last = (rows[limit - 1]["_at"], rows[limit - 1]["id"]) if len(rows) > limit else None
+    return page([_public(r) for r in rows], limit, last)
+
+
+@router.post("/reviews/{review_id}")
+async def decide_review(request: Request, review_id: str, ws: WorkspaceContext = ANALYST,
+                        status: str = Body(..., embed=True, pattern="^(open|resolved|dismissed)$"),
+                        note: str = Body("", embed=True, max_length=500)) -> dict[str, Any]:  # fmt: skip
+    """Resolve a review item (say which is right in ``note``), dismiss it, or open it again."""
+    kg = _graph_on(request)
+    if await review.get(kg, ws.id, review_id[:32], await _hidden(request, ws)) is None:
+        raise HTTPException(404, "No such review item")
+    done = await review.decide(kg, review_id[:32], status=status, note=note, by=ws.principal.name)
+    await audit(request, ws.principal, "knowledge.review", review_id[:32], details={"status": status})
+    return _public(done)
 
 
 @router.get("/entities/{entity_id}/claims")

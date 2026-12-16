@@ -235,7 +235,7 @@ def test_finished_scans_go_in_by_a_job_when_it_is_on(make_client):
         raise AssertionError(f"the job didn't finish: {job}")
 
     job = client.portal.call(scenario)
-    assert job["status"] == "done" and job["result"] == {"entities": 4, "new_entities": 4, "claims": 6}
+    assert job["status"] == "done" and job["result"] == {"entities": 4, "new_entities": 4, "claims": 6, "to_review": 0}
     assert client.portal.call(app.state.knowledge.counts) == {"entities": 4, "claims": 6, "scans": 1}
 
 

@@ -1459,3 +1459,10 @@ a.why:hover { text-decoration: underline; }
 /* "Seen in other scans" (1.210.0): the cases each scan is in, under it */
 .kg-cases { display: flex; flex-wrap: wrap; gap: 4px; margin: -2px 0 6px 8px; }
 .kg-cases .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Matching (1.211.0): suggested matches and disagreeing sources in the details panel */
+.kg-match, .kg-review { padding: 8px 0; border-top: 1px solid var(--border); }
+.kg-match:first-of-type, .kg-review:first-of-type { border-top: 0; }
+.kg-values { margin: 4px 0 6px 18px; padding: 0; font-size: 13px; }
+.kg-values li { margin: 2px 0; }
+.kg-actions { display: flex; flex-wrap: wrap; gap: 6px; }

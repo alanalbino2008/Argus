@@ -546,6 +546,12 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Matching (1.211.0).** No new setting. Migration 0058 adds a column to `kg_entities` and two tables
+(`kg_merges`, `kg_reviews`). On SQLite the column is added by rebuilding `kg_entities`, which takes a moment
+on a large graph. Review items for scans already in the graph appear as their entities are opened. To make them all at once,
+run the backfill again (Owner console → Background work → Knowledge graph). It now looks for contradictions in
+every scan it checks.
+
 **Across cases (1.210.0).** No new setting. Migration 0057 adds `case_scans`, which records which scans are in
 which cases. Each server fills it from existing cases the first time someone looks something up in the knowledge
 graph, which needs the case vault open (as it is for reading the cases). This takes a moment on a workspace with

@@ -7,6 +7,9 @@ claims the graph should hold for it, adds any that are missing, and checks again
 * **repairs** a scan whose adding was interrupted;
 * **checks** the rest: a scan that is complete is only read.
 
+Since 1.211.0 it also looks for where each scan's claims disagree with what's known (see ``review``), so running it
+once more after upgrading makes the review items for scans added before then.
+
 The result counts the scans checked, the scans filled in, the claims added, and any scan still incomplete
 afterwards (named, so it can be looked at). That is the count that has to come out clean on a copy of production
 before the graph is relied on.
@@ -26,6 +29,7 @@ from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 
+from argus.knowledge import review
 from argus.knowledge.store import KnowledgeGraph
 from argus.storage.db import Database, InvestigationRow, KnowledgeClaimRow
 from argus.storage.repository import InvestigationRepository
@@ -87,6 +91,8 @@ async def run(repo: InvestigationRepository, kg: KnowledgeGraph, stop: asyncio.E
             if result["missing_before"]:
                 done["filled"] += 1
                 done["claims_added"] += result["added"]
+            if not check_only:  # where its claims disagree; known items are kept as they were
+                await review.refresh_scan(kg, row.workspace_id, row.id)
             if result["missing"]:
                 done["incomplete"] += 1
                 if len(incomplete) < MAX_NAMED:

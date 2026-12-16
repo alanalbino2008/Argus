@@ -33,6 +33,7 @@ import anyio
 from sqlalchemy import and_, delete, exists, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import aliased
 
 from argus.core.graph import IntelligenceGraph
 from argus.intel.grading import source_reliability
@@ -301,6 +302,9 @@ class KnowledgeGraph:
     # ------------------------------------------------------------------ reading, with need-to-know (1.210.0)
     # ``hidden`` is the set of scans the reader may not see (see :mod:`argus.knowledge.access`): their claims are
     # left out of everything below, and an entity with no other claim is not found.
+    #
+    # An entity is read with everything merged into it (1.211.0): its *group*, named by its *root* (the entity it
+    # was merged into, or itself). Lists show one row per group, under the root's id.
 
     async def lookup_key(self, workspace_id: str, entity_type: str, value: str) -> str | None:
         """The lookup hash for a value, or None when it has nothing to look up."""
@@ -312,85 +316,152 @@ class KnowledgeGraph:
         c = KnowledgeClaimRow
         return or_(c.investigation_id.is_(None), c.investigation_id.not_in(sorted(hidden))) if hidden else true()
 
+    @staticmethod
+    def root_of() -> Any:
+        """SQL for an entity's group: the entity it was merged into, or itself."""
+        return func.coalesce(KnowledgeEntityRow.merged_into, KnowledgeEntityRow.id)
+
+    async def root(self, workspace_id: str, entity_id: str) -> str | None:
+        async with self.db.session() as s:
+            row = await s.get(KnowledgeEntityRow, entity_id)
+        return (row.merged_into or row.id) if row is not None and row.workspace_id == workspace_id else None
+
+    async def group(self, workspace_id: str, root_id: str) -> list[str]:
+        """The ids in a group: its root first, then what was merged into it."""
+        async with self.db.session() as s:
+            ids = (await s.scalars(select(KnowledgeEntityRow.id).where(
+                KnowledgeEntityRow.workspace_id == workspace_id, self.root_of() == root_id))).all()  # fmt: skip
+        return [root_id, *sorted(i for i in ids if i != root_id)] if root_id in ids else []
+
+    async def entity_in(self, workspace_id: str, entity_type: str, value: str, investigation_id: str) -> str | None:
+        """The group (its root's id) that this value from this scan belongs to: the identifier itself, or the
+        scan's own person or organisation, with whatever it was merged into."""
+        lookup = await self.lookup_key(workspace_id, entity_type, value)
+        if lookup is None:
+            return None
+        e = KnowledgeEntityRow
+        async with self.db.session() as s:
+            row = (await s.execute(select(e.id, e.merged_into).where(
+                e.workspace_id == workspace_id, e.type == entity_type, e.lookup == lookup,
+                e.scope == ("" if shared(entity_type) else investigation_id)))).first()  # fmt: skip
+        return (row.merged_into or row.id) if row else None
+
     async def summaries(self, workspace_id: str, hidden: set[str], *, entity_type: str | None = None,
                         lookup: str | None = None, entity_id: str | None = None, limit: int = 50,
                         after: tuple[datetime, str] | None = None) -> list[dict[str, Any]]:  # fmt: skip
-        """Entities with what the reader may see of them: ``claims`` and ``scans`` counted, ``first_seen`` and
-        ``last_seen`` from those claims alone. Most recently seen first; ``after`` is the (last_seen, id) of the
-        previous page's last entity."""
+        """Entities (one per group) with what the reader may see of them: ``claims`` and ``scans`` counted,
+        ``first_seen`` and ``last_seen`` from those claims alone, and ``merged``, how many were merged into it.
+        Most recently seen first; ``after`` is the (last_seen, id) of the previous page's last entity."""
         e, c = KnowledgeEntityRow, KnowledgeClaimRow
+        group = self.root_of().label("root")
         last = func.max(c.retrieved_at)
-        stmt = (select(e, func.count(c.id), func.count(func.distinct(c.investigation_id)), func.min(c.retrieved_at), last)
-                .join(c, or_(c.subject_id == e.id, c.object_id == e.id))
+        stmt = (select(group, func.count(func.distinct(c.id)), func.count(func.distinct(c.investigation_id)),
+                       func.min(c.retrieved_at), last, func.count(func.distinct(e.id)))
+                .select_from(e).join(c, or_(c.subject_id == e.id, c.object_id == e.id))
                 .where(e.workspace_id == workspace_id, self._seen_by(hidden))
-                .group_by(e.id).order_by(last.desc(), e.id.desc()).limit(limit))  # fmt: skip
-        if entity_type is not None:
-            stmt = stmt.where(e.type == entity_type)
-        if lookup is not None:
-            stmt = stmt.where(e.lookup == lookup)
+                .group_by(group).order_by(last.desc(), group.desc()).limit(limit))  # fmt: skip
         if entity_id is not None:
-            stmt = stmt.where(e.id == entity_id)
+            root = await self.root(workspace_id, entity_id)
+            if root is None:
+                return []
+            stmt = stmt.where(self.root_of() == root)
+        elif entity_type is not None or lookup is not None:
+            m = aliased(KnowledgeEntityRow)
+            roots = select(func.coalesce(m.merged_into, m.id)).where(m.workspace_id == workspace_id)
+            if entity_type is not None:
+                roots = roots.where(m.type == entity_type)
+            if lookup is not None:
+                roots = roots.where(m.lookup == lookup)
+            stmt = stmt.where(self.root_of().in_(roots))
         if after is not None:
-            stmt = stmt.having(or_(last < after[0], and_(last == after[0], e.id < after[1])))
+            stmt = stmt.having(or_(last < after[0], and_(last == after[0], group < after[1])))
         async with self.db.session() as s:
             rows = (await s.execute(stmt)).all()
-        return [{**_entity(row), "claims": int(n), "scans": int(scans), "first_seen": _iso(first),
-                 "last_seen": _iso(latest), "_last": _aware(latest)} for row, n, scans, first, latest in rows]  # fmt: skip
+            ids = [r[0] for r in rows]
+            entities = {x.id: x for x in (await s.scalars(select(KnowledgeEntityRow).where(
+                KnowledgeEntityRow.id.in_(ids)))).all()} if ids else {}  # fmt: skip
+        return [{**_entity(entities[root]), "claims": int(n), "scans": int(scans), "first_seen": _iso(first),
+                 "last_seen": _iso(latest), "merged": int(members) - 1 if members else 0, "_last": _aware(latest)}
+                for root, n, scans, first, latest, members in rows if root in entities]  # fmt: skip
 
     async def claims_of(self, workspace_id: str, entity_id: str, hidden: set[str], *, limit: int = 50,
                         after: tuple[datetime, str] | None = None) -> list[dict[str, Any]]:  # fmt: skip
-        """An entity's claims the reader may see, newest first, each with the entity at its other end (``other``)
-        for a link. ``after`` is the (retrieved_at, id) of the previous page's last claim."""
+        """An entity's claims the reader may see (its whole group's), newest first, each with the entity at its
+        other end (``other``) for a link. ``after`` is the (retrieved_at, id) of the previous page's last claim."""
+        root = await self.root(workspace_id, entity_id)
+        ids = set(await self.group(workspace_id, root)) if root else set()
+        if not ids:
+            return []
         c = KnowledgeClaimRow
-        stmt = (select(c).where(c.workspace_id == workspace_id, or_(c.subject_id == entity_id, c.object_id == entity_id),
-                                self._seen_by(hidden))
+        stmt = (select(c).where(c.workspace_id == workspace_id,
+                                or_(c.subject_id.in_(sorted(ids)), c.object_id.in_(sorted(ids))), self._seen_by(hidden))
                 .order_by(c.retrieved_at.desc(), c.id.desc()).limit(limit))  # fmt: skip
         if after is not None:
             stmt = stmt.where(or_(c.retrieved_at < after[0], and_(c.retrieved_at == after[0], c.id < after[1])))
         async with self.db.session() as s:
             rows = (await s.scalars(stmt)).all()
-            others = {cid for r in rows for cid in (r.subject_id, r.object_id) if cid and cid != entity_id}
+            others = {cid for r in rows for cid in (r.subject_id, r.object_id) if cid and cid not in ids}
             linked = {o.id: o for o in (await s.scalars(select(KnowledgeEntityRow).where(
                 KnowledgeEntityRow.id.in_(sorted(others)), KnowledgeEntityRow.workspace_id == workspace_id))).all()}  # fmt: skip
         out = []
         for r in rows:
-            other_id = r.object_id if r.subject_id == entity_id else r.subject_id
+            outgoing = r.subject_id in ids
+            other_id = r.object_id if outgoing else r.subject_id
             other = linked.get(other_id) if other_id else None
-            out.append({**_claim(r), "direction": "out" if r.subject_id == entity_id else "in",
-                        "other": {"id": other.id, "type": other.type, "value": other.value, "label": other.label}
-                        if other else None, "_at": _aware(r.retrieved_at)})  # fmt: skip
+            out.append({**_claim(r), "direction": "out" if outgoing else "in",
+                        "other": {"id": other.merged_into or other.id, "type": other.type, "value": other.value,
+                                  "label": other.label} if other else None, "_at": _aware(r.retrieved_at)})  # fmt: skip
         return out
 
     async def sightings(self, workspace_id: str, entity_type: str, value: str, hidden: set[str],
-                        *, limit: int = 500) -> list[dict[str, Any]]:  # fmt: skip
-        """Every scan the reader may see in which this value was found, most recent first: ``{investigation_id,
-        sources, first, last, claims, shared}``. ``shared`` is false for a name, found per scan: the same name
-        in two scans isn't necessarily the same person or company."""
+                        *, current: str | None = None, limit: int = 500) -> list[dict[str, Any]]:  # fmt: skip
+        """Every scan the reader may see in which this value (or anything merged with it) was found, most recent
+        first: ``{investigation_id, sources, first, last, claims, same}``. ``same`` says how sure the match is:
+        ``identifier`` (an email, a domain: the same thing wherever found), ``merged`` (an analyst decided it's
+        the same as in ``current``, the scan being looked at) or ``name`` (the same name, which isn't proof)."""
         lookup = await self.lookup_key(workspace_id, entity_type, value)
         if lookup is None:
             return []
-        e = KnowledgeEntityRow
-        return await self._sightings(workspace_id, hidden, and_(e.type == entity_type, e.lookup == lookup), limit)
+        m = aliased(KnowledgeEntityRow)
+        roots = select(func.coalesce(m.merged_into, m.id)).where(
+            m.workspace_id == workspace_id, m.type == entity_type, m.lookup == lookup)  # fmt: skip
+        mine = None
+        if current and not shared(entity_type):
+            async with self.db.session() as s:
+                here = (await s.execute(select(KnowledgeEntityRow.id, KnowledgeEntityRow.merged_into).where(
+                    KnowledgeEntityRow.workspace_id == workspace_id, KnowledgeEntityRow.type == entity_type,
+                    KnowledgeEntityRow.lookup == lookup, KnowledgeEntityRow.scope == current))).first()  # fmt: skip
+            mine = (here.merged_into or here.id) if here else None
+        return await self._sightings(workspace_id, hidden, self.root_of().in_(roots), limit, mine)
 
     async def sightings_of(self, workspace_id: str, entity_id: str, hidden: set[str],
                            *, limit: int = 500) -> list[dict[str, Any]]:  # fmt: skip
-        """As :meth:`sightings`, for one entity."""
-        return await self._sightings(workspace_id, hidden, KnowledgeEntityRow.id == entity_id, limit)
+        """As :meth:`sightings`, for one entity and everything merged with it."""
+        root = await self.root(workspace_id, entity_id)
+        if root is None:
+            return []
+        return await self._sightings(workspace_id, hidden, self.root_of() == root, limit, root)
 
-    async def _sightings(self, workspace_id: str, hidden: set[str], which: Any, limit: int) -> list[dict[str, Any]]:
+    async def _sightings(self, workspace_id: str, hidden: set[str], which: Any, limit: int,
+                         mine: str | None) -> list[dict[str, Any]]:  # fmt: skip
         e, c = KnowledgeEntityRow, KnowledgeClaimRow
-        stmt = (select(c.investigation_id, c.source_module, e.scope, func.count(c.id), func.min(c.retrieved_at),
+        group = self.root_of()
+        stmt = (select(c.investigation_id, c.source_module, e.scope, group, func.count(c.id), func.min(c.retrieved_at),
                        func.max(c.retrieved_at))
                 .join(e, or_(c.subject_id == e.id, c.object_id == e.id))
                 .where(e.workspace_id == workspace_id, which, c.investigation_id.is_not(None), self._seen_by(hidden))
-                .group_by(c.investigation_id, c.source_module, e.scope).limit(limit))  # fmt: skip
+                .group_by(c.investigation_id, c.source_module, e.scope, group).limit(limit))  # fmt: skip
         async with self.db.session() as s:
             rows = (await s.execute(stmt)).all()
+        rank = {"identifier": 0, "merged": 1, "name": 2}
         scans: dict[str, dict[str, Any]] = {}
-        for inv, source, scope, n, earliest, newest in rows:
+        for inv, source, scope, root, n, earliest, newest in rows:
             first, latest = _aware(earliest), _aware(newest)
+            same = "identifier" if not scope else "merged" if mine and root == mine else "name"
             one = scans.setdefault(str(inv), {"investigation_id": inv, "sources": [], "claims": 0, "first": first,
-                                         "last": latest, "shared": not scope})  # fmt: skip
+                                              "last": latest, "same": same})  # fmt: skip
+            if rank[same] < rank[one["same"]]:
+                one["same"] = same
             if source not in one["sources"]:
                 one["sources"].append(source)
             one["claims"] += int(n)
@@ -398,7 +469,8 @@ class KnowledgeGraph:
             one["last"] = max(one["last"], latest) if one["last"] and latest else one["last"] or latest
         epoch = datetime.min.replace(tzinfo=UTC)
         out = sorted(scans.values(), key=lambda x: x["last"] or epoch, reverse=True)
-        return [{**x, "sources": sorted(x["sources"]), "first": _iso(x["first"]), "last": _iso(x["last"])} for x in out]
+        return [{**x, "sources": sorted(x["sources"]), "shared": x["same"] == "identifier", "first": _iso(x["first"]),
+                 "last": _iso(x["last"])} for x in out]  # fmt: skip
 
     async def counts(self, workspace_id: str | None = None) -> dict[str, int]:
         """How many entities and claims there are, in one workspace or in all."""

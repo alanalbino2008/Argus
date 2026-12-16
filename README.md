@@ -765,6 +765,10 @@ the addresses published on a website) and it follows the money.
   that found it in any spelling, with their sources, dates and cases. Restricted cases stay need-to-know: what only
   their scans found is "not found" for anyone not on them. API v2 gains `entities` and `claims`
   ([`docs/explained/205-knowledge-graph-across-cases.md`](docs/explained/205-knowledge-graph-across-cases.md)).
+- **The same person, decided by an analyst**: the knowledge graph suggests which people and organisations may
+  be the same, with the evidence (never the name alone). A merge is recorded, audited and can be undone. Where
+  sources disagree on a date or a fact, a review item says so
+  ([`docs/explained/206-knowledge-graph-matching.md`](docs/explained/206-knowledge-graph-matching.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

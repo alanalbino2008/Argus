@@ -1386,6 +1386,51 @@ class KnowledgeEntityRow(Base):
     label: Mapped[str] = mapped_column(EncryptedText(2048, label="kg_entities.label"))  # as first found
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # 1.211.0: an analyst decided this is the same as another entity; it's read as part of that one. Undone by
+    # clearing it. An entity that goes (its scans deleted) leaves the ones merged into it on their own again.
+    merged_into: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("kg_entities.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+
+class KnowledgeMergeRow(Base):
+    """An analyst's decision about two entities (1.211.0): that they are the same (``merge``), which can be undone,
+    or that they aren't (``distinct``), so they are no longer suggested. Kept after an undo, as the record."""
+
+    __tablename__ = "kg_merges"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # merge | distinct
+    entity_id: Mapped[str] = mapped_column(String(32), index=True)  # merged in / one of the two
+    into_id: Mapped[str] = mapped_column(String(32), index=True)  # kept / the other
+    moved: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # [{id, was}]: what the merge changed, for its undo
+    evidence: Mapped[list[str]] = mapped_column(JSON)  # what the suggestion rested on, when there was one
+    reason: Mapped[str] = mapped_column(EncryptedText(500, label="kg_merges.reason"), default="")
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    undone_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class KnowledgeReviewRow(Base):
+    """Sources that disagree about an entity (1.211.0): different dates for the same link, or different values for
+    a fact there is only one of (a date of birth, a company number). For an analyst to resolve or dismiss."""
+
+    __tablename__ = "kg_reviews"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    entity_id: Mapped[str] = mapped_column(String(32), ForeignKey("kg_entities.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # dates | fact
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    detail: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="kg_reviews.detail"))
+    claim_ids: Mapped[list[str]] = mapped_column(JSON)  # shown only to someone who can see every one of them
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open | resolved | dismissed
+    note: Mapped[str] = mapped_column(EncryptedText(500, label="kg_reviews.note"), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    resolved_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
 class KnowledgeClaimRow(Base):
