@@ -776,6 +776,10 @@ the addresses published on a website) and it follows the money.
 - **What's new**: an entity's details say what scans have found about it since you last looked, such as a new link
   or one a source says has ended. The change feed (`GET /api/v2/changes`) gives the same for the whole workspace,
   read forward with a cursor ([`docs/explained/208-knowledge-graph-changes.md`](docs/explained/208-knowledge-graph-changes.md)).
+- **Certificate Transparency follower**: Argus reads the CT logs itself (both RFC 6962 and tiled logs) and
+  matches every new certificate against brand watches as it appears, so a crt.sh outage no longer leaves a gap.
+  Off by default: it reads every new certificate (`ARGUS_CT_FOLLOWER=true`)
+  ([`docs/explained/209-ct-follower.md`](docs/explained/209-ct-follower.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

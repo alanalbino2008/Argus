@@ -142,6 +142,11 @@ async def health(app: Any) -> list[dict[str, str]]:
 
     if (graph := await backfill.health(app.state.db, s.knowledge_graph)) is not None:  # 1.209.0
         checks.append(_check(graph["name"], graph["status"], graph["detail"], graph.get("fix", "")))
+    if s.ct_follower and getattr(app.state, "ct_follower", None) is not None:  # 1.214.0
+        from argus.collect.ct_follower import health as ct_health
+
+        line = ct_health(await app.state.ct_follower.status())
+        checks.append(_check(line["name"], line["status"], line["detail"], line.get("fix", "")))
     from argus.observability import tracing
 
     if (traced := tracing.health()) is not None:  # 1.205.0
@@ -317,6 +322,16 @@ async def knowledge_graph(request: Request):
     return {"enabled": state.settings.knowledge_graph, "graph": await state.knowledge.counts(),
             "scans": await backfill.status(state.db), "running": await state.jobs.active(KNOWLEDGE_BACKFILL),
             "last": view(last) if last else None}  # fmt: skip
+
+
+@router.get("/ct")
+async def ct_follower(request: Request):
+    """The Certificate Transparency follower (1.214.0): each log it reads, how far, and whether it is current."""
+    await require_owner(request)
+    state = request.app.state
+    if not state.settings.ct_follower:
+        return {"enabled": False, "current": False, "why": "", "list": None, "logs": []}
+    return await state.ct_follower.status()
 
 
 @router.post("/knowledge-graph/backfill", status_code=202)

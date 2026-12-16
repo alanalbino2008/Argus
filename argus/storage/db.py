@@ -1464,6 +1464,65 @@ class KnowledgeClaimRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class CtLogRow(Base):
+    """A Certificate Transparency log Argus reads, and how far it has read it (1.214.0). One per deployment."""
+
+    __tablename__ = "ct_logs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # the log's id (base64 of its key's hash)
+    name: Mapped[str] = mapped_column(String(200))
+    operator: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(8))  # rfc6962 or tiled
+    url: Mapped[str] = mapped_column(String(500))
+    state: Mapped[str] = mapped_column(String(16))  # as the log list says: usable, qualified, readonly...
+    interval_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    followed: Mapped[bool] = mapped_column(Boolean, default=True)  # still in the list of logs to read
+    position: Mapped[int] = mapped_column(BigInteger, default=0)  # the next entry to read
+    tree_size: Mapped[int] = mapped_column(BigInteger, default=0)  # as of the last look
+    # Every entry the log had published by this time has been read (null: not yet caught up once).
+    reached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Entries before this time were not read: the log was first seen with entries already in it (null: all read).
+    covers_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    errors: Mapped[int] = mapped_column(Integer, default=0)  # consecutive failures
+    last_error: Mapped[str] = mapped_column(String(300), default="")
+    wait_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # after a 429
+    entries_read: Mapped[int] = mapped_column(BigInteger, default=0)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CtWatchRow(Base):
+    """Since when the CT follower has matched a brand watch's lookalikes (1.214.0)."""
+
+    __tablename__ = "ct_watches"
+
+    watch_id: Mapped[str] = mapped_column(String(32), ForeignKey("brand_watches.id", ondelete="CASCADE"),
+                                          primary_key=True)  # fmt: skip
+    since: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CtHitRow(Base):
+    """A certificate the CT follower read that names a lookalike of a watched brand (1.214.0)."""
+
+    __tablename__ = "ct_hits"
+    __table_args__ = (
+        Index("ux_ct_hits", "watch_id", "name", "cert_key", unique=True),
+        Index("ix_ct_hits_watch", "watch_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)  # read in this order
+    watch_id: Mapped[str] = mapped_column(String(32), ForeignKey("brand_watches.id", ondelete="CASCADE"))
+    workspace_id: Mapped[str] = mapped_column(String(32), index=True)
+    name: Mapped[str] = mapped_column(String(253))  # the host name on the certificate
+    cert_key: Mapped[str] = mapped_column(String(64))  # issuer and serial, hashed: a precertificate and its
+    issuer: Mapped[str] = mapped_column(String(300))  # certificate are one
+    not_before: Mapped[str] = mapped_column(String(40))
+    log_id: Mapped[str] = mapped_column(String(64))
+    entry: Mapped[int] = mapped_column(BigInteger)
+    logged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 

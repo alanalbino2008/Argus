@@ -242,6 +242,14 @@ tracing:
 knowledgeGraph:
   enabled: false
 
+# The Certificate Transparency follower (1.214.0): Argus reads the CT logs itself and matches brand watches as
+# certificates appear, so a crt.sh outage leaves no gap. It reads every new certificate (about 2,400 a second
+# across all logs late in 2026, several MB/s): plan for the bandwidth. Runs on the scheduler.
+ctFollower:
+  enabled: false
+  contact: ""   # an email or URL added to the User-Agent: some logs slow down readers that give none
+  logs: []      # read only these logs (URL, id or name); empty: every log that takes certificates issued now
+
 # ---------------------------------------------------------------------------- networking
 service:
   type: ClusterIP

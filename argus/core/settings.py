@@ -566,6 +566,25 @@ class Settings(BaseSettings):
     certspotter_api_key: SecretStr | None = Field(
         default=None, description="Cert Spotter API key: more lookalike names checked per brand-watch run"
     )
+    # --- Certificate Transparency follower (1.214.0, Argus 2.0) ------------------------------
+    ct_follower: bool = Field(
+        default=False,
+        description="Read the Certificate Transparency logs directly and match brand watches as certificates "
+        "appear, so a crt.sh outage leaves no gap (reads every new certificate: plan for its bandwidth)",
+    )
+    ct_log_list_url: str = Field(
+        default="https://www.gstatic.com/ct/log_list/v3/log_list.json",
+        description="Where the list of logs is refreshed from each day ('' = only the list Argus ships with)",
+    )
+    ct_logs: list[str] = Field(
+        default_factory=list,
+        description="Read only these logs (URL, id or name); empty: every log that takes certificates issued now",
+    )
+    ct_contact: str = Field(
+        default="", max_length=200,
+        description="A contact (email or URL) added to the User-Agent when reading logs: some logs slow down "
+        "readers that give none",
+    )  # fmt: skip
     fingerprint_watch_enabled: bool = Field(
         default=True, description="Re-run watched fingerprints' Shodan/Censys searches and alert on new servers"
     )

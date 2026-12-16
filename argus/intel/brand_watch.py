@@ -13,6 +13,10 @@ Each run asks two Certificate Transparency services:
   Cyrillic homographs encoded as ``xn--``), a few per run from the lookalike generator's list
   (most dangerous first), so every candidate is checked over the days.
 
+With ``ARGUS_CT_FOLLOWER`` on (1.214.0), Argus also reads the logs itself (:mod:`argus.collect.ct_follower`):
+each run adds the certificates it matched since the last run, and a crt.sh outage no longer leaves a gap
+once the follower has read every log up to now. The first run still needs crt.sh, for what already exists.
+
 Each certificate name is **classified**: the brand's own domains (and the ones the team lists as
 its own) are ignored; the rest are matched against the lookalike techniques of
 :mod:`argus.intel.lookalikes`. The first successful run records what already exists, and only
@@ -278,6 +282,16 @@ def worst(news: list[Finding]) -> str:
     return max((f.severity for f in news), key=lambda s: SEVERITY_ORDER[s], default="medium")
 
 
+def _parse_time(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
 def _recent(value: str, now: datetime) -> bool:
     try:
         moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -314,6 +328,7 @@ class BrandWatcher:
         self.web_lookup: Callable[[Any, str], Awaitable[Any]] = lookalike_triage.web_profile
         self.screenshot: Callable[[str, str], Awaitable[bytes | None]] = self._screenshot  # (url, mode) -> PNG
         self.poll_seconds = poll_seconds
+        self.ct: Any = None  # the CT follower's store (argus.storage.ct_repo), when it runs (1.214.0)
         self._running: set[asyncio.Task[Any]] = set()
 
     def _web_client(self, route_name: str) -> Any:
@@ -504,7 +519,31 @@ class BrandWatcher:
         finally:
             metrics.watch_run("brand", status, time.monotonic() - started)
 
+    async def _from_follower(
+        self, watch: dict[str, Any], brand: str, started: datetime, crtsh_ok: bool
+    ) -> tuple[list[Certificate], dict[str, Any], int]:
+        """What the CT follower found for the watch since its last run, and whether it read every log meanwhile."""
+        from argus.collect.ct_follower import SLACK, covered
+
+        after = int(watch.get("ct_after") or 0)
+        hits = await self.ct.hits(watch["id"], after, MAX_CERTS)
+        certs = [Certificate((h["name"],), h["issuer"], h["not_before"], f"https://crt.sh/?q={h['name']}", "CT logs")
+                 for h in hits]  # fmt: skip
+        since = await self.ct.since(watch["id"])
+        # complete from the last time crt.sh answered (or, for a brand too short to search, the last run)
+        anchor = _parse_time(watch.get("keyword_at") if len(brand) >= MIN_KEYWORD else watch.get("last_run_at"))
+        if crtsh_ok:
+            anchor = started
+        if since is None or anchor is None or since > anchor:
+            ok, why = False, "the follower began matching this watch after its last complete run"
+        else:
+            ok, why = covered(await self.ct.logs(), anchor, started - SLACK)
+        outcome = {"status": "ok" if ok else "behind", "certificates": len(hits),
+                   "message": f"{len(hits)} certificate(s) read from the logs" if ok else why}  # fmt: skip
+        return certs, outcome, hits[-1]["id"] if hits else after
+
     async def _check(self, watch: dict[str, Any]) -> dict[str, Any]:
+        started = datetime.now(UTC)
         domain = watch["domain"]
         brand = split_domain(domain)[0]
         candidates = candidate_map(domain)
@@ -542,6 +581,21 @@ class BrandWatcher:
             sources["Cert Spotter"] = spotter
             cursor = (cursor + looked) % len(names) if names else 0
 
+        baseline = not watch.get("baselined")
+        crtsh_ok = sources["crt.sh"]["status"] == "ok"
+        ct_after: int | None = None
+        if self.ct is not None:
+            found_ct, outcome, ct_after = await self._from_follower(watch, brand, started, crtsh_ok)
+            if baseline and not crtsh_ok:  # the first run records what exists: only crt.sh has the history
+                outcome = {"status": "waiting", "certificates": 0,
+                           "message": "The first run needs crt.sh for the certificates that already exist"}  # fmt: skip
+                ct_after = None
+            else:
+                certs += found_ct
+                if outcome["status"] == "ok" and sources["crt.sh"]["status"] == "error":
+                    sources["crt.sh"] = {"status": "covered", "message": "crt.sh could not be reached; Argus read "
+                                         "every Certificate Transparency log itself meanwhile"}  # fmt: skip
+            sources["CT logs"] = outcome
         ran = [s for s in sources.values() if s["status"] in ("ok", "partial")]
         failed = [s for s in sources.values() if s["status"] == "error"]
         status = "error" if not ran else "partial" if failed else "ok"
@@ -556,7 +610,6 @@ class BrandWatcher:
             await self._report_health(watch, health, problems)
             return {"watch_id": watch["id"], "status": status, "new": 0, "alert": None}
 
-        baseline = not watch.get("baselined")
         now = datetime.now(UTC)
         lookalike_findings = findings_from(certs, domain, watch.get("allow") or [], candidates)
         already = await self.repo.known_names(watch["id"], [f.name for f in lookalike_findings])
@@ -610,7 +663,8 @@ class BrandWatcher:
             message += f" ({problems})"
         health = await self.repo.record(
             watch["id"], status=status, sources=sources, message=message, new=[asdict(f) for f in fresh], cursor=cursor, alerted=alert is not None,
-            retry_in=RETRY if failed else None, triage=triaged, visual_refs=new_refs,
+            retry_in=RETRY if failed else None, triage=triaged, visual_refs=new_refs, ct_after=ct_after,
+            keyword_at=started.isoformat() if crtsh_ok else None,
         )  # fmt: skip
         await self._report_health(watch, health, message)
         logger.info("Brand watch %s (%s): %s", watch["id"], domain, message)

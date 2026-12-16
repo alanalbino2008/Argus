@@ -86,6 +86,8 @@ def _view(row: BrandWatchRow, extras: dict[str, Any] | None = None, *, full: boo
         "last_message": data.get("last_message", ""),
         "baselined": bool(data.get("baselined")),
         "cursor": int(data.get("cursor") or 0),
+        "ct_after": int(data.get("ct_after") or 0),  # the CT follower's findings read so far (1.214.0)
+        "keyword_at": data.get("keyword_at"),  # when crt.sh last answered for this watch
         "interval_hours": row.interval_hours,
         "enabled": row.enabled,
         "next_run_at": _iso(row.next_run_at),
@@ -388,7 +390,7 @@ class BrandWatchRepository:
         self, watch_id: str, *, status: str, sources: dict[str, Any], message: str,
         new: list[dict[str, Any]] | None = None, cursor: int | None = None, alerted: bool = False,
         retry_in: timedelta | None = None, triage: dict[str, dict[str, Any]] | None = None,
-        visual_refs: list[dict[str, Any]] | None = None,
+        visual_refs: list[dict[str, Any]] | None = None, ct_after: int | None = None, keyword_at: str | None = None,
     ) -> str | None:  # fmt: skip
         """Record a run: the lookalikes found for the first time, the triage of those checked, and the state.
 
@@ -434,6 +436,10 @@ class BrandWatchRepository:
             data = dict(row.data or {})
             if cursor is not None:
                 data["cursor"] = cursor
+            if ct_after is not None:
+                data["ct_after"] = ct_after
+            if keyword_at is not None:
+                data["keyword_at"] = keyword_at
             if status in ("ok", "partial"):
                 data["baselined"] = True  # the first run that reached a source records what exists today
             data["sources"], data["last_message"] = sources, message[:300]

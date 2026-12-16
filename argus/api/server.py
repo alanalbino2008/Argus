@@ -471,6 +471,16 @@ async def lifespan(app: FastAPI):
     )
     if settings.brand_watch_enabled and settings.monitors_enabled:
         start_loop(lambda: app.state.brand_watcher.run_forever(), name="brand-watcher")
+    # 1.214.0: Argus reads the Certificate Transparency logs itself; brand watch runs take what it found
+    from argus.collect.ct_follower import CtFollower
+    from argus.storage.ct_repo import CtRepository
+
+    app.state.ct = CtRepository(db)
+    app.state.ct_follower = CtFollower(app.state.ct, settings)
+    if settings.ct_follower:
+        app.state.brand_watcher.ct = app.state.ct
+        if settings.brand_watch_enabled and settings.monitors_enabled:
+            start_loop(lambda: app.state.ct_follower.run_forever(), name="ct-follower")
     app.state.account_watcher = AccountWatcher(app.state.account_watches, app.state.cases, settings, app.state.audit)
     # 1.144.0: on a server that charges for Argus, scheduled work runs only for workspaces whose plan allows it
     from argus.accounts.hosted import scheduled_check

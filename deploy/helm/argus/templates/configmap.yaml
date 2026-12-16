@@ -63,6 +63,13 @@ data:
   ARGUS_TRACING_ENABLED: {{ .Values.tracing.enabled | quote }}
   ARGUS_EVIDENCE_STORE: {{ .Values.evidenceStorage.type | quote }}
   ARGUS_KNOWLEDGE_GRAPH: {{ .Values.knowledgeGraph.enabled | quote }}
+  ARGUS_CT_FOLLOWER: {{ .Values.ctFollower.enabled | quote }}
+  {{- with .Values.ctFollower.contact }}
+  ARGUS_CT_CONTACT: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.ctFollower.logs }}
+  ARGUS_CT_LOGS: {{ toJson . | quote }}
+  {{- end }}
   {{- with .Values.evidenceStorage.s3 }}
   {{- if .endpoint }}
   ARGUS_S3_ENDPOINT: {{ .endpoint | quote }}

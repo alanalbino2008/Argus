@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.214.0] — The Certificate Transparency follower
+
+### Added
+- **The CT follower** (`ARGUS_CT_FOLLOWER=true`, off by default): Argus reads the Certificate Transparency logs
+  itself, RFC 6962 logs and static CT (tiled) logs alike, using Chrome's log list (shipped, and refreshed daily
+  from `ARGUS_CT_LOG_LIST_URL`). It matches every new certificate against every brand watch with brand watch's
+  own rules, and saves matches with its position in one transaction: no entry is skipped or recorded twice.
+- **Brand watch:** each run adds what the follower found since the last run (source **CT logs**). When crt.sh
+  fails but the follower has read every log up to now, the run is complete and crt.sh shows as **covered**. That
+  holds when every log operator but one is current, since browsers need two operators' logs. The first run of a
+  watch still needs crt.sh for what exists already.
+- **Owner console:** a **Certificate Transparency** health line, and `GET /api/owner/console/ct` (each log, how
+  far it is read, its errors).
+- **Metrics:** `argus_ct_entries_read_total`, `argus_ct_matches_total`, `argus_ct_errors_total`,
+  `argus_ct_lag_seconds`.
+- **Settings:** `ARGUS_CT_FOLLOWER`, `ARGUS_CT_LOG_LIST_URL`, `ARGUS_CT_LOGS` (read only these logs; the others
+  count as not read) and `ARGUS_CT_CONTACT` (a contact for the User-Agent, never sent unless set). Helm:
+  `ctFollower.enabled`, `ctFollower.contact`, `ctFollower.logs`.
+- Migration 0060: `ct_logs`, `ct_watches` and `ct_hits`.
+
+### Notes
+- Logs that answer 429 or 503 are left alone for as long as their `Retry-After` says.
+- About 2,400 certificates a second were logged in December 2026: several MB/s to download. Plan for it before
+  turning the follower on.
+
 ## [1.213.0] — What's new: the change feed
 
 ### Added

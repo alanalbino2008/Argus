@@ -213,6 +213,25 @@ WATCH_SOURCE_ERRORS = Counter(
 LOOKALIKES_FOUND = Counter(
     "argus_lookalikes_found_total", "New lookalike domains recorded, by severity", ["severity"], registry=REGISTRY
 )
+CT_ENTRIES = Counter(
+    "argus_ct_entries_read_total",
+    "Certificate Transparency log entries read, by log operator",
+    ["operator"],
+    registry=REGISTRY,
+)
+CT_HITS = Counter("argus_ct_matches_total", "Certificates the CT follower matched to a brand watch", registry=REGISTRY)
+CT_ERRORS = Counter(
+    "argus_ct_errors_total",
+    "Failed reads of a Certificate Transparency log, by operator",
+    ["operator"],
+    registry=REGISTRY,
+)
+CT_LAG = Gauge(
+    "argus_ct_lag_seconds",
+    "How long a pass took to read a log to its end (seconds behind the log)",
+    ["operator", "log"],
+    registry=REGISTRY,
+)
 TAKEDOWN_EVENTS = Counter(
     "argus_takedown_events_total",
     "Takedown steps (drafted, reported, down, closed)",

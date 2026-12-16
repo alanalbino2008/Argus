@@ -546,6 +546,17 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Certificate Transparency follower (1.214.0).** Off by default; `ARGUS_CT_FOLLOWER=true` (Helm:
+`ctFollower.enabled`) turns it on. It runs on the process holding the scheduler lease, with brand watch, and reads
+every new certificate from every CT log. In December 2026 that was about 2,400 a second, several MB/s, mostly
+from RFC 6962 logs' JSON. Allow outbound HTTPS to the logs, which are listed in Chrome's log list, and to
+`www.gstatic.com` for the list (`ARGUS_CT_LOG_LIST_URL`, `''` to use only the list Argus ships with).
+`ARGUS_CT_CONTACT` adds a contact (an email or URL) to the User-Agent: some logs slow down readers that give
+none. `ARGUS_CT_LOGS` limits reading to the logs named, but logs left out count as not read: a crt.sh outage then
+leaves a gap again unless every operator but one is still read. On first start the follower begins at each log's
+current end; it never downloads a log's history. Migration 0060 adds three tables; matches are kept 30 days. Watch
+the Overview's **Certificate Transparency** line, or `argus_ct_lag_seconds`.
+
 **Change feed (1.213.0).** No new setting. Migration 0059 adds an index to `kg_claims`; on a large graph in
 PostgreSQL it takes a moment to build, during which writes to the table wait. With this release the knowledge graph
 is complete as planned. Before relying on it, rehearse the backfill on a copy of production (see "Knowledge graph

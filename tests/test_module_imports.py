@@ -14,10 +14,15 @@ from pathlib import Path
 
 import pytest
 
+import argus.collect
 import argus.knowledge
 
 ROOT = Path(__file__).resolve().parents[1]
-KNOWLEDGE = sorted(f"argus.knowledge.{m.name}" for m in pkgutil.iter_modules(argus.knowledge.__path__))
+KNOWLEDGE = sorted(
+    f"{package.__name__}.{m.name}"
+    for package in (argus.knowledge, argus.collect)  # the knowledge graph, and own collection (1.214.0)
+    for m in pkgutil.iter_modules(package.__path__)
+)
 
 
 def _fresh(code: str) -> subprocess.CompletedProcess[str]:
