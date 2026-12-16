@@ -41,6 +41,7 @@ from argus.storage.db import Database, KnowledgeClaimRow, KnowledgeEntityRow, Kn
 
 logger = logging.getLogger("argus.knowledge")
 
+Ident = tuple[str, str, str]  # an entity's key in the graph: (type, lookup hash, scope)
 CHUNK = 400  # rows per statement: well under SQLite's and asyncpg's limits on bound values
 PLAIN = "plain:"  # a key stored without the encryption key (no ARGUS_ENCRYPTION_KEY): still per workspace
 
@@ -110,20 +111,22 @@ class KnowledgeGraph:
         return (pg_insert if self.db.dialect == "postgresql" else sqlite_insert)(model)
 
     # ------------------------------------------------------------------ adding a scan
-    async def ingest(self, workspace_id: str, investigation_id: str, graph: IntelligenceGraph) -> dict[str, int]:
-        """Add a finished scan's findings. Returns how many entities it mentions, how many were new to the
-        workspace, and how many claims were added (0 when the scan was added before)."""
-        key = await self.key(workspace_id)
+    def plan(self, key: bytes, workspace_id: str, investigation_id: str,
+             graph: IntelligenceGraph) -> tuple[dict[Ident, dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
+        """What a scan adds, worked out from the scan alone: the entities, by their key in the graph, and the
+        claims, which name their entities by that key (``subject``/``object``) until they are written. A claim's
+        fingerprint is made from those keys, never from row ids, so it stays the same however often the scan is
+        added, and :meth:`check` can recompute it."""
         now = _now()
-        wanted: dict[tuple[str, str, str], dict[str, Any]] = {}  # (type, lookup, scope) -> the row to add
-        graph_ids: dict[str, tuple[str, str, str]] = {}  # the scan's entity id -> its key in the knowledge graph
+        wanted: dict[Ident, dict[str, Any]] = {}
+        idents: dict[str, Ident] = {}  # the scan's entity id -> its key in the knowledge graph
         for entity in graph.get_all_entities():
             kind = entity.type.value
             value = normalise(kind, entity.value)
             if not value:
                 continue
             ident = (kind, self.hash(key, kind, value), "" if shared(kind) else investigation_id)
-            graph_ids[entity.id] = ident
+            idents[entity.id] = ident
             seen = _aware(entity.first_seen) or now
             row = wanted.get(ident)
             if row is None:
@@ -132,11 +135,53 @@ class KnowledgeGraph:
                                  "first_seen": seen, "last_seen": seen}  # fmt: skip
             else:
                 row["first_seen"], row["last_seen"] = min(row["first_seen"], seen), max(row["last_seen"], seen)
+
+        claims: dict[str, dict[str, Any]] = {}  # by fingerprint: the same fact twice in one scan is one claim
+
+        def claim(kind: str, predicate: str, subject: Ident, obj: Ident | None, module: str, when: datetime,
+                  metadata: dict[str, Any], confidence: float, extra: dict[str, Any]) -> None:  # fmt: skip
+            began, ended = validity(metadata)
+            parts = (workspace_id, investigation_id, kind, predicate, *subject, *(obj or ("", "", "")), module)
+            fingerprint = hashlib.sha256("|".join(parts).encode()).hexdigest()
+            claims.setdefault(fingerprint, {
+                "id": _new_id("kc"), "workspace_id": workspace_id, "subject": subject, "kind": kind,
+                "predicate": predicate[:64], "object": obj, "investigation_id": investigation_id,
+                "source_module": module[:64], "retrieved_at": when, "valid_from": began, "valid_to": ended,
+                "reliability": source_reliability({"source": module})[0], "credibility": "", "confidence": confidence,
+                "data": {"metadata": metadata, **extra}, "fingerprint": fingerprint, "created_at": now})  # fmt: skip
+
+        modules: dict[str, str] = {}
+        for entity in graph.get_all_entities():
+            if (found := idents.get(entity.id)) is None:
+                continue
+            modules[entity.id] = entity.source_module
+            claim("seen", "seen", found, None, entity.source_module, _aware(entity.first_seen) or now,
+                  dict(entity.metadata or {}), entity.confidence, {"label": entity.label, "depth": entity.depth})  # fmt: skip
+        for relation in graph.get_all_relations():
+            a, b = idents.get(relation.source_id), idents.get(relation.target_id)
+            if a is None or b is None:
+                continue
+            # A link is the work of whichever module found the entity it leads to.
+            module = str((relation.metadata or {}).get("source_module") or modules.get(relation.target_id) or "core")
+            claim("link", relation.type.value, a, b, module, _aware(relation.discovered_at) or now,
+                  dict(relation.metadata or {}), relation.confidence, {"label": relation.label})  # fmt: skip
+        return wanted, list(claims.values())
+
+    async def ingest(self, workspace_id: str, investigation_id: str, graph: IntelligenceGraph) -> dict[str, int]:
+        """Add a finished scan's findings. Returns how many entities it mentions, how many were new to the
+        workspace, and how many claims were added (0 when the scan was added before)."""
+        wanted, claims = self.plan(await self.key(workspace_id), workspace_id, investigation_id, graph)
         ids, new = await self._entities(workspace_id, list(wanted.values()))
-        claims = self._claims(workspace_id, investigation_id, graph, graph_ids, ids, now)
+        rows = []
+        for c in claims:
+            subject, obj = ids.get(c["subject"]), ids.get(c["object"]) if c["object"] else None
+            if subject is None or (c["object"] and obj is None):  # pragma: no cover - entity deleted meanwhile
+                continue
+            rows.append({k: v for k, v in c.items() if k not in ("subject", "object")}
+                        | {"subject_id": subject, "object_id": obj})  # fmt: skip
         added = 0
         async with self.db.session() as s, s.begin():
-            for part in _chunks(claims):
+            for part in _chunks(rows):
                 result = await s.execute(
                     self._insert(KnowledgeClaimRow).values(list(part))
                     .on_conflict_do_nothing(index_elements=["fingerprint"]).returning(KnowledgeClaimRow.id)
@@ -144,12 +189,19 @@ class KnowledgeGraph:
                 added += len(result.all())
         return {"entities": len(ids), "new_entities": new, "claims": added}
 
-    async def _entities(
-        self, workspace_id: str, rows: list[dict[str, Any]]
-    ) -> tuple[dict[tuple[str, str, str], str], int]:
+    async def check(self, workspace_id: str, investigation_id: str, graph: IntelligenceGraph) -> dict[str, int]:
+        """Whether the graph holds every claim this scan should have given it: {expected, present, missing}."""
+        _, claims = self.plan(await self.key(workspace_id), workspace_id, investigation_id, graph)
+        expected = {c["fingerprint"] for c in claims}
+        async with self.db.session() as s:
+            present = set((await s.scalars(select(KnowledgeClaimRow.fingerprint).where(
+                KnowledgeClaimRow.investigation_id == investigation_id))).all())  # fmt: skip
+        return {"expected": len(expected), "present": len(expected & present), "missing": len(expected - present)}
+
+    async def _entities(self, workspace_id: str, rows: list[dict[str, Any]]) -> tuple[dict[Ident, str], int]:
         """Add the entities not yet in the workspace and widen the first/last seen of those that are. Returns
         {(type, lookup, scope): id} and how many were added."""
-        ids: dict[tuple[str, str, str], str] = {}
+        ids: dict[Ident, str] = {}
         new = 0
         async with self.db.session() as s, s.begin():
             for part in _chunks(rows):
@@ -176,43 +228,6 @@ class KnowledgeGraph:
                         await s.execute(update(KnowledgeEntityRow).where(KnowledgeEntityRow.id == have.id).values(
                             first_seen=min(first, row["first_seen"]), last_seen=max(last, row["last_seen"])))  # fmt: skip
         return ids, new
-
-    def _claims(self, workspace_id: str, investigation_id: str, graph: IntelligenceGraph,
-                graph_ids: dict[str, tuple[str, str, str]], ids: dict[tuple[str, str, str], str],
-                now: datetime) -> list[dict[str, Any]]:  # fmt: skip
-        def claim(kind: str, predicate: str, subject: str, obj: str | None, module: str, when: datetime,
-                  metadata: dict[str, Any], confidence: float, extra: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
-            began, ended = validity(metadata)
-            fingerprint = hashlib.sha256(
-                f"{workspace_id}|{investigation_id}|{kind}|{predicate}|{subject}|{obj or ''}|{module}".encode()
-            ).hexdigest()
-            return {"id": _new_id("kc"), "workspace_id": workspace_id, "subject_id": subject, "kind": kind,
-                    "predicate": predicate[:64], "object_id": obj, "investigation_id": investigation_id,
-                    "source_module": module[:64], "retrieved_at": when, "valid_from": began, "valid_to": ended,
-                    "reliability": source_reliability({"source": module})[0], "credibility": "",
-                    "confidence": confidence, "data": {"metadata": metadata, **extra}, "fingerprint": fingerprint,
-                    "created_at": now}  # fmt: skip
-
-        out: list[dict[str, Any]] = []
-        modules: dict[str, str] = {}
-        for entity in graph.get_all_entities():
-            ident = graph_ids.get(entity.id)
-            if ident is None or ident not in ids:
-                continue
-            modules[entity.id] = entity.source_module
-            out.append(claim("seen", "seen", ids[ident], None, entity.source_module, _aware(entity.first_seen) or now,
-                             dict(entity.metadata or {}), entity.confidence,
-                             {"label": entity.label, "depth": entity.depth}))  # fmt: skip
-        for relation in graph.get_all_relations():
-            a, b = graph_ids.get(relation.source_id), graph_ids.get(relation.target_id)
-            if a is None or b is None or a not in ids or b not in ids:
-                continue
-            # A link is the work of whichever module found the entity it leads to.
-            module = str((relation.metadata or {}).get("source_module") or modules.get(relation.target_id) or "core")
-            out.append(claim("link", relation.type.value, ids[a], ids[b], module,
-                             _aware(relation.discovered_at) or now, dict(relation.metadata or {}),
-                             relation.confidence, {"label": relation.label}))  # fmt: skip
-        return out
 
     # ------------------------------------------------------------------ deleting a scan
     async def forget(self, investigation_id: str) -> int:

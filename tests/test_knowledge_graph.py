@@ -285,3 +285,35 @@ async def test_closing_an_account_exports_the_graph_without_its_key_and_deletes_
     async with db.session() as s:
         assert await s.get(KnowledgeKeyRow, "ws_other") is None
     assert (await kg.counts("ws_default"))["entities"] == 4  # another workspace's graph is untouched
+
+
+async def test_a_scan_can_be_checked_against_the_graph(db):
+    from sqlalchemy import delete
+
+    kg = KnowledgeGraph(db, SecretBox(KEY))
+    repo = InvestigationRepository(db)
+    await _scan(db, "inv_1", _graph())
+    graph = await repo.load_graph("inv_1")
+    assert await kg.check("ws_default", "inv_1", graph) == {"expected": 6, "present": 0, "missing": 6}
+    await kg.ingest("ws_default", "inv_1", graph)
+    assert await kg.check("ws_default", "inv_1", graph) == {"expected": 6, "present": 6, "missing": 0}
+    async with db.session() as s, s.begin():
+        await s.execute(delete(KnowledgeClaimRow).where(KnowledgeClaimRow.predicate == "OFFICER_OF"))
+    assert await kg.check("ws_default", "inv_1", graph) == {"expected": 6, "present": 5, "missing": 1}
+    assert (await kg.ingest("ws_default", "inv_1", graph))["claims"] == 1  # only what was missing is added
+    assert (await kg.check("ws_default", "inv_1", graph))["missing"] == 0
+
+
+async def test_the_same_fact_twice_in_a_scan_is_one_claim(db):
+    graph = _graph()
+    # Two spellings the scan keeps apart (Unicode and punycode) and the knowledge graph knows are one domain.
+    for value, day in (("bücher.example", 1), ("xn--bcher-kva.example", 2)):
+        e = Entity.create(EntityType.DOMAIN, value, source_module="core")
+        e.first_seen = datetime(2026, 11, day, tzinfo=UTC)
+        graph.add_entity(e)
+    await _scan(db, "inv_1", graph)
+    kg = KnowledgeGraph(db, SecretBox(KEY))
+    result = await kg.ingest("ws_default", "inv_1", await InvestigationRepository(db).load_graph("inv_1"))
+    assert result == {"entities": 5, "new_entities": 5, "claims": 7}  # one more entity, one more claim
+    [domain] = await kg.find("ws_default", "domain", "BÜCHER.example")
+    assert domain["first_seen"].startswith("2026-11-01") and domain["last_seen"].startswith("2026-11-02")
