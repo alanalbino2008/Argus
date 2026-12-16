@@ -64,10 +64,10 @@ def _aware(value: Any) -> str | None:
 
 
 @router.get("/entity")
-async def entity(request: Request, ws: WorkspaceContext = VIEWER,
-                 type: str = Query(..., pattern=TYPES),
-                 value: str = Query(..., min_length=1, max_length=2048),
-                 investigation_id: str = Query(..., max_length=32)) -> dict[str, Any]:  # fmt: skip
+async def knowledge_entity(request: Request, ws: WorkspaceContext = VIEWER,
+                           type: str = Query(..., pattern=TYPES),
+                           value: str = Query(..., min_length=1, max_length=2048),
+                           investigation_id: str = Query(..., max_length=32)) -> dict[str, Any]:  # fmt: skip
     """This scan's entity in the knowledge graph, with its suggested matches, decisions and review items."""
     if not request.app.state.settings.knowledge_graph:
         return {"enabled": False}
