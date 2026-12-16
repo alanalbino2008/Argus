@@ -22,7 +22,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from argus.core.graph import IntelligenceGraph
 from argus.core.models import Entity, Investigation, InvestigationStatus, Relation
-from argus.knowledge.store import KnowledgeGraph
 from argus.observability import metrics
 from argus.security import vault
 from argus.storage.db import Database, EntityRow, InvestigationRow, RelationRow
@@ -129,6 +128,9 @@ class InvestigationRepository:
         async with self.db.session() as s, s.begin():
             # Explicit child deletes keep this portable even where FK cascades are off.
             # The scan's claims in the knowledge graph go too, with entities nothing else mentions (1.208.0).
+            # Imported here: the knowledge graph builds on storage, so storage must not import it when it loads.
+            from argus.knowledge.store import KnowledgeGraph
+
             await KnowledgeGraph.forget_in(s, investigation_id)
             await s.execute(delete(RelationRow).where(RelationRow.investigation_id == investigation_id))
             await s.execute(delete(EntityRow).where(EntityRow.investigation_id == investigation_id))
