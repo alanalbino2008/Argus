@@ -29,6 +29,8 @@ let fpWatches = null; // the workspace's fingerprint watches, keyed "engine:enti
 let internetSearch = null; // { entityId, mode, busy, result, error } for the selected fingerprint
 let savedQueries = null; // the workspace's saved queries (loaded with the Query tab)
 let hunt = null; // { text, busy, result, error } for a hunt across investigations
+let across = null; // 1.212.0: { text, busy, result, error } for a query across all scans (the knowledge graph)
+let kgQuery = null; // whether the knowledge graph answers queries here: null until asked
 let saving = false; // the save form is open
 let links = null; // { for: investigation id, data } from /links
 let linksLoading = null; // the investigation whose link analysis is being fetched
@@ -128,6 +130,17 @@ export function initGraphView(appActions) {
   on($("#pane-query"), "click", "[data-saved-delete]", (_e, el) => deleteSaved(el.dataset.savedDelete));
   on($("#pane-query"), "click", "[data-hunt-open]", (_e, el) => actions.open(el.dataset.huntOpen, { view: "graph" }));
   on($("#pane-query"), "click", "[data-hunt-close]", () => { hunt = null; renderQuery(); });
+  on($("#pane-query"), "click", "[data-query-across]", () => runAcross(query.text));
+  on($("#pane-query"), "click", "[data-across-close]", () => { across = null; renderQuery(); });
+  on($("#pane-query"), "click", "[data-across-path]", (_e, el) => {
+    const route = across?.result?.paths?.[Number(el.dataset.acrossPath)];
+    const here = route ? route.nodes.map((n) => findHere(n)).filter(Boolean) : [];
+    if (here.length) graph.highlightSet(here);
+  });
+  on($("#pane-query"), "click", "[data-across-select]", (_e, el) => {
+    const id = findHere(across?.result?.data?.find((r) => r.id === el.dataset.acrossSelect));
+    if (id) graph.selectNode(id);
+  });
   on($("#pane-intel"), "click", "[data-community-colours]", () => toggleCommunityColours());
   on($("#pane-intel"), "click", "[data-community]", (_e, el) => {
     const index = Number(el.dataset.community);
@@ -182,7 +195,7 @@ export function initGraphView(appActions) {
   onState("entities-refreshed", () => renderDetails());
   onState("reset", () => {
     annotationsFor = null; annotations = new Map(); editingNote = false;
-    selected = null; pivotsFor = null; links = null; communityColours = false; hunt = null; saving = false; savedQueries = null;
+    selected = null; pivotsFor = null; links = null; communityColours = false; hunt = null; across = null; saving = false; savedQueries = null;
     query = { text: "", result: null, error: null, busy: false };
     renderAll();
   });
@@ -280,26 +293,36 @@ function clearQuery() {
 }
 
 async function ensureQueryHelp() {
+  if (kgQuery === null) {
+    kgQuery = false;
+    api.get("/api/v2/query").then(() => { kgQuery = true; renderQuery(); }).catch(() => { /* the knowledge graph is off */ });
+  }
   if (queryHelp) return;
   try { queryHelp = await api.get("/api/query/help"); renderQuery(); } catch { /* examples are optional */ }
+}
+
+function acrossButton() {
+  return kgQuery ? html`<button class="btn sm" data-query-across title="Run this query on the knowledge graph: every scan, as of a time (AT, DURING) and by source grade (GRADE)">${ico("search")}Across all scans</button>` : "";
 }
 
 function renderQuery() {
   const pane = $("#pane-query");
   if (!pane) return;
   if (hunt) { setHTML(pane, renderHunt()); return; }
+  if (across) { setHTML(pane, renderAcross()); return; }
   renderQueryMain(pane);
   pane.insertAdjacentHTML("beforeend", String(renderSaved()));
 }
 
 function renderQueryMain(pane) {
   const { text, result, error, busy } = query;
+  if (kgQuery === null) ensureQueryHelp();
   if (busy) { setHTML(pane, html`<p class="muted small">Running <code>${text}</code>…</p>`); return; }
   if (error) {
     const caret = error.position != null ? `${" ".repeat(Math.max(0, error.position))}^` : "";
     setHTML(pane, html`<div class="query-error"><b>That query didn't run</b><div>${error.message}</div>
       ${caret ? html`<pre>${text}
-${caret}</pre>` : ""}</div>${queryExamples()}`);
+${caret}</pre>` : ""}</div>${kgQuery ? html`<div class="query-actions">${acrossButton()}</div>` : ""}${queryExamples()}`);
     ensureQueryHelp();
     return;
   }
@@ -311,7 +334,7 @@ ${caret}</pre>` : ""}</div>${queryExamples()}`);
   const head = html`<div class="query-meta"><span><b>${result.count}</b> ${result.kind === "paths" ? "reachable" : "matches"} <span class="muted small">· ${result.elapsed_ms} ms</span></span>
     <span><button class="btn sm" data-query-all title="Highlight all results">Show all</button> <button class="btn sm" data-query-clear>Clear</button></span></div>
     <div class="query-actions"><button class="btn sm" data-query-hunt title="Run this query on every investigation">${ico("search")}Hunt across investigations</button>
-      <button class="btn sm" data-query-save>${ico("plus")}Save</button></div>
+      ${acrossButton()}<button class="btn sm" data-query-save>${ico("plus")}Save</button></div>
     ${saving ? saveForm() : ""}`;
   let body = "";
   if (result.kind === "count") {
@@ -430,6 +453,65 @@ function renderHunt() {
         <div class="muted small">${timeAgo(hit.created_at)} · ${hit.rows.map((row) => row.label).join(", ")}${hit.count > hit.rows.length ? "…" : ""}</div></div>
       <span class="pill">${hit.count}</span></div>`)
       : html`<p class="muted small">No investigation matches.</p>`}`;
+}
+
+// ------------------------------------------------------------------ across all scans (1.212.0)
+async function runAcross(text) {
+  if (!text) return;
+  across = { text, busy: true, result: null, error: null };
+  showPane("query");
+  renderQuery();
+  try {
+    const result = await api.post("/api/v2/query", { query: text });
+    if (across?.text === text) across = { text, busy: false, result, error: null };
+  } catch (err) {
+    if (across?.text === text) across = { text, busy: false, result: null, error: err.message };
+  }
+  renderQuery();
+}
+
+/** The entity in this investigation's graph with the same type and value, if there is one. */
+function findHere(row) {
+  if (!row) return null;
+  const value = String(row.label || "").toLowerCase();
+  for (const e of state.entities.values()) {
+    if (e.type === row.type && (String(e.value).toLowerCase() === value || String(e.label).toLowerCase() === value)) return e.id;
+  }
+  return null;
+}
+
+function renderAcross() {
+  const { text, busy, result: r, error } = across;
+  const head = html`<div class="query-meta"><span><b>Across all scans</b> <code class="small">${text}</code></span><button class="btn sm" data-across-close>Back</button></div>`;
+  if (busy) return html`${head}<p class="muted small">Searching the knowledge graph…</p>`;
+  if (error) return html`${head}<div class="query-error"><b>That query didn't run</b><div>${error}</div></div>`;
+  const when = (iso) => (iso ? String(iso).slice(0, 10) : "");
+  const note = html`<p class="small"><b>${r.count}</b> ${r.kind === "paths" ? "reachable" : r.count === 1 ? "match" : "matches"}${r.scope.length ? html` · ${r.scope.map((c) => html`<span class="pill">${c}</span> `)}` : ""}<span class="muted"> · ${r.elapsed_ms} ms</span>
+    ${r.complete ? "" : html`<br><span class="muted">Not everything was read: ${r.incomplete_because.join("; ")}. Narrow the first step (a <code>type:</code>, a value) to see it all.</span>`}</p>`;
+  let body = "";
+  if (r.kind === "groups") {
+    const top = Math.max(1, ...r.groups.map((g) => g.count));
+    body = r.groups.map((g) => html`<div class="list-row"><div class="list-main"><div class="list-title">${g.key}</div>
+      <div class="group-bar" style="width:${Math.round((g.count / top) * 100)}%"></div></div><span class="pill">${g.count}</span></div>`);
+  } else if (r.kind !== "count") {
+    // Each link read the way it points: "Alice Smith → officer of → Acme Ltd", whichever end the query started from.
+    const step = (l, from) => {
+      const name = l.type.replaceAll("_", " ").toLowerCase();
+      const title = [l.sources.join(", "), [l.valid_from, l.valid_to].filter(Boolean).join(" to ")].filter(Boolean).join(" · ");
+      return html` <b title="${title}">${l.from === from ? `→ ${name} →` : `← ${name} ←`}</b> `;
+    };
+    body = html`${r.paths.length ? html`<div class="section-title">${r.kind === "paths" ? "Shortest routes" : "Matched patterns"}</div>
+      ${r.paths.map((p, i) => html`<div class="list-row clickable query-path" data-across-path="${i}"><div class="list-main">${p.nodes.map((n, j) => html`${j ? step(p.links[j - 1], p.nodes[j - 1].id) : ""}${n.label}`)}</div>
+        <span class="muted small">${p.hops} hop${p.hops === 1 ? "" : "s"}</span></div>`)}
+      <div class="section-title" style="margin-top:12px">Results</div>` : ""}
+      ${r.data.length ? r.data.map((row) => html`<div class="list-row${findHere(row) ? " clickable" : ""}" ${findHere(row) ? html`data-across-select="${row.id}"` : ""}>${entityIcon(row.type)}
+        <div class="list-main"><div class="list-title">${row.label}</div>
+          <div class="muted small">${row.type.replaceAll("_", " ")} · ${row.sources.join(", ")}${row.grade ? ` · grade ${row.grade}` : ""}${row.first_seen ? ` · found ${when(row.first_seen)}${row.last_seen && when(row.last_seen) !== when(row.first_seen) ? ` to ${when(row.last_seen)}` : ""}` : ""}</div></div>
+        <span class="muted small">${row.scans} scan${row.scans === 1 ? "" : "s"}</span></div>`)
+        : html`<p class="muted small">Nothing matches across your scans.</p>`}
+      ${r.truncated ? html`<p class="muted small">Showing ${r.data.length} of ${r.count}. Add <code>| limit n</code> or narrow the filter.</p>` : ""}`;
+  }
+  return html`${head}${note}${body}`;
 }
 
 // ------------------------------------------------------------------ link analysis

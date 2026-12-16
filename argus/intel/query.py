@@ -184,7 +184,7 @@ class ParsedQuery:
 
 # ----------------------------------------------------------------------------- parser
 class _Parser:
-    def __init__(self, text: str, context: _Context):
+    def __init__(self, text: str, context: QueryContext):
         self.tokens = tokenize(text)
         self.i = 0
         self.terms = 0
@@ -382,7 +382,7 @@ class _Parser:
 _MISSING = object()
 
 
-class _Context:
+class QueryContext:
     """Field lookup and comparison for one graph (link-analysis scores computed on first use)."""
 
     def __init__(self, graph: IntelligenceGraph, annotations: Mapping[str, dict[str, Any]] | None = None):
@@ -531,16 +531,41 @@ def run_query(
         raise QueryError("empty query", 0)
     if len(text) > MAX_QUERY_LENGTH:
         raise QueryError(f"queries are limited to {MAX_QUERY_LENGTH} characters", MAX_QUERY_LENGTH)
-    context = _Context(graph, annotations)
+    _not_here(text)
+    context = QueryContext(graph, annotations)
     parsed = _Parser(text, context).parse()
+    result = execute(parsed, context, collect_ids=collect_ids)
+    result["query"] = text
+    result["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
+    return result
 
+
+def _not_here(text: str) -> None:
+    """AT, DURING and GRADE ask the knowledge graph (1.212.0); one investigation's graph can't answer them."""
+    from argus.knowledge.aql import split  # here: the knowledge graph's module builds on this one
+
+    try:
+        _body, scope = split(text)
+    except QueryError:
+        return  # not clauses after all ("at" as text, say): the query reads as before
+    if scope.said:
+        raise QueryError(f"{' and '.join(scope.said)} works across all scans (the knowledge graph), not on one "
+                         "investigation: use Across all scans", scope.position)  # fmt: skip
+
+
+def parse(text: str, context: QueryContext) -> ParsedQuery:
+    """Parse ``text``, with field lookups through ``context`` (whose graph can be set later, before running)."""
+    return _Parser(text, context).parse()
+
+
+def execute(parsed: ParsedQuery, context: QueryContext, *, collect_ids: bool = False) -> dict[str, Any]:
+    """Run a parsed query on ``context.graph``."""
+    graph = context.graph
     result = _run_paths(graph, parsed) if parsed.kind == "path" else _run_chain(graph, parsed)
     all_ids = sorted(result["_rows"]) if collect_ids else None
     result = _apply_commands(result, parsed.commands, context)
     if all_ids is not None:
         result["match_ids"] = all_ids
-    result["query"] = text
-    result["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
     return result
 
 
@@ -649,7 +674,7 @@ def _run_paths(graph: IntelligenceGraph, query: ParsedQuery) -> dict[str, Any]:
     return {"kind": "paths", "_rows": set(found), "_nodes": nodes, "_edges": edges, "paths": paths}
 
 
-def _row(entity: Entity, context: _Context, extra: list[str]) -> dict[str, Any]:
+def _row(entity: Entity, context: QueryContext, extra: list[str]) -> dict[str, Any]:
     g = context.graph._graph
     row: dict[str, Any] = {
         "id": entity.id,
@@ -683,7 +708,7 @@ def _sort_key(value: Any) -> tuple[int, Any]:
     return (1, str(value).lower())
 
 
-def _apply_commands(result: dict[str, Any], commands: list[Command], context: _Context) -> dict[str, Any]:
+def _apply_commands(result: dict[str, Any], commands: list[Command], context: QueryContext) -> dict[str, Any]:
     graph = context.graph
     rows_ids: set[str] = result.pop("_rows")
     node_ids: set[str] = result.pop("_nodes")

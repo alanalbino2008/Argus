@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.212.0] — Queries across all scans
+
+### Added
+- **Across all scans** (an investigation's query box, with the knowledge graph on): runs an AQL query on every
+  scan in the workspace at once. Results show each entity's sources, best grade, how many scans found it and when.
+  Patterns and paths show each link the way it points, with its sources and dates. Merged entities are one
+  result, and need-to-know holds. Audited as `knowledge.query`.
+- **`AT` and `DURING`:** `AT 2012`, `AT 2012-03` or `DURING 2018..2020` (either end open) keep only what held then.
+  A claim dated by its source (an officer's appointment and resignation) holds over those dates, at the precision
+  given. One without dates holds when it was found.
+- **`GRADE`:** `GRADE A-B` or `GRADE B` keeps only what sources of those reliability grades said.
+- **Fields across scans:** `scans`, `grade`, `first_seen` and `last_seen`.
+- **Bounded:** a query reads only what its first step can match (a `type:` there narrows this in the database)
+  and the links within the hops it needs. A query that reaches a limit says so (`complete: false`, with why).
+- **API v2:** `POST /api/v2/query` and `GET /api/v2/query` (syntax and examples).
+
+### Changed
+- A query with `AT`, `DURING` or `GRADE` in one investigation's box says these work across all scans, instead of
+  reading them as words to search for.
+
 ## [1.211.0] — Matching in the knowledge graph
 
 ### Added
