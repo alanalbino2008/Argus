@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.209.0] — Knowledge graph backfill
+
+### Added
+- **Knowledge graph backfill** (`knowledge.backfill`): every completed scan is checked against the knowledge graph,
+  oldest first, and what's missing is added. The scans from before the graph was turned on are put in, a scan
+  whose adding was interrupted is repaired, and a complete scan is only read. Scans still incomplete afterwards
+  are named in the result.
+  - **Owner console → Background work → Knowledge graph:** entity and claim counts, completed scans not yet in
+    the graph, the last check's result, and a button to start the backfill (audited as
+    `owner.knowledge_backfill`). The Overview gets a Knowledge graph line while the graph is on.
+  - **`argus --knowledge-backfill`** runs it from the command line and exits 1 if any scan is still
+    incomplete, for a rehearsal on a copy of production. `--check-only` counts what's missing and adds nothing.
+  - One scan at a time with a pause between scans. A worker that stops hands the job on.
+
+### Changed
+- The owner console's Background work description lists the work that now runs there.
+- A scan with more than 2,000 entities is worked out for the knowledge graph in a separate thread, so it
+  doesn't hold up the server.
+
 ## [1.208.0] — The workspace knowledge graph
 
 ### Added

@@ -138,6 +138,10 @@ async def health(app: Any) -> list[dict[str, str]]:
     stored = await evidence_files.health(app.state.db, getattr(app.state, "evidence_objects", None), s.evidence_store)
     if stored is not None:  # 1.206.0
         checks.append(_check(stored["name"], stored["status"], stored["detail"], stored.get("fix", "")))
+    from argus.knowledge import backfill
+
+    if (graph := await backfill.health(app.state.db, s.knowledge_graph)) is not None:  # 1.209.0
+        checks.append(_check(graph["name"], graph["status"], graph["detail"], graph.get("fix", "")))
     from argus.observability import tracing
 
     if (traced := tracing.health()) is not None:  # 1.205.0
@@ -291,6 +295,48 @@ async def move_evidence(request: Request):
     queued = await state.jobs.enqueue(EVIDENCE_MOVE, requested_by="owner", **defaults(EVIDENCE_MOVE))
     await audit(request, OWNER, "owner.evidence_move", "evidence", details={"job": queued["id"], "to": to,
                                                                             "files": left})  # fmt: skip
+    return {"job": queued}
+
+
+@router.get("/knowledge-graph")
+async def knowledge_graph(request: Request):
+    """The knowledge graph (1.208.0): whether it's on, what's in it, how many completed scans are, and the
+    backfill running or last run."""
+    await require_owner(request)
+    from sqlalchemy import select
+
+    from argus.jobs.handlers import KNOWLEDGE_BACKFILL
+    from argus.jobs.queue import view
+    from argus.knowledge import backfill
+    from argus.storage.db import JobRow
+
+    state = request.app.state
+    async with state.db.session() as s:
+        last = (await s.scalars(select(JobRow).where(JobRow.kind == KNOWLEDGE_BACKFILL, JobRow.finished_at.is_not(None))
+                                .order_by(JobRow.finished_at.desc()).limit(1))).first()  # fmt: skip
+    return {"enabled": state.settings.knowledge_graph, "graph": await state.knowledge.counts(),
+            "scans": await backfill.status(state.db), "running": await state.jobs.active(KNOWLEDGE_BACKFILL),
+            "last": view(last) if last else None}  # fmt: skip
+
+
+@router.post("/knowledge-graph/backfill", status_code=202)
+async def backfill_knowledge(request: Request):
+    """Check every completed scan against the knowledge graph and add what's missing, as a queued job."""
+    await require_owner(request)
+    from argus.jobs.handlers import KNOWLEDGE_BACKFILL
+    from argus.jobs.worker import defaults
+    from argus.knowledge import backfill
+
+    state = request.app.state
+    if not state.settings.knowledge_graph:
+        raise HTTPException(409, "The knowledge graph is off: set ARGUS_KNOWLEDGE_GRAPH=true first")
+    running = await state.jobs.active(KNOWLEDGE_BACKFILL)
+    if running:
+        return {"job": running}
+    scans = await backfill.status(state.db)
+    queued = await state.jobs.enqueue(KNOWLEDGE_BACKFILL, requested_by="owner", **defaults(KNOWLEDGE_BACKFILL))
+    await audit(request, OWNER, "owner.knowledge_backfill", "knowledge-graph",
+                details={"job": queued["id"], "scans": scans["scans"], "left": scans["left"]})  # fmt: skip
     return {"job": queued}
 
 

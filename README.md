@@ -757,6 +757,10 @@ the addresses published on a website) and it follows the money.
   source found what, when, when it was true ("an officer from 2004 to 2012") and how reliable the source is.
   Values are normalised (E.164 phones, punycode domains) and found by a per-workspace keyed hash
   ([`docs/explained/203-knowledge-graph.md`](docs/explained/203-knowledge-graph.md)).
+- **Knowledge graph backfill**: one job adds the scans from before the graph was turned on, repairs any whose
+  adding was interrupted, and checks every scan is complete in it (Owner console → Background work). Rehearse it
+  on a copy of production with `argus --knowledge-backfill`; `--check-only` adds nothing
+  ([`docs/explained/204-knowledge-graph-backfill.md`](docs/explained/204-knowledge-graph-backfill.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

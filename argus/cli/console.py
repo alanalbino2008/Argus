@@ -653,6 +653,38 @@ async def integrity_cli() -> int:
     return 0 if result["ok"] else 1
 
 
+async def knowledge_backfill_cli(check_only: bool) -> int:
+    """Add every completed scan to the knowledge graph and check it (1.209.0), or with ``check_only`` just count
+    what's missing. 0: every scan is complete; 1: some are not (listed)."""
+    from argus.core.settings import get_settings
+    from argus.knowledge import backfill
+    from argus.knowledge.store import KnowledgeGraph
+    from argus.security.crypto import secret_box_from_settings
+    from argus.storage.db import Database
+    from argus.storage.repository import InvestigationRepository
+    from argus.storage.subscriber_repo import AppStateRepository
+    from argus.storage.vault_store import VaultService
+
+    settings = get_settings()
+    db = Database(settings.database_url)
+    try:
+        await VaultService(db, AppStateRepository(db)).load()  # scans in a vault are read like the server reads them
+        before = await backfill.status(db)
+        console.print(f"{before['scans']} completed scan(s), {before['left']} not in the knowledge graph yet"
+                      + (" (checking only: nothing is added)" if check_only else ""))  # fmt: skip
+        done = await backfill.run(InvestigationRepository(db), KnowledgeGraph(db, secret_box_from_settings(settings)),
+                                  check_only=check_only)  # fmt: skip
+    finally:
+        await db.dispose()
+    console.print(f"Checked {done['checked']} scan(s); filled in {done['filled']} ({done['claims_added']} claim(s) "
+                  f"added); {done['claims_missing']} claim(s) missing")  # fmt: skip
+    if done["incomplete"]:
+        console.print(f"[red]{done['incomplete']} scan(s) incomplete:[/red] " + ", ".join(done["incomplete_scans"]))
+        return 1
+    console.print("[green]Every completed scan is complete in the knowledge graph.[/green]")
+    return 0
+
+
 def verify_audit_cli(path: str, trusted_key: str | None) -> int:
     """0: the audit export is intact and signed (by the given public key, if one was given); 1 otherwise."""
     from pathlib import Path
@@ -812,6 +844,11 @@ def cli_entrypoint():
                         help="Check this configuration is safe for production (exit 1 on errors), then exit")  # fmt: skip
     parser.add_argument("--check", action="store_true",
                         help="Check the database, its references, the audit chain and all evidence, then exit")  # fmt: skip
+    parser.add_argument("--knowledge-backfill", action="store_true",
+                        help="Add every completed scan to the knowledge graph and check each is complete (exit 1 if "
+                             "any is not), then exit: rehearse it on a copy of production first")  # fmt: skip
+    parser.add_argument("--check-only", action="store_true",
+                        help="With --knowledge-backfill: count what's missing, add nothing")  # fmt: skip
     parser.add_argument(
         "--report-key", metavar="KEY",
         help="With --verify-report: the issuer's public key or key id; with --verify-audit: its public key",
@@ -840,6 +877,8 @@ def cli_entrypoint():
         raise SystemExit(preflight_cli())
     if args.check:
         raise SystemExit(asyncio.run(integrity_cli()))
+    if args.knowledge_backfill:
+        raise SystemExit(asyncio.run(knowledge_backfill_cli(args.check_only)))
 
     if args.migrate:
         revision = asyncio.run(migrate_cli(float(os.environ.get("ARGUS_MIGRATE_WAIT_SECONDS", "90"))))

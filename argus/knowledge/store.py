@@ -29,6 +29,7 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+import anyio
 from sqlalchemy import delete, exists, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -42,6 +43,7 @@ from argus.storage.db import Database, KnowledgeClaimRow, KnowledgeEntityRow, Kn
 logger = logging.getLogger("argus.knowledge")
 
 Ident = tuple[str, str, str]  # an entity's key in the graph: (type, lookup hash, scope)
+THREAD_PLAN = 2000  # entities: a scan larger than this is worked out in a thread
 CHUNK = 400  # rows per statement: well under SQLite's and asyncpg's limits on bound values
 PLAIN = "plain:"  # a key stored without the encryption key (no ARGUS_ENCRYPTION_KEY): still per workspace
 
@@ -167,10 +169,20 @@ class KnowledgeGraph:
                   dict(relation.metadata or {}), relation.confidence, {"label": relation.label})  # fmt: skip
         return wanted, list(claims.values())
 
+    async def _plan(self, workspace_id: str, investigation_id: str,
+                    graph: IntelligenceGraph) -> tuple[dict[Ident, dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
+        key = await self.key(workspace_id)
+        if graph.node_count > THREAD_PLAN:  # a large scan is worked out off the event loop
+            return await anyio.to_thread.run_sync(self.plan, key, workspace_id, investigation_id, graph)
+        return self.plan(key, workspace_id, investigation_id, graph)
+
     async def ingest(self, workspace_id: str, investigation_id: str, graph: IntelligenceGraph) -> dict[str, int]:
         """Add a finished scan's findings. Returns how many entities it mentions, how many were new to the
         workspace, and how many claims were added (0 when the scan was added before)."""
-        wanted, claims = self.plan(await self.key(workspace_id), workspace_id, investigation_id, graph)
+        return await self._write(workspace_id, *await self._plan(workspace_id, investigation_id, graph))
+
+    async def _write(self, workspace_id: str, wanted: dict[Ident, dict[str, Any]],
+                     claims: list[dict[str, Any]]) -> dict[str, int]:  # fmt: skip
         ids, new = await self._entities(workspace_id, list(wanted.values()))
         rows = []
         for c in claims:
@@ -189,14 +201,29 @@ class KnowledgeGraph:
                 added += len(result.all())
         return {"entities": len(ids), "new_entities": new, "claims": added}
 
+    async def _present(self, investigation_id: str) -> set[str]:
+        async with self.db.session() as s:
+            return set((await s.scalars(select(KnowledgeClaimRow.fingerprint).where(
+                KnowledgeClaimRow.investigation_id == investigation_id))).all())  # fmt: skip
+
     async def check(self, workspace_id: str, investigation_id: str, graph: IntelligenceGraph) -> dict[str, int]:
         """Whether the graph holds every claim this scan should have given it: {expected, present, missing}."""
-        _, claims = self.plan(await self.key(workspace_id), workspace_id, investigation_id, graph)
+        _, claims = await self._plan(workspace_id, investigation_id, graph)
         expected = {c["fingerprint"] for c in claims}
-        async with self.db.session() as s:
-            present = set((await s.scalars(select(KnowledgeClaimRow.fingerprint).where(
-                KnowledgeClaimRow.investigation_id == investigation_id))).all())  # fmt: skip
-        return {"expected": len(expected), "present": len(expected & present), "missing": len(expected - present)}
+        present = expected & await self._present(investigation_id)
+        return {"expected": len(expected), "present": len(present), "missing": len(expected) - len(present)}
+
+    async def reconcile(self, workspace_id: str, investigation_id: str, graph: IntelligenceGraph) -> dict[str, int]:
+        """Check a scan against the graph, add whatever is missing, and check again (the backfill, 1.209.0):
+        {expected, missing_before, added, missing}. A scan that's complete is only read."""
+        wanted, claims = await self._plan(workspace_id, investigation_id, graph)
+        expected = {c["fingerprint"] for c in claims}
+        before = len(expected - await self._present(investigation_id))
+        if not before:
+            return {"expected": len(expected), "missing_before": 0, "added": 0, "missing": 0}
+        written = await self._write(workspace_id, wanted, claims)
+        after = len(expected - await self._present(investigation_id))
+        return {"expected": len(expected), "missing_before": before, "added": written["claims"], "missing": after}
 
     async def _entities(self, workspace_id: str, rows: list[dict[str, Any]]) -> tuple[dict[Ident, str], int]:
         """Add the entities not yet in the workspace and widen the first/last seen of those that are. Returns

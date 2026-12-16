@@ -29,12 +29,8 @@ async def run_scan(ctx: Context) -> dict[str, Any]:
 EVIDENCE_MOVE = "evidence.move"
 
 
-@job(EVIDENCE_MOVE, timeout=6 * 3600, max_attempts=3, priority=150)
-async def move_evidence(ctx: Context) -> dict[str, Any]:
-    """The owner's "Move" in Evidence storage (1.206.0): every evidence file to where ``ARGUS_EVIDENCE_STORE`` now
-    says. Batches commit as they go, so a move that stops is carried on by its next attempt."""
-    from argus.storage import evidence_files
-
+def _stop_when_asked(ctx: Context) -> tuple[asyncio.Event, asyncio.Task[None]]:
+    """An event set when the job is stopped or its worker is leaving, and the task that sets it (cancel it after)."""
     stop = asyncio.Event()
 
     async def either() -> None:
@@ -46,7 +42,16 @@ async def move_evidence(ctx: Context) -> dict[str, Any]:
             for waiting in waits:
                 waiting.cancel()
 
-    watcher = asyncio.create_task(either())
+    return stop, asyncio.create_task(either())
+
+
+@job(EVIDENCE_MOVE, timeout=6 * 3600, max_attempts=3, priority=150)
+async def move_evidence(ctx: Context) -> dict[str, Any]:
+    """The owner's "Move" in Evidence storage (1.206.0): every evidence file to where ``ARGUS_EVIDENCE_STORE`` now
+    says. Batches commit as they go, so a move that stops is carried on by its next attempt."""
+    from argus.storage import evidence_files
+
+    stop, watcher = _stop_when_asked(ctx)
     try:
         to = "s3" if ctx.app.state.settings.evidence_store == "s3" else "database"
         done = await evidence_files.move(ctx.app.state.db, ctx.app.state.evidence_objects, to, stop=stop)
@@ -75,3 +80,25 @@ async def ingest_scan(ctx: Context) -> dict[str, Any]:
     if graph is None:  # pragma: no cover - deleted between the two reads
         return {"skipped": "the scan has been deleted"}
     return await state.knowledge.ingest(inv.workspace_id, inv_id, graph)
+
+
+KNOWLEDGE_BACKFILL = "knowledge.backfill"
+
+
+@job(KNOWLEDGE_BACKFILL, timeout=24 * 3600, max_attempts=3, priority=200)
+async def backfill_knowledge(ctx: Context) -> dict[str, Any]:
+    """The owner's "Add and check" in the console (1.209.0): every completed scan checked against the knowledge
+    graph, and what's missing added. A worker that stops hands it on; the next one passes complete scans quickly."""
+    from argus.knowledge import backfill
+
+    state = ctx.app.state
+    if not state.settings.knowledge_graph:
+        return {"skipped": "the knowledge graph is off"}
+    stop, watcher = _stop_when_asked(ctx)
+    try:
+        done = await backfill.run(state.repo, state.knowledge, stop)
+    finally:
+        watcher.cancel()
+    if ctx.leaving.is_set() and not done["finished"]:
+        raise Released("The worker is stopping: another carries on with the backfill")
+    return done

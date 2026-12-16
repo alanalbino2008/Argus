@@ -79,6 +79,7 @@ async def _scan(db: Database, inv_id: str, graph: IntelligenceGraph, workspace: 
     repo = InvestigationRepository(db)
     await repo.save_investigation(Investigation(
         id=inv_id, name=inv_id, workspace_id=workspace, status=InvestigationStatus.COMPLETED,
+        node_count=graph.node_count, edge_count=graph.edge_count,
         config=ScanConfig(target="acme.example", target_type=EntityType.DOMAIN)))  # fmt: skip
     graph.investigation_id = inv_id
     await repo.save_graph(graph)

@@ -546,6 +546,13 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Knowledge graph backfill (1.209.0).** No new setting. To add the scans from before the graph was turned on,
+first rehearse on a copy of the production database (a restored backup) with the production
+`ARGUS_ENCRYPTION_KEY`: `argus --knowledge-backfill` against the copy must end with "Every completed scan is
+complete" (exit 0). Then turn the graph on in production and press **Add N scans and check the rest** under Owner console →
+Background work → Knowledge graph. `argus --knowledge-backfill --check-only` checks the live graph at any time
+without changing it.
+
 **Knowledge graph (1.208.0, preview).** `ARGUS_KNOWLEDGE_GRAPH=true` (Helm: `knowledgeGraph.enabled: true`)
 adds every finished scan to its workspace's knowledge graph, by a background job that any worker runs. It needs
 no other setting. Set `ARGUS_ENCRYPTION_KEY` so each workspace's lookup key is sealed (without one, the key is

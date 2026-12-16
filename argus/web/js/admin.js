@@ -240,13 +240,14 @@ async function viewSources() {
 }
 
 // 1.201.0: the durable job queue: what is waiting, running and failed, and the workers taking the work.
-const JOB_KINDS = { "source_health.check": "Data source check", "scan.run": "Scan", "evidence.move": "Evidence move", "knowledge.ingest": "Knowledge graph" };
+const JOB_KINDS = { "source_health.check": "Data source check", "scan.run": "Scan", "evidence.move": "Evidence move", "knowledge.ingest": "Knowledge graph", "knowledge.backfill": "Knowledge graph: add and check" };
 const JOB_STATUS = { queued: ["", "Waiting"], running: ["ok", "Running"], done: ["ok", "Done"], failed: ["critical", "Failed"], dead: ["critical", "Gave up"], cancelled: ["", "Cancelled"] };
 const jobKind = (k) => JOB_KINDS[k] || k;
 const jobPill = (s) => { const [cls, label] = JOB_STATUS[s] || ["", s]; return html`<span class="pill ${cls}">${label}</span>`; };
 
 async function viewJobs() {
-  const [d, ev] = await Promise.all([call("GET", "/api/owner/console/jobs"), call("GET", "/api/owner/console/evidence-storage")]);
+  const [d, ev, kg] = await Promise.all([call("GET", "/api/owner/console/jobs"), call("GET", "/api/owner/console/evidence-storage"),
+    call("GET", "/api/owner/console/knowledge-graph")]);
   const c = d.counts;
   const roleNote = d.role === "api" ? " This server runs no jobs itself (ARGUS_ROLE=api): workers started with argus --worker run them." : "";
   const workers = d.workers.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Worker</th><th>Runs</th><th>Busy</th><th>Last seen</th></tr></thead><tbody>
@@ -262,13 +263,14 @@ async function viewJobs() {
   const failures = d.failures.length ? html`<div class="table-scroll"><table class="table">${head}<tbody>${d.failures.map((j) => jobRow(j, html`<button class="btn sm" data-act="job-retry" data-id="${j.id}">Retry</button>`))}</tbody></table></div>`
     : html`<p class="muted small">No failed jobs. That's good news.</p>`;
   shell(html`<div class="card card-pad" style="margin-bottom:16px"><div class="card-head wrap"><div><h2>Background work</h2>
-    <p class="muted small">Work that runs after you ask for it (for now, the data source check) waits in a queue in the database, so it is not lost if a server restarts. A job that fails is tried again after a short wait, then shown below.${roleNote}</p></div>
+    <p class="muted small">Work that runs in the background (scans, data source checks, evidence moves, the knowledge graph) waits in a queue in the database, so it is not lost if a server restarts. A job that fails is tried again after a short wait, then shown below.${roleNote}</p></div>
     <button class="btn sm" type="button" data-act="refresh-jobs">Refresh</button></div>
     <dl class="kv"><dt>Waiting</dt><dd>${c.queued}${c.queued && d.oldest_wait_seconds > 60 ? html` <span class="muted small">(oldest for ${Math.round(d.oldest_wait_seconds / 60)} min)</span>` : ""}</dd>
       <dt>Running</dt><dd>${c.running}</dd><dt>Done (last 7 days)</dt><dd>${c.done}</dd><dt>Failed</dt><dd>${c.failed + c.dead}</dd><dt>Cancelled</dt><dd>${c.cancelled}</dd></dl></div>
     <div class="card card-pad" style="margin-bottom:16px"><h2>Workers</h2>${workers}</div>
     ${scheduledCard(d.scheduler, d.signals)}
     ${evidenceCard(ev)}
+    ${knowledgeCard(kg)}
     <div class="card card-pad" style="margin-bottom:16px"><h2>Running now</h2>${running}</div>
     <div class="card card-pad"><h2>Failed</h2>${failures}</div>`);
 }
@@ -305,6 +307,30 @@ function evidenceCard(ev) {
     <dl class="kv"><dt>New files go to</dt><dd>${toObjects ? `Object storage: ${ev.where}` : "The database"}</dd>
       <dt>In the database</dt><dd>${files(db)}</dd><dt>In object storage</dt><dd>${ev.where ? files(obj) : "Not set up"}</dd>${sweep}</dl>
     ${action ? html`<div style="margin-top:8px">${action}</div>` : ""}</div>`;
+}
+
+// 1.209.0: the workspace knowledge graph, and adding the scans from before it was on.
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+function knowledgeCard(kg) {
+  if (!kg) return "";
+  const g = kg.graph, sc = kg.scans, last = kg.last && kg.last.result;
+  const off = html`<p class="small"><span class="pill">Off</span> Set <code>ARGUS_KNOWLEDGE_GRAPH=true</code> to start it.</p>`;
+  let outcome = "";
+  if (kg.last && kg.last.status !== "done") outcome = html`<span class="pill warn">Didn't finish</span> ${kg.last.last_error || kg.last.status}`;
+  else if (last && !last.skipped) {
+    outcome = last.incomplete
+      ? html`<span class="pill warn">${plural(last.incomplete, "scan")} still incomplete</span> ${last.incomplete_scans.join(", ")}`
+      : html`<span class="pill ok">All complete</span> ${plural(last.checked, "scan")} checked${last.filled ? `, ${plural(last.filled, "scan")} filled in (${plural(last.claims_added, "claim")})` : ""}`;
+    outcome = html`${outcome} <span class="muted small">${timeAgo(kg.last.finished_at)}</span>`;
+  }
+  const action = kg.running ? html`<span class="pill">Running</span> <span class="muted small">See Running now.</span>`
+    : sc.scans ? html`<button class="btn sm" type="button" data-act="kg-backfill">${sc.left ? `Add ${plural(sc.left, "scan")} and check the rest` : "Check every scan"}</button>` : "";
+  return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Knowledge graph</h2>
+    <p class="muted small">One graph per workspace, built from all its scans: what each source found, when, and when it was true. Preview.</p>
+    ${kg.enabled ? html`<dl class="kv"><dt>In the graph</dt><dd>${plural(g.entities, "entity", "entities")}, ${plural(g.claims, "claim")}</dd>
+      <dt>Completed scans</dt><dd>${plural(sc.scans, "scan")}, ${sc.left ? `${sc.left.toLocaleString()} not in the graph yet` : "all in the graph"}</dd>
+      ${outcome ? html`<dt>Last check</dt><dd class="small">${outcome}</dd>` : ""}</dl>
+      ${action ? html`<div style="margin-top:8px">${action}</div>` : ""}` : off}</div>`;
 }
 
 // Wait for a queued job to finish. The server answers as soon as the job finishes (1.204.0), or after 20 s.
@@ -607,6 +633,19 @@ on(root, "click", "[data-act]", async (_e, b) => {
       if (done.status === "done") toast("Every evidence file was moved", "success");
       else if (["queued", "running"].includes(done.status)) toast("Still moving: it carries on in the background", "info", 6000);
       else toast(`The move did not finish: ${done.last_error || done.status}`, "error", 8000);
+    } finally {
+      await show("jobs");
+    }
+  });
+  if (act === "kg-backfill") return guarded(async () => {
+    b.disabled = true;
+    b.textContent = "Checking…";
+    try {
+      const { job } = await call("POST", "/api/owner/console/knowledge-graph/backfill");
+      const done = await waitForJob(job.id, { limit: 60 * 1000 });
+      if (done.status === "done") toast(done.result && done.result.incomplete ? "Checked: some scans are still incomplete" : "Every scan is in the knowledge graph", done.result && done.result.incomplete ? "error" : "success", 6000);
+      else if (["queued", "running"].includes(done.status)) toast("Still going: it carries on in the background", "info", 6000);
+      else toast(`It did not finish: ${done.last_error || done.status}`, "error", 8000);
     } finally {
       await show("jobs");
     }

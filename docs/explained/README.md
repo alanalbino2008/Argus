@@ -202,3 +202,4 @@ designed that way, and how it was tested. Newest last.
 | 201 | [Evidence files in object storage](201-evidence-object-storage.md) |
 | 202 | [Python 3.12, the first of API v2, and benchmarks](202-python-312-api-v2-benchmarks.md) |
 | 203 | [The workspace knowledge graph](203-knowledge-graph.md) |
+| 204 | [Adding earlier scans to the knowledge graph, and checking it](204-knowledge-graph-backfill.md) |
