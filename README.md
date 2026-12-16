@@ -780,6 +780,10 @@ the addresses published on a website) and it follows the money.
   matches every new certificate against brand watches as it appears, so a crt.sh outage no longer leaves a gap.
   Off by default: it reads every new certificate (`ARGUS_CT_FOLLOWER=true`)
   ([`docs/explained/209-ct-follower.md`](docs/explained/209-ct-follower.md)).
+- **DNS history**: every DNS answer your scans and brand watches see is kept for the workspace, with when it
+  was first and last seen. Select a domain or an address to see what it pointed to, or what pointed to it, or ask
+  `GET /api/v2/dns`. Need-to-know applies; off by default (`ARGUS_DNS_HISTORY=true`)
+  ([`docs/explained/210-dns-history.md`](docs/explained/210-dns-history.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

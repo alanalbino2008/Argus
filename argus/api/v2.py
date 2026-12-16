@@ -95,7 +95,7 @@ async def index() -> dict[str, Any]:
     return {"version": 2, "status": "preview", "resources": {"cases": f"{PREFIX}/cases",
             "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities",
             "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query",
-            "changes": f"{PREFIX}/changes"},
+            "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -418,6 +418,28 @@ async def claims(request: Request, entity_id: str, ws: WorkspaceContext = VIEWER
     items = [{**_public(r), "scan": scans.get(r["investigation_id"] or "")} for r in rows]
     last = (rows[limit - 1]["_at"], rows[limit - 1]["id"]) if len(rows) > limit else None
     return page(items, limit, last)
+
+
+@router.get("/dns")
+async def dns_history(request: Request, ws: WorkspaceContext = VIEWER,
+                      name: str | None = Query(None, min_length=1, max_length=253,
+                                               description="What this name pointed to (e.g. www.example.com)"),
+                      value: str | None = Query(None, min_length=1, max_length=1000,
+                                                description="Which names pointed to this address, host or text"),
+                      zone: str | None = Query(None, min_length=1, max_length=253,
+                                               description="Every name seen under this registered domain"),
+                      ) -> dict[str, Any]:  # fmt: skip
+    """The workspace's own DNS history (1.215.0): DNS answers its scans and brand-watch triage saw, each with
+    when it was first and last seen. Give one of ``name``, ``value`` or ``zone``. Answers seen only by scans
+    you can't open are left out."""
+    if not request.app.state.settings.dns_history:
+        raise HTTPException(404, "The DNS history isn't kept here (ARGUS_DNS_HISTORY)")
+    given = [g for g in (name, value, zone) if g]
+    if len(given) != 1:
+        raise HTTPException(422, "Give one of name, value or zone")
+    records = await request.app.state.dns_history.lookup(ws.id, await _hidden(request, ws), name=name or "",
+                                                         value=value or "", zone=zone or "")  # fmt: skip
+    return {"items": records, "count": len(records)}
 
 
 # ---------------------------------------------------------------------------- problem details

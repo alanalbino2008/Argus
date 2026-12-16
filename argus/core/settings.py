@@ -585,6 +585,16 @@ class Settings(BaseSettings):
         description="A contact (email or URL) added to the User-Agent when reading logs: some logs slow down "
         "readers that give none",
     )  # fmt: skip
+    # --- DNS history (1.215.0, Argus 2.0) --------------------------------------------------
+    dns_history: bool = Field(
+        default=False,
+        description="Keep every DNS answer scans and brand-watch triage see, with when it was first and last "
+        "seen, for each workspace (looked up by name, by value or by registered domain)",
+    )
+    dns_history_keep_days: int = Field(
+        default=365, ge=1, le=3650,
+        description="How long answers seen outside a scan (brand-watch triage) are kept; a scan's go with the scan",
+    )  # fmt: skip
     fingerprint_watch_enabled: bool = Field(
         default=True, description="Re-run watched fingerprints' Shodan/Censys searches and alert on new servers"
     )

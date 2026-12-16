@@ -546,6 +546,14 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**DNS history (1.215.0).** Off by default; `ARGUS_DNS_HISTORY=true` (Helm: `dnsHistory.enabled`) turns it on.
+Every process that runs scans (`all` and `worker` roles) buffers the DNS answers it sees and writes them every five
+seconds, and once more on a clean stop; an answer seen in the last few seconds before a crash is lost, which only
+moves its "last seen". Nothing new is sent over the network. Migration 0061 adds the `dns_history` table, about
+one row per (scan, name, type, value): a large DNS reconnaissance scan adds a few thousand. A scan's rows go with
+the scan; answers seen by brand-watch triage are kept `ARGUS_DNS_HISTORY_KEEP_DAYS` (365) after they were last
+seen.
+
 **Certificate Transparency follower (1.214.0).** Off by default; `ARGUS_CT_FOLLOWER=true` (Helm:
 `ctFollower.enabled`) turns it on. It runs on the process holding the scheduler lease, with brand watch, and reads
 every new certificate from every CT log. In December 2026 that was about 2,400 a second, several MB/s, mostly

@@ -43,7 +43,7 @@ from argus.core.models import (
     Relation,
     ScanConfig,
 )
-from argus.core.runctx import ModuleRunReport, current_run, current_workspace
+from argus.core.runctx import ModuleRunReport, current_investigation, current_run, current_workspace
 from argus.core.settings import EgressRoute
 from argus.evidence.guard_proxy import GuardProxy
 from argus.modules import get_default_modules
@@ -280,6 +280,7 @@ class ArgusEngine:
     # ---------------------------------------------------------------- internals
     async def _run(self, session: aiohttp.ClientSession, proxy: str | None = None) -> None:
         current_workspace.set(self.investigation.workspace_id)  # the workers below inherit it
+        current_investigation.set(self.investigation.id)
         self.http = HttpClient(
             session,
             max_retries=self.config.max_retries,

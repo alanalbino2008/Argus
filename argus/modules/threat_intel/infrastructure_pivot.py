@@ -26,12 +26,12 @@ from typing import Any
 from urllib.parse import quote
 
 import aiohttp
-import dns.asyncresolver
 import dns.exception
 import dns.resolver
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 
+from argus.collect.resolver import ObservedResolver
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.core.settings import get_settings
@@ -170,7 +170,7 @@ class InfrastructurePivotModule(BaseModule):
 
     @staticmethod
     async def _dns(domain: str, rtype: str) -> list[str]:
-        resolver = dns.asyncresolver.Resolver()
+        resolver = ObservedResolver()
         resolver.lifetime = 6.0
         try:
             answers = await resolver.resolve(domain, rtype)

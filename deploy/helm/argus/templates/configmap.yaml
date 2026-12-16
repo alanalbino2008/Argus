@@ -64,6 +64,8 @@ data:
   ARGUS_EVIDENCE_STORE: {{ .Values.evidenceStorage.type | quote }}
   ARGUS_KNOWLEDGE_GRAPH: {{ .Values.knowledgeGraph.enabled | quote }}
   ARGUS_CT_FOLLOWER: {{ .Values.ctFollower.enabled | quote }}
+  ARGUS_DNS_HISTORY: {{ .Values.dnsHistory.enabled | quote }}
+  ARGUS_DNS_HISTORY_KEEP_DAYS: {{ .Values.dnsHistory.keepDays | quote }}
   {{- with .Values.ctFollower.contact }}
   ARGUS_CT_CONTACT: {{ . | quote }}
   {{- end }}

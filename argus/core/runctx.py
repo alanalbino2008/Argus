@@ -63,6 +63,8 @@ class ModuleRunReport:
 current_run: ContextVar[ModuleRunReport | None] = ContextVar("argus_module_run", default=None)
 # The workspace a scan runs for, set by the engine for its modules (a source with a per-workspace limit uses it).
 current_workspace: ContextVar[str | None] = ContextVar("argus_scan_workspace", default=None)
+# The scan itself (1.215.0: the DNS history records which scan saw an answer).
+current_investigation: ContextVar[str | None] = ContextVar("argus_scan_investigation", default=None)
 
 
 def report_error(source: str, error: object) -> None:

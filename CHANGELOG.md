@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.215.0] — Our own DNS history
+
+### Added
+- **DNS history** (`ARGUS_DNS_HISTORY=true`, off by default): every DNS answer scans and brand-watch triage see
+  is kept for the workspace, with when it was first and last seen, how often, the TTL and which module saw it.
+  CNAME chains are kept step by step. Modules resolve through one resolver (`ObservedResolver`), which passes
+  answers on without changing or slowing the lookup.
+- **Per workspace and per scan, with need-to-know**: nothing is pooled across workspaces; answers seen only by
+  scans in a restricted case you can't open are left out; deleting a scan deletes what it saw. Names and values
+  are looked up by keyed hash (the workspace's knowledge-graph key) and stored encrypted.
+- **API:** `GET /api/v2/dns?name=|value=|zone=`: what a name pointed to, which names pointed to an address or
+  host, or every name under a registered domain.
+- **Graph:** a **DNS history** block in the details of a domain or an address.
+- **Settings:** `ARGUS_DNS_HISTORY`, `ARGUS_DNS_HISTORY_KEEP_DAYS` (answers seen outside a scan; 365). Helm:
+  `dnsHistory.enabled`, `dnsHistory.keepDays`. Migration 0061 adds `dns_history`.
+
 ## [1.214.0] — The Certificate Transparency follower
 
 ### Added

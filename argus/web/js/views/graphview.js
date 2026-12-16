@@ -19,6 +19,7 @@ let sightings = null; // from the knowledge graph (1.210.0): { scans, total }, o
 let kgEntity = null; // 1.211.0: { entity, matches, merges, reviews } for the selected entity, from the graph
 let kgNews = null; // 1.213.0: { id, items, next } what's new about it since this browser last marked it seen
 let kgBusy = false;
+let dnsSeen = null; // 1.215.0: the workspace's own DNS history for a selected domain or address, or null when off
 // Argus Query Language: the last query, its result or error, the syntax help and link analysis.
 let query = { text: "", result: null, error: null, busy: false };
 let queryHelp = null;
@@ -626,7 +627,9 @@ async function loadPivots(entity) {
   sightings = null;
   kgEntity = null;
   kgNews = null;
+  dnsSeen = null;
   if (String(entity.value).length < 2) return;
+  loadDns(entity);
   try {
     // The knowledge graph first: any spelling, with sources, dates and cases, and need-to-know.
     const query = `type=${enc(entity.type)}&value=${enc(entity.value)}&investigation_id=${enc(state.investigation?.id || "")}`;
@@ -644,6 +647,31 @@ async function loadPivots(entity) {
     pivots = hits.filter((h) => h.investigation_id !== state.investigation?.id && h.entity.value === entity.value);
     renderDetails();
   } catch { /* optional */ }
+}
+
+/** What the workspace's own DNS history (1.215.0) holds for a domain (what it pointed to) or an address (what
+ * pointed to it). Nothing is shown while the history isn't kept here. */
+async function loadDns(entity) {
+  const by = { domain: "name", subdomain: "name", ip_address: "value" }[entity.type];
+  if (!by) return;
+  try {
+    const found = await api.get(`/api/v2/dns?${by}=${enc(entity.value)}`);
+    if (pivotsFor !== entity.id) return;
+    dnsSeen = { by, items: found.items || [] };
+    renderDetails();
+  } catch { /* not kept here */ }
+}
+
+const DNS_SHOWN = 12;
+
+function dnsBlock({ by, items }) {
+  const shown = items.slice(0, DNS_SHOWN);
+  const when = (r) => r.first_seen.slice(0, 10) === r.last_seen.slice(0, 10) ? formatDay(r.last_seen) : `${formatDay(r.first_seen)} – ${formatDay(r.last_seen)}`;
+  return html`<div class="section"><div class="section-title">DNS history${items.length ? ` (${items.length})` : ""}</div>
+    ${shown.length ? html`<ul class="kg-values">${shown.map((r) => html`<li><span class="muted">${r.type}</span> <b>${by === "name" ? r.value : r.name}</b> <span class="muted small">${when(r)}${r.scans > 1 ? ` · ${r.scans} scans` : ""}</span></li>`)}</ul>`
+      : html`<p class="muted small">${by === "name" ? "No answers recorded for this name yet." : "No name seen pointing here yet."}</p>`}
+    ${items.length > shown.length ? html`<p class="muted small">Showing the ${shown.length} seen most recently.</p>` : ""}
+    <p class="muted small">Answers this workspace's scans and brand watches saw, first and last time.</p></div>`;
 }
 
 function renderDetails() {
@@ -683,6 +711,7 @@ function renderDetails() {
       ${neighbours.map((n) => html`<div class="list-row clickable" data-select="${n.id}">${entityIcon(n.type)}<div class="list-main"><div class="list-title">${n.label}</div><div class="list-sub">${typeInfo(n.type).label}</div></div></div>`)}</div>` : ""}
     ${kgNews?.items.length ? newsBlock(kgNews) : ""}
     ${kgEntity ? matchingBlocks(kgEntity) : ""}
+    ${dnsSeen ? dnsBlock(dnsSeen) : ""}
     ${sightings ? sightingsBlock(sightings) : html`<div class="section"><div class="section-title">Seen in other investigations</div>
       ${pivots.length ? pivots.map((h) => html`<div class="list-row clickable" data-open="${h.investigation_id}"><div class="list-main"><div class="list-title">${h.investigation_target}</div><div class="list-sub">${timeAgo(h.investigation_created_at)}</div></div>${ico("external")}</div>`)
         : html`<p class="muted small">Not seen in any other investigation.</p>`}</div>`}`);

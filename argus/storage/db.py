@@ -1523,6 +1523,34 @@ class CtHitRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
+class DnsHistoryRow(Base):
+    """A DNS answer Argus saw for a workspace, with when it was first and last seen (1.215.0).
+
+    Names and values are looked up by keyed hash (the workspace's knowledge-graph key) and kept encrypted."""
+
+    __tablename__ = "dns_history"
+    __table_args__ = (
+        Index("ux_dns_history", "workspace_id", "investigation_id", "name_key", "rtype", "value_key", unique=True),
+        Index("ix_dns_history_name", "workspace_id", "name_key"),
+        Index("ix_dns_history_value", "workspace_id", "value_key"),
+        Index("ix_dns_history_zone", "workspace_id", "zone_key"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"))
+    investigation_id: Mapped[str] = mapped_column(String(64), index=True)  # "" when seen outside a scan
+    name_key: Mapped[str] = mapped_column(String(64))
+    value_key: Mapped[str] = mapped_column(String(64))
+    zone_key: Mapped[str] = mapped_column(String(64))
+    rtype: Mapped[str] = mapped_column(String(8))
+    data: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="dns_history.data"))  # {name, value}
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    seen: Mapped[int] = mapped_column(Integer, default=1)
+    ttl: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String(64))
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 

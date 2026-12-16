@@ -250,6 +250,11 @@ ctFollower:
   contact: ""   # an email or URL added to the User-Agent: some logs slow down readers that give none
   logs: []      # read only these logs (URL, id or name); empty: every log that takes certificates issued now
 
+# 1.215.0: keep every DNS answer scans and brand-watch triage see, with when it was first and last seen
+dnsHistory:
+  enabled: false
+  keepDays: 365   # how long answers seen outside a scan are kept (a scan's go with the scan)
+
 # ---------------------------------------------------------------------------- networking
 service:
   type: ClusterIP

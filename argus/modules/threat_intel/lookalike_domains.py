@@ -31,10 +31,10 @@ import secrets
 from collections.abc import AsyncIterator
 from typing import Any
 
-import dns.asyncresolver
 import dns.exception
 import dns.resolver
 
+from argus.collect.resolver import ObservedResolver
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.core.settings import get_settings
@@ -110,7 +110,7 @@ class LookalikeDomainsModule(BaseModule):
         except ValueError:
             return
         candidates = generate(original, limit=get_settings().lookalike_max_candidates)
-        resolver = dns.asyncresolver.Resolver()
+        resolver = ObservedResolver()
         resolver.lifetime = min(config.timeout_seconds, 6.0)
 
         # The real domain's infrastructure: lookalikes sharing it are almost certainly defensive registrations.

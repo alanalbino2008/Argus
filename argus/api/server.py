@@ -417,6 +417,15 @@ async def lifespan(app: FastAPI):
     app.state.schedules = ScheduleRepository(db)
     app.state.secret_box = secret_box_from_settings(settings)
     app.state.knowledge = KnowledgeGraph(db, app.state.secret_box)  # 1.208.0: the workspace knowledge graph
+    from argus.collect import dns_history, resolver
+
+    # 1.215.0: every DNS answer scans see, kept per workspace (written in batches by every process that scans)
+    app.state.dns_history = dns_history.DnsHistory(db, app.state.knowledge, enabled=settings.dns_history,
+                                                   keep_days=settings.dns_history_keep_days)  # fmt: skip
+    dns_task = None
+    if settings.dns_history:
+        resolver.install(app.state.dns_history)
+        dns_task = asyncio.create_task(app.state.dns_history.run_forever(), name="dns-history")
     try:  # 1.206.0: evidence files in an S3-compatible bucket
         app.state.evidence_objects = object_store_from_settings(settings, app.state.secret_box)
     except ValueError as exc:
@@ -583,6 +592,14 @@ async def lifespan(app: FastAPI):
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
         paid_lookups.unbind(app.state.paid_lookups)  # its database is closed below
+        if dns_task is not None:
+            dns_task.cancel()
+            await asyncio.gather(dns_task, return_exceptions=True)
+            resolver.uninstall(app.state.dns_history)
+            try:
+                await app.state.dns_history.flush()  # what the last scans saw
+            except Exception:
+                logger.exception("Writing the DNS history failed")
         from argus.intel import source_health
 
         source_health.set_paused({})  # this server's view of the sources goes with it

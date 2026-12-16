@@ -8,9 +8,9 @@ import re
 from collections.abc import AsyncIterator
 
 import aiohttp
-import dns.asyncresolver
 import dns.resolver
 
+from argus.collect.resolver import ObservedResolver
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.intel.avatars import fetch_fingerprint
@@ -97,7 +97,7 @@ class EmailReconModule(BaseModule):
 
         # 3. Check MX records via DNS
         try:
-            resolver = dns.asyncresolver.Resolver()
+            resolver = ObservedResolver()
             resolver.lifetime = config.timeout_seconds
             mx_answers = await resolver.resolve(domain_part, "MX")
             mx_records = [str(r.exchange).rstrip(".") for r in mx_answers]

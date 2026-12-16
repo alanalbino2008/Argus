@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 
-import dns.asyncresolver
 import dns.resolver
 
+from argus.collect.resolver import ObservedResolver
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.modules.base import BaseModule
@@ -32,7 +32,7 @@ class DnsReconModule(BaseModule):
         config: ScanConfig,
     ) -> AsyncIterator[Entity | Relation]:
         domain = entity.value.strip().lower()
-        resolver = dns.asyncresolver.Resolver()
+        resolver = ObservedResolver()
         resolver.lifetime = config.timeout_seconds
 
         spf_record: str | None = None

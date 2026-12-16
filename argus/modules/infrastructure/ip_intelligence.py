@@ -7,10 +7,10 @@ import logging
 from collections.abc import AsyncIterator
 
 import aiohttp
-import dns.asyncresolver
 import dns.resolver
 import dns.reversename
 
+from argus.collect.resolver import ObservedResolver
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.modules.base import BaseModule
@@ -47,7 +47,7 @@ class IpIntelligenceModule(BaseModule):
         # 1. Reverse DNS (PTR)
         try:
             rev_name = dns.reversename.from_address(ip_str)
-            resolver = dns.asyncresolver.Resolver()
+            resolver = ObservedResolver()
             resolver.lifetime = config.timeout_seconds
             answers = await resolver.resolve(rev_name, "PTR")
             for rdata in answers:

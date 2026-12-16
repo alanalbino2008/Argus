@@ -29,10 +29,10 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
-import dns.asyncresolver
 import dns.exception
 import dns.resolver
 
+from argus.collect.resolver import ObservedResolver
 from argus.intel.favicon import MAX_ICON_BYTES, icon_links, sniff_image
 from argus.intel.lookalikes import registrable
 from argus.intel.visual import MATCH as VISUAL_MATCH
@@ -116,7 +116,7 @@ async def _resolve(resolver: Any, name: str, rtype: str) -> tuple[str, list[str]
 async def dns_profile(name: str, resolver: Any | None = None) -> dict[str, Any] | None:
     """{'ips', 'ns', 'mx'} when ``name`` exists, None when it does not (or DNS failed)."""
     if resolver is None:
-        resolver = dns.asyncresolver.Resolver()
+        resolver = ObservedResolver()
         resolver.lifetime = 6.0
     status, ips = await _resolve(resolver, name, "A")
     if status in ("nx", "error"):

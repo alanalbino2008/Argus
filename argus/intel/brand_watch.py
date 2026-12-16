@@ -37,6 +37,8 @@ from typing import Any
 
 import aiohttp
 
+from argus.collect.resolver import current_source
+from argus.core.runctx import current_investigation, current_workspace
 from argus.core.settings import Settings
 from argus.intel import lookalike_triage, visual
 from argus.intel.account_watch import client as outbound_client
@@ -386,6 +388,19 @@ class BrandWatcher:
     ) -> tuple[dict[str, Triage], str | None, list[dict[str, Any]] | None]:
         """Triage ``findings`` (name -> finding). Returns the verdicts, a problem if the web check failed,
         and the brand's reference pages when they were (re)rendered."""
+        # The DNS answers seen here go into the watch's workspace's DNS history (1.215.0), not a scan's.
+        tokens = (current_workspace.set(watch.get("workspace_id")), current_investigation.set(""),
+                  current_source.set("brand-watch"))  # fmt: skip
+        try:
+            return await self._triage(watch, findings)
+        finally:
+            current_source.reset(tokens[2])
+            current_investigation.reset(tokens[1])
+            current_workspace.reset(tokens[0])
+
+    async def _triage(
+        self, watch: dict[str, Any], findings: dict[str, Finding]
+    ) -> tuple[dict[str, Triage], str | None, list[dict[str, Any]] | None]:
         domain = watch["domain"]
         brand = split_domain(domain)[0]
         own_dns = await self.dns_lookup(domain) or {}
