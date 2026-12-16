@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.213.0] — What's new: the change feed
+
+### Added
+- **New since you last looked** (investigation graph → details, with the knowledge graph on): what scans have
+  found about the entity since this browser last marked it seen. That's a new source or a new link, or a link a
+  source says ended. **Mark as seen** clears it.
+- **The change feed:** `GET /api/v2/changes` (the workspace, optionally one entity type) and
+  `GET /api/v2/entities/{id}/changes` (one entity, with anything merged into it). Each claim is `new` (first
+  known), `again` (said again) or `ended` (a link said to have ended), as the reader may see it: need-to-know holds,
+  and merged entities are one. Read oldest first with a cursor; `since=now` starts a new reader. By default
+  `again` is left out.
+- Migration 0059: an index on `kg_claims` for reading in the order learned.
+
 ## [1.212.0] — Queries across all scans
 
 ### Added

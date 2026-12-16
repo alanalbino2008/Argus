@@ -1438,6 +1438,8 @@ class KnowledgeClaimRow(Base):
     where and when it came from, when it was true, and how far the source can be relied on."""
 
     __tablename__ = "kg_claims"
+    # 1.213.0: the change feed reads a workspace's claims in the order they were learned
+    __table_args__ = (Index("ix_kg_claims_feed", "workspace_id", "created_at", "id"),)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)

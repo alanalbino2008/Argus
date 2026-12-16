@@ -206,3 +206,4 @@ designed that way, and how it was tested. Newest last.
 | 205 | [Across cases in the knowledge graph, with need-to-know](205-knowledge-graph-across-cases.md) |
 | 206 | [Matching in the knowledge graph: the same person, decided by an analyst](206-knowledge-graph-matching.md) |
 | 207 | [Queries across all scans: as of a time, by source grade](207-knowledge-graph-queries.md) |
+| 208 | [What's new: the knowledge graph's change feed](208-knowledge-graph-changes.md) |

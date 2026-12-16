@@ -773,6 +773,9 @@ the addresses published on a website) and it follows the money.
   the query box, or `POST /api/v2/query`). `AT 2012` and `DURING 2018..2020` ask what held then, and `GRADE A-B`
   what reliable sources said. Results respect need-to-know
   ([`docs/explained/207-knowledge-graph-queries.md`](docs/explained/207-knowledge-graph-queries.md)).
+- **What's new**: an entity's details say what scans have found about it since you last looked, such as a new link
+  or one a source says has ended. The change feed (`GET /api/v2/changes`) gives the same for the whole workspace,
+  read forward with a cursor ([`docs/explained/208-knowledge-graph-changes.md`](docs/explained/208-knowledge-graph-changes.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
