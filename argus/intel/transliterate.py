@@ -30,6 +30,8 @@ import re
 import unicodedata
 from typing import Any
 
+from argus.intel.name_data import FULL_NAMES, NICKNAMES
+
 # ---------------------------------------------------------------- scripts
 _RANGES = {"cyrillic": (0x0400, 0x052F), "greek": (0x0370, 0x03FF), "arabic": (0x0600, 0x06FF),
            "hebrew": (0x0590, 0x05FF), "cjk": (0x3040, 0x9FFF), "hangul": (0xAC00, 0xD7AF)}  # fmt: skip
@@ -286,6 +288,11 @@ def _latin_spellings(name: str) -> list[dict[str, str]]:
     first = _strip_marks(words[0]).lower()
     out.extend({"value": " ".join([_title(other), *words[1:]]), "how": f"another spelling of {words[0]}"}
                for other in FAMILY.get(first, []))  # fmt: skip
+    if len(words) >= 2:  # nicknames (1.220.0): Robert Smith is often Bob Smith, and Pepe García is José García
+        for other in sorted(NICKNAMES.get(first, ()))[:4]:
+            how = (f"{words[0]} is short for {_title(other)}" if other in FULL_NAMES
+                   else f"{_title(other)} is a nickname for {words[0]}")  # fmt: skip
+            out.append({"value": " ".join([_title(other), *words[1:]]), "how": how, "kind": "nickname"})
     last = _strip_marks(words[-1]).lower()
     if len(words) >= 2 and re.search(r"[^aeiou]ov$|[^aeiou]ev$", last):
         out.append({"value": " ".join([*words[:-1], words[-1][:-1] + "ff"]),
@@ -310,7 +317,7 @@ def variants(name: str) -> list[dict[str, Any]]:
     out.extend({"value": v["value"], "kind": "native", "how": v["how"], "confidence": "likely",
                 "language": v["language"]} for v in to_native(name))  # fmt: skip
     if script_of(name) == "latin":
-        out += [{**v, "kind": "spelling", "confidence": "possible"} for v in _latin_spellings(name)]
+        out += [{"kind": "spelling", **v, "confidence": "possible"} for v in _latin_spellings(name)]
     seen = {name.casefold()}
     unique = []
     for v in out:

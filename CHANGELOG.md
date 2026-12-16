@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.220.0] — International names
+
+### Added
+- **Nicknames** in English, Russian, Spanish, Italian, German and Portuguese (about 150 full names): a nickname
+  matches its full name (word score 0.9), so "Bob Smith" finds "SMITH, Robert" on a sanctions list. Two nicknames
+  don't match each other. Name variants offer nicknames to tick.
+- **Particles** (al, bin, ibn, van, von, de, del, la...) are optional when people's names are compared, as long
+  as two words remain, and are left out of the sanctions index's keys.
+- **Common names:** `commonness()` flags very common names ("John Smith", "Wang Wei"). Sanctions matches carry
+  `common_name`, and the details panel says when the name alone says very little.
+- **API:** `GET /api/v2/names?q=&compare=` (variants, commonness, and how alike two names are).
+
 ## [1.219.0] — Places, the same in any language
 
 ### Added

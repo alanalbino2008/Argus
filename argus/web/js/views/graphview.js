@@ -850,6 +850,7 @@ function screeningBlock(md) {
   if (md.sanction_matches?.length) {
     out.push(html`<div class="section"><div class="section-title">Sanctions lists</div>
       <div class="callout warn" style="margin-bottom:8px">${ico("alert")}<span>A similar name appears on a sanctions list. A similar name is not the same person: compare the dates of birth, nationality and other details before relying on it.</span></div>
+      ${md.sanction_matches[0].common_name ? html`<div class="callout" style="margin-bottom:8px">${ico("info")}<span>${md.sanction_matches[0].common_name === "very common" ? "A very common name" : "A common surname"}: many people share it, so the name alone says very little here.</span></div>` : ""}
       ${md.sanction_matches.map((m) => html`<div class="list-row"><span class="pill ${m.score >= 0.97 ? "critical" : "warn"}">${Math.round(m.score * 100)}%</span>
         <div class="list-main"><div class="list-title">${m.matched_name}${m.matched_name !== m.name ? html` <span class="muted">(alias of ${m.name})</span>` : ""}</div>
         <div class="list-sub">${m.source_url ? ext(m.source_url, m.list) : m.list}${m.programs?.length ? ` · ${m.programs.join(", ")}` : ""}${Object.entries(m.details || {}).map(([k, v]) => ` · ${k}: ${v}`).join("")}</div>

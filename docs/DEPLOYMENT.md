@@ -546,6 +546,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**International names (1.220.0).** Nothing to configure. Expect slightly more sanctions matches to review than
+before: nicknames ("Bob" for Robert) and names written with or without particles ("Al-", "van", "de la") now
+match. Matches on very common names are labelled as such in the details panel.
+
 **Gazetteer (1.219.0).** Built-in country and US state names need nothing. For towns, save GeoNames'
 `cities1000.zip` and `admin1CodesASCII.txt` (https://download.geonames.org/export/dump/) by hand into a folder the
 server can read. Set `ARGUS_GEONAMES_FILES` to it (Helm: `registers.geonamesFiles`, on a mounted volume) and add

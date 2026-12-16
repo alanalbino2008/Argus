@@ -10,7 +10,8 @@ from tests.test_subjects import create
 
 
 def values(name: str, confidence: str | None = None) -> list[str]:
-    return [v["value"] for v in T.variants(name) if confidence in (None, v["confidence"])]
+    """Variants other than nicknames (1.220.0, tested in tests/test_international_names.py)."""
+    return [v["value"] for v in T.variants(name) if confidence in (None, v["confidence"]) and v["kind"] != "nickname"]
 
 
 # ---------------------------------------------------------------- the variants

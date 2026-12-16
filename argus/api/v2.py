@@ -99,7 +99,7 @@ async def index() -> dict[str, Any]:
             "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query",
             "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns",
             "index": f"{PREFIX}/index", "registers": f"{PREFIX}/registers",
-            "places": f"{PREFIX}/places"},
+            "places": f"{PREFIX}/places", "names": f"{PREFIX}/names"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -549,6 +549,23 @@ async def place_lookup(request: Request, ws: WorkspaceContext = VIEWER,
     """A place as Argus reads it (1.219.0): the town, region and country, and with GeoNames loaded the one place
     it most likely is, with its position and the other places of that name. Answered here: nothing is sent out."""
     return {"place": (await gazetteer.resolve(q)).public(), "gazetteer": local.ready("geonames") is not None}
+
+
+# ---------------------------------------------------------------------------- names
+@router.get("/names")
+async def name_lookup(request: Request, ws: WorkspaceContext = VIEWER,
+                      q: str = Query(..., min_length=2, max_length=200, description="A person's name"),
+                      compare: str | None = Query(None, min_length=2, max_length=200,
+                                                  description="Another name: how alike they are")) -> dict[str, Any]:  # fmt: skip
+    """A name as Argus reads it (1.220.0): its forms in other scripts and spellings, its nicknames or full name, and
+    whether it is common. With ``compare``, how alike the two names are, as the sanctions screen scores them."""
+    from argus.intel.names import commonness, similarity
+    from argus.intel.transliterate import variants
+
+    out: dict[str, Any] = {"name": q, "commonness": commonness(q), "variants": variants(q)}
+    if compare:
+        out["compare"] = {"name": compare, "score": similarity(q, compare, kind="person")}
+    return out
 
 
 # ---------------------------------------------------------------------------- problem details

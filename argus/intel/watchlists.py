@@ -34,7 +34,7 @@ from typing import Any
 from defusedxml import ElementTree as SafeXML
 
 from argus.core.settings import get_settings
-from argus.intel.names import blocking_keys, similarity
+from argus.intel.names import blocking_keys, commonness, similarity
 
 logger = logging.getLogger("argus.watchlists")
 MAX_FILE = 120 * 1024 * 1024  # the Swiss list is about 50 MB
@@ -554,6 +554,7 @@ def screen(name: str, *, kind: str, threshold: float = THRESHOLD, limit: int = 5
     for key in blocking_keys(name, kind=key_kind):
         candidates |= _state.index.get((key_kind, key), set())
     results = []
+    common = commonness(name) if key_kind == "person" else ""
     for i in candidates:
         listing = _state.listings[i]
         if (listing.kind == "person") != (key_kind == "person"):
@@ -564,7 +565,7 @@ def screen(name: str, *, kind: str, threshold: float = THRESHOLD, limit: int = 5
             if score > best:
                 best_name, best = candidate, score
         if best >= threshold:
-            results.append({**listing.public(), "matched_name": best_name, "score": best})
+            results.append({**listing.public(), "matched_name": best_name, "score": best, "common_name": common})
     results.sort(key=lambda r: -r["score"])
     return results[:limit]
 

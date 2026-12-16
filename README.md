@@ -801,6 +801,9 @@ the addresses published on a website) and it follows the money.
   resolves towns by their names in other languages. Records naming the same town back each other up, and "Find on
   map" places towns without the outside geocoder. GeoNames is off by default (`ARGUS_REGISTERS=geonames`)
   ([`docs/explained/214-gazetteer.md`](docs/explained/214-gazetteer.md)).
+- **International names**: nicknames in several languages (Bob is Robert, Pepe is José, Sasha is Aleksandr),
+  optional particles (al, bin, van, de la), and a note when a sanctions match is on a very common name such as
+  "John Smith" ([`docs/explained/215-international-names.md`](docs/explained/215-international-names.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
