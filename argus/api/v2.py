@@ -35,7 +35,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.core.models import EntityType
-from argus.knowledge import access, matching, review
+from argus.intel.query import QueryError
+from argus.knowledge import access, aql, matching, review
 from argus.security.auth import Role
 from argus.storage.case_repo import visible
 from argus.storage.db import CaseRow, InvestigationRow
@@ -93,7 +94,7 @@ async def index() -> dict[str, Any]:
     from Argus 2.0.0."""
     return {"version": 2, "status": "preview", "resources": {"cases": f"{PREFIX}/cases",
             "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities",
-            "reviews": f"{PREFIX}/reviews"},
+            "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -328,6 +329,29 @@ async def decide_review(request: Request, review_id: str, ws: WorkspaceContext =
     done = await review.decide(kg, review_id[:32], status=status, note=note, by=ws.principal.name)
     await audit(request, ws.principal, "knowledge.review", review_id[:32], details={"status": status})
     return _public(done)
+
+
+@router.get("/query")
+async def query_help(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
+    """AQL over the knowledge graph: the syntax, with ``AT``, ``DURING`` and ``GRADE``, and examples."""
+    _graph_on(request)
+    return {"syntax": aql.syntax(), "examples": aql.EXAMPLES}
+
+
+@router.post("/query")
+async def query(request: Request, ws: WorkspaceContext = VIEWER,
+                text: str = Body(..., embed=True, alias="query", min_length=1, max_length=2000)) -> dict[str, Any]:  # fmt: skip
+    """Run an AQL query across every scan in the workspace, as the caller may see it. ``complete`` is false, with
+    ``incomplete_because``, when the query reached a limit on how much it reads."""
+    kg = _graph_on(request)
+    try:
+        result = await aql.run(kg, ws.id, await _hidden(request, ws), text)
+    except QueryError as exc:
+        where = f" (at character {exc.position})" if exc.position is not None else ""
+        raise HTTPException(400, f"{exc}{where}") from exc
+    await audit(request, ws.principal, "knowledge.query", None,
+                details={"count": result["count"], "scope": result["scope"], "complete": result["complete"]})  # fmt: skip
+    return result
 
 
 @router.get("/entities/{entity_id}/claims")

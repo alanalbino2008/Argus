@@ -769,6 +769,10 @@ the addresses published on a website) and it follows the money.
   be the same, with the evidence (never the name alone). A merge is recorded, audited and can be undone. Where
   sources disagree on a date or a fact, a review item says so
   ([`docs/explained/206-knowledge-graph-matching.md`](docs/explained/206-knowledge-graph-matching.md)).
+- **Queries across all scans**: one AQL query asks every scan in the workspace at once (**Across all scans** in
+  the query box, or `POST /api/v2/query`). `AT 2012` and `DURING 2018..2020` ask what held then, and `GRADE A-B`
+  what reliable sources said. Results respect need-to-know
+  ([`docs/explained/207-knowledge-graph-queries.md`](docs/explained/207-knowledge-graph-queries.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

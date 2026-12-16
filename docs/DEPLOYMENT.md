@@ -546,6 +546,11 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Queries across all scans (1.212.0).** No new setting or migration. A query across all scans runs on the API
+server that receives it: it reads the graph in batches, so a broad query reading tens of thousands of entities
+takes a few seconds of database and CPU time. Each query reads for at most 20 seconds and loads at most 20,000
+entities.
+
 **Matching (1.211.0).** No new setting. Migration 0058 adds a column to `kg_entities` and two tables
 (`kg_merges`, `kg_reviews`). On SQLite the column is added by rebuilding `kg_entities`, which takes a moment
 on a large graph. Review items for scans already in the graph appear as their entities are opened. To make them all at once,
