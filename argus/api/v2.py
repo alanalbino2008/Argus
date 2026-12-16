@@ -332,7 +332,7 @@ async def decide_review(request: Request, review_id: str, ws: WorkspaceContext =
 
 
 @router.get("/query")
-async def query_help(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
+async def graph_query_help(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
     """AQL over the knowledge graph: the syntax, with ``AT``, ``DURING`` and ``GRADE``, and examples."""
     _graph_on(request)
     return {"syntax": aql.syntax(), "examples": aql.EXAMPLES}
