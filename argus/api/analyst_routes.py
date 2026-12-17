@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from argus.accounts import ai_billing, connect_client
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, ai_gate, audit, in_workspace
-from argus.intel import grounding
+from argus.intel import grounding, planner
 from argus.intel.analyst import AnalystError, Material, base_credits, build_material, check, document_text, price
 from argus.intel.relationships import redact_protected
 from argus.security.auth import Role
@@ -32,7 +32,7 @@ ANALYST = Depends(in_workspace(Role.ANALYST))
 ADMIN = Depends(in_workspace(Role.ADMIN))
 _limiter = SlidingWindowLimiter(limit=6, window=60, name="analyst")
 Task = Literal["brief", "extract", "report"]
-PreviewTask = Literal["brief", "extract", "report", "verify"]
+PreviewTask = Literal["brief", "extract", "report", "verify", "plan"]
 
 
 class AnalystRequest(BaseModel):
@@ -125,7 +125,7 @@ async def case_documents(app: Any, case_id: str, selected: list[str] | None = No
 
 
 async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str, documents: list[str] | None = None,
-                  draft: tuple[str, dict[str, dict[str, Any]]] | None = None,
+                  draft: tuple[str, dict[str, dict[str, Any]]] | None = None, goal: str = "",
                   ) -> tuple[dict[str, Any], dict[str, Any]]:  # fmt: skip
     """Run one analyst task over a case: (the checked answer, details for the audit log).
 
@@ -143,6 +143,10 @@ async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str, documen
         extra, to_verify = grounding.draft_for_verification(checked, draft_sources, material.sources)
         if not to_verify:
             raise AnalystError(422, "Nothing to verify: no sentence of this draft cites the case yet")
+    runs: list[dict[str, Any]] = []
+    if task == "plan":  # 1.230.0: the playbooks it may propose, the runs already done, and the goal
+        runs = await app.state.playbooks.for_case(case["id"])
+        extra = planner.plan_context(goal, runs)
     sent = [s for s in material.sources.values() if s["kind"] == "document"]
     via = connect_client.ai_access()
     for source in sent:  # the evidence leaves Argus: its chain of custody says where it went
@@ -170,6 +174,13 @@ async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str, documen
         result["result"] = found
         result["grounding"] = grounding.check(draft[0], draft[1], present, set(found["contradicted"]))
         details = {**details, "sentences": len(to_verify), **{f"verdict_{k}": v for k, v in found["counts"].items()}}
+    if task == "plan":
+        web_ids = {c["id"] for c in await app.state.cases.captures(case["id"]) if c.get("kind") == "web"}
+        result["result"] = planner.check(answer["output"], material, runs=runs, available=planner.available(),
+                                         web_ids=web_ids, anonymous=case["opsec_mode"] == "anonymous")  # fmt: skip
+        steps = result["result"]["steps"]
+        details = {**details, "steps": len(steps), "people_data": sum(s["people_data"] for s in steps),
+                   "paid": sum(bool(s["paid"]) for s in steps)}  # fmt: skip
     return result, {**details, "model": answer.get("model")}
 
 

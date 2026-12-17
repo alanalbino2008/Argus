@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.230.0] — The AI planner
+
+### Added
+- **Plan next steps** (case → AI analyst; `POST /api/cases/{id}/plans`): the AI proposes up to eight searches, each
+  an Argus playbook on a target from the case, with why (cited), why it is needed when it searches a person, and
+  cautions. Nothing runs until an investigator runs a step.
+- **Every step is checked by Argus** (`argus/intel/planner.py`): the target must be in the case word for word, suit
+  the playbook and not have been run already; steps show the outside sources and paid sources they use, whether
+  they visit the site, whether they search a person, and whether the target appears only in collected web pages.
+- `POST .../plans/{plan}/steps/{n}/run` (a playbook run in the case; a person search needs `necessity_confirmed`)
+  and `.../dismiss`; audited as `plan.step`.
+- Two-person approval action `plan.step` for planned steps that search a person or use a paid source.
+- `plan` in `ARGUS_AI_CREDIT_PRICES` (default 10 credits).
+
+### Changed
+- Starting a playbook is one function (`launch`) shared by the Playbooks tab and the planner; a run started from a
+  plan records the plan and step in its options and audit entry.
+
 ## [1.229.0] — AI controls per workspace
 
 ### Added

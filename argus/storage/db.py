@@ -934,6 +934,22 @@ class AccountSnapshotRow(Base):
     capture_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # evidence taken at the time
 
 
+class CasePlanRow(Base):
+    """A plan the AI analyst proposed for a case (1.230.0): the next searches, each with why, what it costs and
+    sends, and whether it searches a person; and what became of each step (run, dismissed)."""
+
+    __tablename__ = "case_plans"
+    __table_args__ = (Index("ix_case_plans_case", "case_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
+    goal: Mapped[str] = mapped_column(EncryptedText(2000, label="case_plans.goal"))
+    data: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="case_plans.data"))  # summary, steps, cautions
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PlaybookRunRow(Base):
     """One run of a playbook in a case: its steps as they ran, and what stood out."""
 

@@ -21,6 +21,8 @@ let status = null;
 let caseRef = null;
 let el = null;
 let busy = null; // the task running now
+let plans = []; // 1.230.0: the plans proposed for this case, newest first
+let goal = ""; // what the investigator typed for the next plan
 let onChanged = () => {};
 const size = (n) => (n < 1000 ? `${n} characters` : `${Math.round(n / 1000)}k characters`);
 
@@ -29,7 +31,78 @@ export async function renderAnalyst(target, caseObj) {
   caseRef = caseObj;
   el.dataset.mode = "analyst";
   status = await api.get("/api/analyst");
+  plans = status.available && status.enabled !== false ? await api.get(`/api/cases/${enc(caseObj.id)}/plans`).catch(() => []) : [];
   draw();
+}
+
+// 1.230.0: the next searches the AI proposes, each checked by Argus; nothing runs until someone runs it.
+const STEP_STATE = { started: ["ok", "Started"], dismissed: ["", "Left out"], starting: ["", "Starting…"] };
+function stepRow(plan, s) {
+  const flags = [
+    s.people_data ? html`<span class="pill warn">Searches a person</span>` : "",
+    s.paid.length ? html`<span class="pill warn" title="${s.paid.join("; ")}">Paid source</span>` : "",
+    s.visits_site ? html`<span class="pill">Visits the site</span>` : "",
+    s.only_web_pages ? html`<span class="pill critical" title="The target appears only in pages collected from the web. A page can try to steer the AI: check where it came from.">Only in collected pages</span>` : "",
+    s.already_run ? html`<span class="pill">Already run</span>` : "",
+  ];
+  const where = s.found_in.length ? html`<span class="muted small">Found in ${s.found_in.map((f) => f.title || f.ref).join(", ")}.</span>` : "";
+  let action;
+  if (s.status === "proposed") {
+    action = canEdit() ? html`<button class="btn sm primary" data-analyst="plan-run" data-plan="${plan.id}" data-n="${s.n}">Run</button>
+      <button class="btn sm ghost" data-analyst="plan-dismiss" data-plan="${plan.id}" data-n="${s.n}">Leave out</button>` : html`<span class="muted small">Analysts can run it.</span>`;
+  } else if (s.status === "blocked") {
+    action = html`<span class="small error-text">${s.problem}</span>`;
+  } else {
+    const [cls, label] = STEP_STATE[s.status] || ["", s.status];
+    action = html`<span class="pill ${cls}">${label}</span>${s.run ? html` <span class="muted small">run ${s.run.status}</span>` : ""}`;
+  }
+  return html`<tr>
+    <td><b>${s.name}</b> on <b>${s.target}</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">${flags}</div>
+      <div class="small">${s.why}</div>${s.people_data && s.necessity ? html`<div class="muted small">Why it is needed: ${s.necessity}</div>` : ""}${where}</td>
+    <td class="small">${s.services} outside source${s.services === 1 ? "" : "s"}${s.paid.length ? html`<div class="muted">${s.paid.join("; ")}</div>` : ""}</td>
+    <td style="white-space:nowrap">${action}</td></tr>`;
+}
+
+function planView(plan) {
+  return html`<div style="margin-top:14px">
+    <p class="muted small">${formatDate(plan.generated_at || plan.created_at)} · ${plan.created_by}${plan.goal ? html` · goal: “${plan.goal}”` : ""} · ${plan.model || ""}</p>
+    ${plan.summary ? html`<p>${plan.summary}</p>` : ""}
+    ${plan.cautions?.length ? html`<ul class="small">${plan.cautions.map((c) => html`<li>${c}</li>`)}</ul>` : ""}
+    ${plan.steps.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Step</th><th>Sends the target to</th><th>Status</th></tr></thead><tbody>${plan.steps.map((s) => stepRow(plan, s))}</tbody></table></div>`
+      : html`<p class="muted">No step to propose.</p>`}
+    ${plan.dropped ? html`<p class="muted small">${plan.dropped} proposal(s) left out: repeats, or not an Argus playbook.</p>` : ""}
+  </div>`;
+}
+
+function planCard() {
+  return html`<div class="card card-pad" style="margin-top:16px" id="analyst-plan">
+    <div class="card-head"><h2>${ico("paths")}Plan next steps</h2></div>
+    <p class="muted small">The AI proposes searches (Argus playbooks) on names, accounts, sites and numbers from this case. Argus checks each: that the target is really in the case, what it sends and to whom, whether it searches a person and whether it uses a paid source. Nothing runs until you run it.</p>
+    ${canEdit() ? html`<label class="small" for="plan-goal" style="display:block;margin-top:8px">What do you want to find out next? (optional)</label>
+      <textarea id="plan-goal" class="input" rows="2" maxlength="2000" style="width:100%">${goal}</textarea>
+      <button class="btn sm ${plans.length ? "" : "primary"}" style="margin-top:8px" data-analyst="plan" ${busy ? "disabled" : ""}>${busy === "plan" ? "Planning… (this can take a minute)" : plans.length ? "Plan again" : "Plan next steps"}</button>` : ""}
+    ${plans[0] ? planView(plans[0]) : ""}
+  </div>`;
+}
+
+async function runStep(planId, n) {
+  const plan = plans.find((p) => p.id === planId);
+  const s = plan?.steps[n];
+  if (!s) return;
+  const sends = html`<p>Running <b>${s.name}</b> on <b>${s.target}</b> sends it to ${s.services} outside source${s.services === 1 ? "" : "s"}${s.paid.length ? `, including ${s.paid.join("; ")}` : ""}${s.visits_site ? ", and visits the site itself through this case's route" : ""}. It runs as a playbook in this case.</p>`;
+  const ok = await confirmDialog(s.people_data ? {
+    title: "Search a person?",
+    message: html`${sends}<p>This searches a person. The case's purpose: <i>${caseRef.purpose || "—"}</i></p>${s.necessity ? html`<p class="small">The AI's reason: ${s.necessity}</p>` : ""}
+      ${s.only_web_pages ? html`<p class="error-text small">${ico("shield")} This target appears only in pages collected from the web. Check where it came from.</p>` : ""}
+      <p>Run it only if it is necessary and proportionate to that purpose.</p>`,
+    confirm: "It is necessary: run it",
+  } : { title: "Run this step?", message: html`${sends}${s.only_web_pages ? html`<p class="error-text small">${ico("shield")} This target appears only in pages collected from the web. Check where it came from.</p>` : ""}`, confirm: "Run" });
+  if (!ok) return;
+  await api.post(`/api/cases/${enc(caseRef.id)}/plans/${enc(planId)}/steps/${n}/run`, { necessity_confirmed: s.people_data });
+  toast("Started: follow it in the Playbooks tab", "success", 6000);
+  plans = await api.get(`/api/cases/${enc(caseRef.id)}/plans`);
+  draw();
+  onChanged();
 }
 
 function sourceChips(sources) {
@@ -185,13 +258,14 @@ function draw() {
           <b>${label}</b><p class="muted small" style="margin:4px 0 8px">${text}</p>
           ${canEdit() ? html`<button class="btn sm ${done[task] ? "" : "primary"}" data-analyst="run" data-task="${task}" ${busy ? "disabled" : ""}>${busy === task ? "Working… (this can take a few minutes)" : done[task] ? "Run again" : label}</button>` : html`<span class="muted small">Analysts can run this.</span>`}</div>`)}
       </div></div>
+    ${planCard()}
     ${Object.keys(VIEWS).filter((t) => done[t]).map((t) => html`<div class="card card-pad" style="margin-top:16px"><div class="card-head"><h2>${TASKS[t][0]}</h2></div>${VIEWS[t](done[t])}</div>`)}`);
 }
 
 async function confirmSend(task, extraChars = 0) {
   const p = await api.get(`/api/cases/${enc(caseRef.id)}/analyst/preview?task=${enc(task)}&extra_chars=${extraChars}`);
   return confirmDialog({
-    title: task === "verify" ? "Verify this draft: send it and the case to the AI analyst?" : `${TASKS[task][0]}: send this case to the AI analyst?`,
+    title: task === "verify" ? "Verify this draft: send it and the case to the AI analyst?" : task === "plan" ? "Plan next steps: send this case to the AI analyst?" : `${TASKS[task][0]}: send this case to the AI analyst?`,
     message: html`<p>About <b>${size(p.characters)}</b> from <b>${p.sources}</b> source${p.sources === 1 ? "" : "s"} (notes, entities, events${p.documents.length ? ` and ${p.documents.length} document${p.documents.length === 1 ? "" : "s"}` : ""}) will be sent to <b>Anthropic</b>, the company that makes Claude.</p>
       ${p.shortened.length || p.left_out.length ? html`<p class="small">${p.shortened.length ? `Shortened to fit: ${p.shortened.join(", ")}. ` : ""}${p.left_out.length ? `Left out (too large): ${p.left_out.join(", ")}.` : ""}</p>` : ""}
       ${p.unreadable.length ? html`<p class="muted small">Not readable as text, so not sent: ${p.unreadable.join(", ")}.</p>` : ""}
@@ -261,6 +335,26 @@ export function initAnalyst(root, changed) {
     try {
       const act = btn.dataset.analyst;
       if (act === "run") return await run(btn.dataset.task);
+      if (act === "plan") {
+        goal = $("#plan-goal")?.value || "";
+        if (!(await confirmSend("plan", goal.length + 4000))) return;
+        busy = "plan";
+        draw();
+        try {
+          plans = [await api.post(`/api/cases/${enc(caseRef.id)}/plans`, { goal, acknowledged: true }), ...plans];
+          goal = "";
+        } finally {
+          busy = null;
+          draw();
+        }
+        return;
+      }
+      if (act === "plan-run") return await runStep(btn.dataset.plan, Number(btn.dataset.n));
+      if (act === "plan-dismiss") {
+        await api.post(`/api/cases/${enc(caseRef.id)}/plans/${enc(btn.dataset.plan)}/steps/${Number(btn.dataset.n)}/dismiss`);
+        plans = await api.get(`/api/cases/${enc(caseRef.id)}/plans`);
+        return draw();
+      }
       if (act === "add-picked") return await addPicked(done.extract);
       if (act === "save-brief") {
         await saveDraft("brief", done.brief, briefNote(done.brief.result));
@@ -325,7 +419,7 @@ export function initAnalyst(root, changed) {
         setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       }
     } catch (err) {
-      toast(err.message, "error", 8000);
+      toast(err.message, err.status === 202 ? "info" : "error", 8000);
     }
   });
 }

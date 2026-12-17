@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import select, update
 
-from argus.storage.db import Database, PlaybookRunRow
+from argus.storage.db import CasePlanRow, Database, PlaybookRunRow
 
 
 def _now() -> datetime:
@@ -99,3 +99,51 @@ class PlaybookRepository:
             for row in stale:
                 row.status, row.finished_at = "interrupted", _now()
         return len(stale)
+
+
+def _plan(row: CasePlanRow) -> dict[str, Any]:
+    data = row.data or {}
+    return {"id": row.id, "case_id": row.case_id, "goal": row.goal, "created_by": row.created_by,
+            "created_at": _iso(row.created_at), **data}  # fmt: skip
+
+
+class CasePlanRepository:
+    """Plans the AI analyst proposed for a case, and what became of each step (1.230.0)."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    async def create(self, *, workspace_id: str, case_id: str, goal: str, by: str,
+                     data: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+        row = CasePlanRow(id=f"pl_{secrets.token_hex(8)}", workspace_id=workspace_id, case_id=case_id,
+                          goal=goal[:2000], data=data, created_by=by[:128], created_at=_now())  # fmt: skip
+        async with self.db.session() as s, s.begin():
+            s.add(row)
+        return _plan(row)
+
+    async def get(self, plan_id: str, case_id: str) -> dict[str, Any] | None:
+        async with self.db.session() as s:
+            row = await s.get(CasePlanRow, plan_id)
+        return _plan(row) if row is not None and row.case_id == case_id else None
+
+    async def for_case(self, case_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        async with self.db.session() as s:
+            rows = (await s.scalars(select(CasePlanRow).where(CasePlanRow.case_id == case_id)
+                                    .order_by(CasePlanRow.created_at.desc()).limit(limit))).all()  # fmt: skip
+        return [_plan(r) for r in rows]
+
+    async def update_step(self, plan_id: str, index: int, expect: str, **changes: Any) -> dict[str, Any] | None:
+        """Change step ``index`` if its status is still ``expect`` (so two clicks can't run it twice); returns the
+        step as changed, or None if it had changed already."""
+        async with self.db.session() as s, s.begin():
+            row = await s.get(CasePlanRow, plan_id, with_for_update=True)
+            if row is None:
+                return None
+            data = dict(row.data or {})
+            steps = [dict(x) for x in data.get("steps", [])]
+            if not 0 <= index < len(steps) or steps[index].get("status") != expect:
+                return None
+            steps[index].update(changes)
+            data["steps"] = steps
+            row.data = data
+            return steps[index]

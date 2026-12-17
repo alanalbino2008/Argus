@@ -121,12 +121,20 @@ async def start_run(case_id: str, body: PlaybookRequest, request: Request, ws: W
         raise HTTPException(status_code=404, detail=f"Unknown playbook {body.playbook!r}")
     if not body.confirmed:
         raise HTTPException(status_code=422, detail="Confirm there is a legitimate purpose for running this playbook")
-    if case["status"] != "open":
-        raise HTTPException(status_code=409, detail="Reopen the case to run a playbook in it")
     if body.ai_brief and not body.ai_acknowledged:
         raise HTTPException(status_code=428, detail="Confirm that this case's material may be sent to Anthropic "
                                                     "for the AI briefing, or leave the briefing out")  # fmt: skip
-    seed = body.seed.strip()
+    return await launch(request, ws, case, playbook, body.seed, ai_brief=body.ai_brief)
+
+
+async def launch(request: Request, ws: WorkspaceContext, case: dict[str, Any], playbook: Playbook, seed: str, *,
+                 ai_brief: bool = False, plan: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
+    """Start ``playbook`` on ``seed`` in an open case: the seed checked, the case's route, the rate limit, one run
+    at a time per case, audited. ``plan``: the AI-planned step it carries out (1.230.0), for the audit log."""
+    case_id = case["id"]
+    if case["status"] != "open":
+        raise HTTPException(status_code=409, detail="Reopen the case to run a playbook in it")
+    seed = seed.strip()
     seed_type = _seed_type(seed, playbook)
     settings = request.app.state.settings
     if seed_type == EntityType.CRYPTO_WALLET:
@@ -156,16 +164,18 @@ async def start_run(case_id: str, body: PlaybookRequest, request: Request, ws: W
             entry["modules"] = [m for m in step.modules if m in available]
             entry["unavailable"] = [m for m in step.modules if m not in available]
         steps.append(entry)
-    options = {"ai_brief": body.ai_brief, "route": route.name if route else "direct",
-               "passive_only": case["opsec_mode"] == "anonymous", "name": playbook.name}  # fmt: skip
+    options = {"ai_brief": ai_brief, "route": route.name if route else "direct",
+               "passive_only": case["opsec_mode"] == "anonymous", "name": playbook.name,
+               **({"plan": plan} if plan else {})}  # fmt: skip
     run = await runs.create(workspace_id=ws.id, case_id=case_id, playbook=playbook.id, seed=seed,
                             seed_type=seed_type.value, by=ws.principal.name, steps=steps, options=options,
                             owner=settings.instance_id)  # fmt: skip
     await audit(request, ws.principal, "playbook.start", run["id"],
                 details={"case": case_id, "playbook": playbook.id, "seed": seed, "seed_type": seed_type.value,
-                         "route": options["route"], "ai_brief": body.ai_brief, "purpose": case["purpose"]})  # fmt: skip
+                         "route": options["route"], "ai_brief": ai_brief, "purpose": case["purpose"],
+                         **({"plan": plan} if plan else {})})  # fmt: skip
     runner = PlaybookRun(request.app, run["id"], case, playbook, seed, seed_type, steps, ws.principal, ws.id, route,
-                         body.ai_brief)  # fmt: skip
+                         ai_brief)  # fmt: skip
     task = asyncio.create_task(runner.run(), name=f"playbook-{run['id']}")
     RUNS[run["id"]] = task
     task.add_done_callback(lambda _t: RUNS.pop(run["id"], None))

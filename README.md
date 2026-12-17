@@ -840,6 +840,11 @@ the addresses published on a website) and it follows the money.
 - **AI controls per workspace**: AI is opt-in for each workspace (Settings → Workspace → AI analyst), with an
   optional monthly budget in US dollars and, if wanted, a second administrator's approval before anything is sent
   to Anthropic. Off, nothing leaves Argus ([`docs/explained/224-ai-controls.md`](docs/explained/224-ai-controls.md)).
+- **AI planner**: the AI analyst proposes the next searches (Argus playbooks on targets from the case), each with
+  why it helps, what it sends and to whom, and whether it searches a person or uses a paid source. Argus checks that
+  every target is really in the case and marks those found only in collected web pages; nothing runs until an
+  investigator runs it, confirming a search on a person is necessary
+  ([`docs/explained/225-ai-planner.md`](docs/explained/225-ai-planner.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -37,6 +37,7 @@ ACTIONS = {
     "breach.reveal": "Reveal a leaked password in clear",
     "key.create_admin": "Create an admin API key",
     "ai.send": "Send case material to the AI analyst (Anthropic)",
+    "plan.step": "Run an AI-planned search on a person or with a paid source",
     "audit.stream_stop": "Stop or remove an audit log stream to a SIEM",
     "approval.policy": "Remove an action from the approval policy",
 }

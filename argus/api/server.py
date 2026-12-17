@@ -115,6 +115,7 @@ from argus.api.owner_routes import router as owner_router
 from argus.api.people_routes import auto_import
 from argus.api.people_routes import router as people_router
 from argus.api.plan_routes import router as plan_router
+from argus.api.planner_routes import router as planner_router
 from argus.api.playbook_routes import RUNS as PLAYBOOK_RUNS
 from argus.api.playbook_routes import router as playbook_router
 from argus.api.query_routes import router as query_router
@@ -203,7 +204,7 @@ from argus.storage.notification_repo import NotificationRepository
 from argus.storage.objects import ObjectStoreError
 from argus.storage.objects import from_settings as object_store_from_settings
 from argus.storage.owner_repo import OwnerRepository
-from argus.storage.playbook_repo import PlaybookRepository
+from argus.storage.playbook_repo import CasePlanRepository, PlaybookRepository
 from argus.storage.rating_repo import RatingRepository
 from argus.storage.remediation_repo import RemediationRepository
 from argus.storage.report_repo import ReportRepository
@@ -383,6 +384,7 @@ async def lifespan(app: FastAPI):
     app.state.paid_lookups = PaidLookupRepository(db)
     paid_lookups.bind(app.state.paid_lookups)
     app.state.playbooks = PlaybookRepository(db)
+    app.state.case_plans = CasePlanRepository(db)
     from argus.storage.subject_repo import SubjectRepository
 
     app.state.subjects = SubjectRepository(db)
@@ -897,6 +899,7 @@ async def _approval_required(request: Request, exc: ApprovalRequired) -> JSONRes
 
 app.include_router(case_report_router)
 app.include_router(playbook_router)
+app.include_router(planner_router)
 app.include_router(subject_router)
 app.include_router(import_router)
 app.include_router(vault_router)

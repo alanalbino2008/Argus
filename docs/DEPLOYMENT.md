@@ -549,6 +549,11 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**AI planner (1.230.0).** Migration 0067 adds the `case_plans` table. Nothing to set. Planning is an AI request (10
+credits by default, `plan=` in `ARGUS_AI_CREDIT_PRICES`). Each planned step runs as an ordinary playbook run when an
+investigator runs it. To require a second administrator for planned steps that search a person or use a paid
+source, protect "Run an AI-planned search on a person or with a paid source" under Two-person approval.
+
 **AI controls per workspace (1.229.0).** Migration 0066 adds the `workspace_ai` table. AI is now opt-in per
 workspace: workspaces that have already used the AI analyst keep it on; every other workspace, and every new one,
 starts with it off until an administrator turns it on (Settings → Workspace → AI analyst). To keep the old
