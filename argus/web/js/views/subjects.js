@@ -178,6 +178,22 @@ function recheckNote(c) {
   return html`<div class="cand-sub ${r.state === "gone" ? "error-text" : ""}">${ico("history")}Re-checked ${dmy(r.at)}: ${r.label.toLowerCase()}${what ? `: ${what}` : ""}${r.state === "gone" ? (c.capture?.status === "done" ? ". The preserved copy is what remains." : ". It was never preserved: nothing in the case shows what it said.") : r.detail ? `. ${r.detail}` : "."}</div>`;
 }
 
+const STRENGTH = { decisive: "decisive", strong: "strong", moderate: "moderate", weak: "weak" };
+
+// Scoring v2 (1.223.0): each reason with how strongly it counts, and what would change the verdict.
+function explainBlock(c) {
+  const x = c.explain;
+  const drivers = (x.drivers || []).map((d) => html`<span class="why ${d.against ? "conflict" : "agree"}" title="${d.against ? "Against" : "For"}: odds ×${d.factor}">${ico(d.against ? "alert" : "check")}${d.reason} <small>(${STRENGTH[d.strength] || d.strength}${d.against ? ", against" : ""})</small></span>`);
+  const once = (x.counted_once || []).map((r) => html`<span class="why" title="Says the same as a stronger reason, so it counts once">${ico("check")}${r} <small>(counted once)</small></span>`);
+  const caveats = (c.caveats || []).map((a) => html`<span class="why">${ico("history")}${a}</span>`);
+  const flips = x.flips || [];
+  const next = flips.length ? (c.verdict === "likely"
+    ? `Would drop to ${flips[0].verdict} (${flips[0].score}) with ${flips.map((f) => f.label).join(", or ")}.`
+    : `Would be likely (${flips[0].score}+) with ${flips.map((f) => f.label).join(", or ")}.`) : "";
+  return html`<div class="cand-why">${drivers}${once}${caveats}</div>
+    <div class="cand-sub">${Math.round((c.probability ?? 0) * 100)}% likely theirs, from ${Math.round(x.prior * 100)}% for how it was found (${x.grade})${x.record_weight ? `; a record this old counts its town, employer and phone at ${x.record_weight * 100}%` : ""}.${next ? ` ${next}` : ""}</div>`;
+}
+
 function candidateRow(c) {
   const [, label] = VERDICT[c.verdict] || ["", c.verdict];
   const decided = c.status !== "open";
@@ -187,7 +203,7 @@ function candidateRow(c) {
     <div style="min-width:0">
       <div class="cand-title">${c.label}<span class="pill ${decided ? (c.status === "confirmed" ? "ok" : "") : (VERDICT[c.verdict] || [""])[0]}">${shownAs}</span>${c.status !== "rejected" ? challengePill(c.challenge) : ""}${hypothesesPill(c.hypotheses?.last)}${c.status === "confirmed" ? reviewPill(c.review) : ""}${c.status === "confirmed" ? recheckPill(c.recheck) : ""}</div>
       <div class="cand-sub">${c.platform ? `${c.platform} · ` : ""}${KIND[c.kind] || c.kind} · ${c.grade} · found from ${(c.found_from || []).map((f) => f.value).join(", ")}</div>
-      ${c.agree?.length || c.conflict?.length || c.caveats?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}${(c.caveats || []).map((a) => html`<span class="why">${ico("history")}${a}</span>`)}</div>` : ""}
+      ${c.explain ? explainBlock(c) : c.agree?.length || c.conflict?.length || c.caveats?.length ? html`<div class="cand-why">${(c.agree || []).map((a) => html`<span class="why agree">${ico("check")}${a}</span>`)}${(c.conflict || []).map((a) => html`<span class="why conflict">${ico("alert")}${a}</span>`)}${(c.caveats || []).map((a) => html`<span class="why">${ico("history")}${a}</span>`)}</div>` : ""}
       ${(c.contact_evidence || []).map((e) => html`<div class="cand-sub">${e.field.replace("_", " ")}: <q>${e.quote}</q></div>`)}
       ${candidateNotes(c)}
       ${c.status === "confirmed" ? recheckNote(c) : ""}

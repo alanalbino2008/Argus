@@ -546,6 +546,11 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Scoring v2 (1.223.0).** Off by default. `ARGUS_SCORING=v2` (Helm: `scoring.version: v2`) switches the person
+search to evidence-weighted scores with explanations. Open candidates are rescored when they are next shown, and
+setting it back to `v1` restores the old scores the same way. Expect fewer "likely" verdicts from a shared town or
+a very common name, and more from a known email address, phone number or picture.
+
 **Subdomains when crt.sh is down (1.222.0).** Nothing is required. Cert Spotter asks servers in production to
 use an account: create a free one at sslmate.com and set **Cert Spotter API key** in the owner console (or
 `ARGUS_CERTSPOTTER_API_KEY`). With DNS history on (`ARGUS_DNS_HISTORY=true`), names earlier scans resolved also

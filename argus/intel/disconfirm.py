@@ -39,6 +39,7 @@ from argus.intel.subjects import (
     _born_year,
     _minutes,
     activity_reasons,
+    breach_reasons,
     cluster_reasons,
     key_of,
     score,
@@ -280,7 +281,8 @@ def challenge(cand: dict[str, Any], data: dict[str, Any], namesakes: dict[str, A
     pretend = {**others, cand["id"]: {**cand, "status": "open"}}
     shared = cluster_reasons({"candidates": pretend}).get(cand["id"], [])
     same_hours, other_hours = activity_reasons(pretend)
-    s = score(cand, known, extra=[*shared, *same_hours.get(cand["id"], [])], against=other_hours.get(cand["id"]))
+    s = score(cand, known, extra=[*shared, *same_hours.get(cand["id"], []), *breach_reasons(cand)],
+              against=other_hours.get(cand["id"]))  # fmt: skip
     against: list[dict[str, Any]] = [{"check": "known details", "detail": c} for c in s["conflict"]]
     checked: list[str] = ["the known details (scored without this finding)"]
     confirmed = [c for c in others.values() if c.get("status") == "confirmed"]

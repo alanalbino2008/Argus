@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 
 from argus.core.graph import IntelligenceGraph
 from argus.core.models import Entity, EntityType
+from argus.intel import scoring
 from argus.intel.gazetteer import legacy_key, place_id, same_place
 from argus.intel.identity import _link_grade, _profile_facts
 from argus.intel.names import similarity
@@ -396,6 +397,13 @@ def _facts_text(facts: dict[str, Any]) -> str:
     return " ".join(parts).lower()
 
 
+def scoring_version() -> str:
+    """ "v1" or "v2" (ARGUS_SCORING): which scoring the person search uses."""
+    from argus.core.settings import get_settings
+
+    return str(getattr(get_settings(), "scoring", "v1") or "v1")
+
+
 def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | None = None,
           against: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
     """How well a candidate fits what is known: a score from 0 to 100, a verdict, and the reasons.
@@ -479,10 +487,16 @@ def score(candidate: dict[str, Any], known: dict[str, Any], extra: list[str] | N
     points = GRADE_POINTS.get(candidate.get("grade") or "probable", 25)
     points += 20 * min(3, len(agree)) - 30 * len(conflict)
     caveats: list[str] = []
-    if kind == "record" and (age := record_age(facts)):
+    age = record_age(facts) if kind == "record" else None
+    if age:
         year, years = age
         points -= next(cost for at, cost in AGE_COSTS if years >= at)
         caveats.append(f"from {year} ({years} years ago): the town, employer and phone may have changed since")
+    if scoring_version() == "v2":
+        v2 = scoring.evaluate(agree, conflict, grade=candidate.get("grade"), record_years=age[1] if age else None)
+        return {"score": v2["score"], "verdict": v2["verdict"], "probability": v2["probability"], "agree": agree,
+                "conflict": conflict, "caveats": caveats, "contact_evidence": contact_evidence,
+                "explain": v2["explain"]}  # fmt: skip
     points = max(0, min(100, points))
     if conflict and (not agree or points < POSSIBLE):
         verdict = "unlikely"
@@ -837,13 +851,28 @@ def merge(existing: dict[str, dict[str, Any]], found: list[dict[str, Any]], *, s
     return new
 
 
+def scoring_stale(candidates: dict[str, dict[str, Any]]) -> bool:
+    """Whether an open candidate was scored by the other scoring version (v2 leaves an ``explain``)."""
+    v2 = scoring_version() == "v2"
+    return any(c.get("status") == "open" and ("explain" in c) != v2 for c in candidates.values())
+
+
+def breach_reasons(cand: dict[str, Any]) -> list[str]:
+    """The breached password it shares with a known account (found by the breach check), kept across rescoring."""
+    shared = cand.get("breach_reuse") or []
+    return [f"reuses a breached password with a known account ({shared[0]})"] if shared else []
+
+
 def rescore(candidates: dict[str, dict[str, Any]], known: dict[str, Any]) -> None:
     shared = cluster_reasons({"candidates": candidates})
     same_hours, other_hours = activity_reasons(candidates)
     registers = record_reasons(candidates)
     for cand in candidates.values():
         if cand.get("status") == "open":
-            extra = [*shared.get(cand["id"], []), *same_hours.get(cand["id"], []), *registers.get(cand["id"], [])]
+            extra = [*shared.get(cand["id"], []), *same_hours.get(cand["id"], []), *registers.get(cand["id"], []),
+                     *breach_reasons(cand)]  # fmt: skip
+            cand.pop("explain", None)  # a v2 explanation goes when scoring is switched back to v1
+            cand.pop("probability", None)
             cand.update(score(cand, known, extra=extra, against=other_hours.get(cand["id"])))
 
 

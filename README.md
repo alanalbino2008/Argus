@@ -811,6 +811,10 @@ the addresses published on a website) and it follows the money.
 - **Subdomains when crt.sh is down**: Cert Spotter answers instead (asked once per scan, with your key), and names
   the workspace resolved before are added from its DNS history. Each subdomain lists its sources
   ([`docs/explained/217-subdomains-without-crtsh.md`](docs/explained/217-subdomains-without-crtsh.md)).
+- **Scoring v2** (`ARGUS_SCORING=v2`): each kind of evidence counts by how strongly it points to one person (a
+  known email address far more than a shared town), common names count for less, and evidence that says the same
+  thing counts once. Every score shows each reason's strength and the smallest step that would change the verdict
+  ([`docs/explained/218-scoring-v2.md`](docs/explained/218-scoring-v2.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

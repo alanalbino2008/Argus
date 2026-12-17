@@ -1620,11 +1620,7 @@ async def run_breaches(case_id: str, subject_id: str, request: Request, ws: Work
             ident = _candidate_identifier(cand)
             shared = B.shared_with(found, ident, known_idents) if ident else []
             if shared:
-                reason = f"reuses a breached password with a known account ({shared[0]})"
-                cand["agree"] = [r for r in (cand.get("agree") or []) if "reuses a breached password" not in r] + [
-                    reason
-                ]
-                cand["breach_reuse"] = shared
+                cand["breach_reuse"] = shared  # rescore() counts it (S.breach_reasons)
                 learned.append(cand["id"])
         S.rescore(d["candidates"], d.get("known") or {})
 

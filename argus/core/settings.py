@@ -637,6 +637,12 @@ class Settings(BaseSettings):
         description="A contact (email or URL) added to the User-Agent when reading logs: some logs slow down "
         "readers that give none",
     )  # fmt: skip
+    # --- Scoring v2 (1.223.0, Argus 2.0) ---------------------------------------------------
+    scoring: Literal["v1", "v2"] = Field(
+        default="v1",
+        description="How the person search scores candidates: v1 adds fixed points per agreement; v2 weighs each "
+        "kind of evidence by how strongly it points to one owner and explains every score",
+    )
     # --- DNS history (1.215.0, Argus 2.0) --------------------------------------------------
     dns_history: bool = Field(
         default=False,

@@ -264,6 +264,12 @@ dnsHistory:
 pageIndex:
   enabled: false
 
+# 1.223.0: how the person search scores candidates. v1 adds fixed points per agreement; v2 weighs each kind of
+# evidence by how strongly it points to one owner (a known email far more than a shared town), counts rare names
+# more than common ones, and explains every score. Switching back and forth rescored open candidates.
+scoring:
+  version: v1   # v1 | v2
+
 # 1.218.0: local copies of open registers, imported by the scheduler and compared at each refresh. A list of
 # gleif, companies_house, psc, sec. In the database: gleif about 3 GB, companies_house 5 GB, psc 10 GB; sec needs
 # config.secUserAgent. Downloads wait in downloadDir (default: the pod's temp folder; give it room: up to 2.5 GB).

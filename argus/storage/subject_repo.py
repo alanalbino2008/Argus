@@ -35,7 +35,12 @@ VERDICT_ORDER = {"likely": 0, "possible": 1, "weak": 2, "unlikely": 3}
 
 
 def as_dict(row: SubjectRow, *, candidates: bool = True) -> dict[str, Any]:
+    from argus.intel import subjects as S
+
     data = row.data or {}
+    if S.scoring_stale(data.get("candidates") or {}):  # scored before ARGUS_SCORING changed: shown as now scored
+        data = {**data, "candidates": copy.deepcopy(data["candidates"])}
+        S.rescore(data["candidates"], data.get("known") or {})
     cands = list((data.get("candidates") or {}).values())
     cands.sort(
         key=lambda c: (c.get("status") != "open", VERDICT_ORDER.get(c.get("verdict"), 9), -(c.get("score") or 0))

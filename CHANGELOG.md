@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.223.0] — Scoring v2
+
+### Added
+- **Scoring v2** (`ARGUS_SCORING=v2`, Helm `scoring.version`; v1 stays the default): the person search weighs each
+  kind of evidence by its likelihood ratio (a known email address 200, the same town 2.5, a different birth year
+  0.1) and combines them as log-odds, starting from v1's base points for the candidate's grade. The 0-100 score is
+  the probability out of 100, so 70 still means likely and 40 possible (`argus/intel/scoring.py`).
+- "The same name" counts by how common the name is; evidence that says the same thing (a name and its archived
+  copy, a town from the profile and from a register) counts once; on records 10 or 20 years old, the town,
+  employer, phone and time zone count at a half or a quarter.
+- **Explanations:** each v2 candidate has `probability` and `explain` (its drivers with their strength, what
+  was counted once, and what would change the verdict, smallest step first). The candidate card shows them.
+
+### Fixed
+- The breach check's "reuses a breached password with a known account" reason was dropped by the rescore that
+  followed it, so it never counted. Rescoring now keeps it.
+
+### Changed
+- A saved person scored under the other scoring version is rescored when it is shown.
+
 ## [1.222.0] — Subdomains when crt.sh is down
 
 ### Added
