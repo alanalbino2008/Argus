@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from argus.api.case_routes import _case, _repo
 from argus.api.deps import WorkspaceContext, audit, in_workspace, throttle
 from argus.api.map_routes import _scans, _timeline
-from argus.intel import readiness
+from argus.intel import grounding, readiness
 from argus.intel.relationships import analyse, entity_nodes, link_edges
 from argus.reports import signing
 from argus.reports.case_html import case_report_html
@@ -74,6 +74,11 @@ async def case_report(case_id: str, request: Request, ws: WorkspaceContext = VIE
     case = await _case(request, ws, case_id)
     repo = _repo(request)
     items = await repo.items(case_id)
+    blocked = grounding.blocking(items, await repo.captures(case_id))
+    if blocked:  # 1.227.0: AI-written text leaves Argus only when every sentence cites the case
+        await audit(request, ws.principal, "case.report", case_id, outcome="failure",
+                    details={"ungrounded_notes": len(blocked)})  # fmt: skip
+        raise HTTPException(status_code=409, detail=grounding.refusal(blocked))
     nodes = entity_nodes(items)
     edges = link_edges(items, nodes)
     network = {"nodes": list(nodes.values()), "edges": edges, "analysis": analyse(nodes, edges)}

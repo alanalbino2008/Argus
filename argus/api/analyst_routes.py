@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from argus.accounts import ai_billing, connect_client
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, audit, in_workspace
+from argus.intel import grounding
 from argus.intel.analyst import AnalystError, Material, base_credits, build_material, check, document_text, price
 from argus.intel.relationships import redact_protected
 from argus.security.auth import Role
@@ -114,8 +115,16 @@ async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str,
         "credits": answer.get("credits"), "material": material.summary(),
         "result": check(task, answer["output"], material, items),
         "generated_at": datetime.now(UTC).isoformat(),
+        # 1.227.0: what each reference stands for, kept with a draft saved to the case so it can be checked again
+        "sources": source_map(material),
     }  # fmt: skip
+    if task == "report":
+        result["grounding"] = grounding.check(answer["output"], result["sources"])
     return result, {**details, "model": answer.get("model")}
+
+
+def source_map(material: Material) -> dict[str, dict[str, Any]]:
+    return {ref: {k: s[k] for k in ("kind", "id", "title")} for ref, s in material.sources.items()}
 
 
 @router.get("/cases/{case_id}/analyst/preview")
@@ -152,3 +161,103 @@ async def run_analyst(case_id: str, body: AnalystRequest, request: Request, ws: 
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
     await audit(request, ws.principal, "case.analyst", case_id, details=details)
     return result
+
+
+# ---------------------------------------------------------------------------- grounded writing (1.227.0)
+
+
+class Source(BaseModel):
+    kind: Literal["document", "note", "entity", "link", "event", "scan"]
+    id: str = Field(min_length=1, max_length=64)
+    title: str = Field(default="", max_length=300)
+
+
+class Draft(BaseModel):
+    markdown: str = Field(max_length=50000)
+    sources: dict[str, Source] = Field(default_factory=dict, max_length=2000)
+
+
+class SavedDraft(Draft):
+    task: Literal["report", "brief"] = "report"
+    title: str = Field(default="", max_length=300)
+    model: str | None = Field(default=None, max_length=100)
+    generated_at: str | None = Field(default=None, max_length=40)
+
+
+async def _present(request: Request, case_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str]]:
+    repo = request.app.state.cases
+    items, captures = await repo.items(case_id), await repo.captures(case_id)
+    return items, captures, grounding.present_ids(items, captures)
+
+
+def _clean_sources(sources: dict[str, Source]) -> dict[str, dict[str, Any]]:
+    out = {}
+    for ref, src in sources.items():
+        if not grounding.REF.fullmatch(f"[{ref}]"):
+            raise HTTPException(status_code=422, detail=f"{ref!r:.20} isn't a reference like D1 or N2")
+        out[ref] = src.model_dump()
+    return out
+
+
+@router.post("/cases/{case_id}/analyst/check")
+async def check_draft(case_id: str, body: Draft, request: Request, ws: WorkspaceContext = VIEWER):
+    """Each sentence of a draft and whether it cites the case: cited, uncited, a reference that isn't in the
+    material, or something deleted from the case since. Nothing leaves Argus."""
+    await _case(request, ws, case_id)
+    _items, _captures, present = await _present(request, case_id)
+    return grounding.check(body.markdown, _clean_sources(body.sources), present)
+
+
+@router.post("/cases/{case_id}/analyst/notes", status_code=201)
+async def save_draft(case_id: str, body: SavedDraft, request: Request, ws: WorkspaceContext = ANALYST):
+    """Save an AI draft (a report or a briefing) as a note, marked as written by the AI analyst and keeping what
+    each reference stands for. It can be edited like any note; exports check its citations every time."""
+    case = await _case(request, ws, case_id)
+    if case["status"] != "open":
+        raise HTTPException(status_code=409, detail="Reopen the case to change it")
+    _items, _captures, present = await _present(request, case_id)
+    sources = _clean_sources(body.sources)
+    unknown = sorted({src["id"] for src in sources.values()} - present)
+    if unknown:
+        raise HTTPException(
+            status_code=422, detail=f"{len(unknown)} source(s) aren't in this case: {', '.join(unknown[:5])}"
+        )
+    result = grounding.check(body.markdown, sources, present)
+    title = body.title.strip() or ("Report draft (AI analyst)" if body.task == "report" else "AI analyst briefing")
+    ai = {"task": body.task, "model": body.model, "generated_at": body.generated_at, "sources": sources,
+          "saved_by": ws.principal.name}  # fmt: skip
+    item = await request.app.state.cases.add_item(case_id, by=ws.principal.name, kind="note", title=title[:300],
+                                                  body=body.markdown, data={"ai": ai})  # fmt: skip
+    await audit(request, ws.principal, "case.analyst_note", case_id,
+                details={"item": item["id"], "task": body.task, **result["counts"]})  # fmt: skip
+    return {**item, "grounding": result}
+
+
+@router.post("/cases/{case_id}/analyst/export")
+async def export_draft(case_id: str, body: Draft, request: Request, ws: WorkspaceContext = ANALYST):
+    """A draft as Markdown to take out of Argus, with a list of its sources. Refused (409) while any sentence
+    cites nothing in the case, or something that isn't there."""
+    await _case(request, ws, case_id)
+    _items, _captures, present = await _present(request, case_id)
+    sources = _clean_sources(body.sources)
+    result = grounding.check(body.markdown, sources, present)
+    await audit(request, ws.principal, "case.analyst_export", case_id,
+                outcome="success" if result["exportable"] else "failure", details=result["counts"])  # fmt: skip
+    if not result["exportable"]:
+        raise HTTPException(
+            status_code=409,
+            detail=grounding.refusal(
+                [
+                    {
+                        "note": None,
+                        "title": "This draft",
+                        "counts": result["counts"],
+                        "sentences": grounding.problems(result),
+                    }
+                ]
+            ),
+        )
+    return {
+        "markdown": body.markdown.rstrip() + "\n" + grounding.sources_appendix(body.markdown, sources),
+        "grounding": result,
+    }

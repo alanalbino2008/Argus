@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.227.0] — Grounded writing
+
+### Added
+- **Every sentence of AI-written text is checked for citations** (`argus/intel/grounding.py`): Markdown is split
+  into sentences (list items, quotes and table rows on their own; headings, code and table headers left out), and
+  each is cited, uncited, citing a reference that wasn't in the material, or citing something deleted from the
+  case since.
+- AI analyst answers include `sources` (what each reference stood for); reports include `grounding`.
+- `POST /api/cases/{id}/analyst/check`, `/analyst/notes` (save a draft as a note marked as the AI's, with its
+  sources) and `/analyst/export` (the draft with a Sources list, refused with 409 while any sentence is uncited).
+- **AI analyst tab:** problem sentences listed with their lines, **Check citations**, **Save as a note** and
+  **Download (.md)**, which is disabled until every sentence is cited. Notes drafted by the AI have an **AI draft**
+  label and an **Edit** button that reopens them there.
+- In the case report, an AI note says it was drafted by the AI analyst and lists the references it cites.
+
+### Changed
+- **The case report and the evidence bundle are refused (409) while an AI note in the case has a sentence that
+  cites nothing in the case**, naming the note and its first problem sentences. The refusal is audited.
+- `data.ai` on a note is reserved: the items API can't set it and keeps it when a note is edited.
+- The report prompt asks for a reference in every sentence, table row and list item; the briefing prompt asks for
+  one in every sentence of the summary. A saved briefing is checked like a report.
+
 ## [1.226.0] — Calibration per workspace
 
 ### Added

@@ -89,13 +89,35 @@ function extractView(answer) {
       <button class="btn sm primary" data-analyst="add-picked">${ico("plus")}Add ticked to the case</button>` : ""}`;
 }
 
+// 1.227.0: every sentence must cite the case. "Check citations" checks an edited draft (nothing leaves Argus), and
+// a draft is saved or downloaded only through the server, which checks it again.
+const STATUS_TEXT = { uncited: "cites nothing", unknown: "cites a reference that isn't in this case", removed: "cites something deleted from the case" };
+
+function groundingBlock(g) {
+  if (!g) return "";
+  const bad = g.sentences.filter((x) => x.status !== "cited");
+  if (!bad.length) return html`<p class="small"><span class="pill ok" style="text-transform:none">Every sentence cited</span> ${g.total} sentence${g.total === 1 ? "" : "s"}, each citing this case's material.</p>`;
+  return html`<div class="note" role="status"><p class="small"><span class="pill warn" style="text-transform:none">${bad.length} of ${g.total} not cited</span> A draft can be saved, but it can't leave Argus (download, case report or evidence bundle) until every sentence cites the case.</p>
+    <ol class="small" style="margin:6px 0 0 18px">${bad.slice(0, 12).map((x) => html`<li>Line ${x.line}: “${x.text.length > 160 ? `${x.text.slice(0, 160)}…` : x.text}” <span class="muted">(${STATUS_TEXT[x.status]}${x.unknown.length ? `: ${x.unknown.join(", ")}` : ""}${x.removed.length ? `: ${x.removed.join(", ")}` : ""})</span></li>`)}</ol>
+    ${bad.length > 12 ? html`<p class="muted small">… and ${bad.length - 12} more.</p>` : ""}</div>`;
+}
+
+/** Open an AI draft saved as a note here, to fix its citations (1.227.0). */
+export async function editDraft(caseId, note) {
+  const ai = note.data.ai;
+  const answer = { result: { markdown: note.body || "" }, sources: ai.sources || {}, model: ai.model, generated_at: ai.generated_at || note.created_at, note: note.id, title: note.title };
+  answer.grounding = await api.post(`/api/cases/${enc(caseId)}/analyst/check`, { markdown: answer.result.markdown, sources: answer.sources });
+  results.set(caseId, { ...(results.get(caseId) || {}), report: answer });
+}
+
 function reportView(answer) {
-  return html`${header(answer)}
-    ${answer.result.unknown_references.length ? html`<p class="error-text">The draft cites ${answer.result.unknown_references.join(", ")}, which are not in this case: remove or correct them.</p>` : ""}
-    <textarea class="input" id="analyst-report" rows="24" style="width:100%;font-family:var(--mono, monospace);font-size:13px" aria-label="Report draft">${answer.result.markdown}</textarea>
-    <div style="display:flex;gap:8px;margin-top:8px">
-      ${canEdit() ? html`<button class="btn sm" data-analyst="save-report">${ico("plus")}Save as a note</button>` : ""}
-      <button class="btn sm" data-analyst="download-report">${ico("download")}Download (.md)</button></div>`;
+  return html`${answer.note ? html`<p class="small">${ico("report")}Editing the note <b>${answer.title}</b>, drafted by the AI analyst${answer.model ? ` (${answer.model})` : ""}.</p>` : header(answer)}
+    <div id="analyst-grounding">${groundingBlock(answer.grounding)}</div>
+    <textarea class="input" id="analyst-report" rows="24" style="width:100%;font-family:var(--mono, monospace);font-size:13px" aria-label="Report draft" aria-describedby="analyst-grounding">${answer.result.markdown}</textarea>
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <button class="btn sm" data-analyst="check-report">${ico("check")}Check citations</button>
+      ${canEdit() ? html`<button class="btn sm" data-analyst="save-report">${answer.note ? html`${ico("check")}Save changes to the note` : html`${ico("plus")}Save as a note`}</button>` : ""}
+      ${canEdit() ? html`<button class="btn sm" data-analyst="download-report" ${answer.grounding && !answer.grounding.exportable ? "disabled" : ""}>${ico("download")}Download (.md)</button>` : ""}</div>`;
 }
 
 const VIEWS = { brief: briefView, extract: extractView, report: reportView };
@@ -145,12 +167,22 @@ async function run(task) {
 }
 
 function briefNote(r) {
-  const cite = (s) => s.map((x) => `[${x.ref}] ${x.title}`).join("; ");
-  return [`Summary\n${r.summary}`,
-    `Key findings\n${r.key_findings.map((f) => `- (${f.confidence}) ${f.finding}${f.sources.length ? ` (${cite(f.sources)})` : ""}`).join("\n")}`,
-    `Next steps\n${r.next_steps.map((s, i) => `${i + 1}. ${s.action}: ${s.why} How: ${s.how}`).join("\n")}`,
-    r.gaps.length ? `Gaps\n${r.gaps.map((g) => `- ${g}`).join("\n")}` : "",
-    r.cautions.length ? `Cautions\n${r.cautions.map((c) => `- ${c}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
+  // References inline, as the analyst wrote them, so the saved note is checked like a report (1.227.0)
+  const refs = (sources) => sources.map((x) => `[${x.ref}]`).join("");
+  return [`## Summary\n\n${r.summary}`,
+    `## Key findings\n\n${r.key_findings.map((f) => `- (${f.confidence}) ${f.finding.replace(/[.\s]+$/, "")}${f.sources.length ? ` ${refs(f.sources)}` : ""}.`).join("\n")}`,
+    r.next_steps.length ? `## Next steps\n\n${r.next_steps.map((s, i) => `${i + 1}. ${s.action}: ${s.why} How: ${s.how}`).join("\n")}` : "",
+    r.gaps.length ? `## Gaps\n\n${r.gaps.map((g) => `- ${g}`).join("\n")}` : "",
+    r.cautions.length ? `## Cautions\n\n${r.cautions.map((c) => `- ${c}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
+}
+
+async function saveDraft(task, answer, markdown) {
+  const saved = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/notes`, {
+    task, markdown: markdown.slice(0, 50000), sources: answer.sources || {}, model: answer.model, generated_at: answer.generated_at,
+    title: task === "report" ? "Report draft (AI analyst)" : `AI analyst briefing (${formatDate(answer.generated_at)})`,
+  });
+  const g = saved.grounding;
+  toast(g.exportable ? "Saved as a note: every sentence cites the case" : `Saved as a note. ${g.total - g.counts.cited} sentence(s) still need a citation before it can leave Argus`, g.exportable ? "success" : "info", 8000);
 }
 
 async function addPicked(answer) {
@@ -182,19 +214,43 @@ export function initAnalyst(root, changed) {
       if (act === "run") return await run(btn.dataset.task);
       if (act === "add-picked") return await addPicked(done.extract);
       if (act === "save-brief") {
-        await api.post(`/api/cases/${enc(caseRef.id)}/items`, { kind: "note", title: `AI analyst briefing (${formatDate(done.brief.generated_at)})`, body: briefNote(done.brief.result).slice(0, 50000) });
-        toast("Saved as a note", "success");
+        await saveDraft("brief", done.brief, briefNote(done.brief.result));
         return onChanged();
       }
       const text = $("#analyst-report")?.value || "";
+      if (act === "check-report") {
+        done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {} });
+        done.report.result.markdown = text;
+        draw();
+        return;
+      }
+      if (act === "save-report" && done.report.note) {
+        await api.patch(`/api/cases/${enc(caseRef.id)}/items/${enc(done.report.note)}`, { body: text });
+        done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {} });
+        done.report.result.markdown = text;
+        draw();
+        const g = done.report.grounding;
+        toast(g.exportable ? "Note saved: every sentence cites the case" : `Note saved. ${g.total - g.counts.cited} sentence(s) still need a citation before it can leave Argus`, g.exportable ? "success" : "info", 8000);
+        return onChanged();
+      }
       if (act === "save-report") {
-        await api.post(`/api/cases/${enc(caseRef.id)}/items`, { kind: "note", title: "Report draft (AI analyst)", body: text.slice(0, 50000) });
-        toast("Saved as a note", "success");
+        await saveDraft("report", done.report, text);
         return onChanged();
       }
       if (act === "download-report") {
+        let out;
+        try {
+          out = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/export`, { markdown: text, sources: done.report.sources || {} });
+        } catch (err) {
+          if (err.status === 409) {
+            done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {} });
+            done.report.result.markdown = text;
+            draw();
+          }
+          throw err;
+        }
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+        a.href = URL.createObjectURL(new Blob([out.markdown], { type: "text/markdown" }));
         a.download = `argus-case-${caseRef.id}-report.md`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 5000);

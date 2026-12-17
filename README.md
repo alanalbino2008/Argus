@@ -828,6 +828,10 @@ the addresses published on a website) and it follows the money.
   (each kind between half and one and a half times its default), only when that predicts better on decisions it
   wasn't fitted on, and never shared between workspaces. Administrators see and switch it in Settings
   ([`docs/explained/221-scoring-calibration.md`](docs/explained/221-scoring-calibration.md)).
+- **Grounded writing**: every sentence the AI analyst writes is checked for a citation to the case. A report can be
+  downloaded, and a case with AI drafts in it exported, only when every sentence cites something that is still in
+  the case. Drafts saved as notes are marked as the AI's and keep what each reference stood for
+  ([`docs/explained/222-grounded-writing.md`](docs/explained/222-grounded-writing.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

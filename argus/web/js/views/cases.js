@@ -4,7 +4,7 @@
 import { api, download, enc, request } from "../api.js";
 import { initInspector, inspectable, openInspector } from "./inspector.js";
 import { initCaseViews, renderMap, renderTimeline, teardownMap } from "./casemap.js";
-import { initAnalyst, renderAnalyst } from "./analyst.js";
+import { editDraft, initAnalyst, renderAnalyst } from "./analyst.js";
 import { initPlaybooks, renderPlaybooks } from "./playbooks.js";
 import { initSubjects, renderSubjects } from "./subjects.js";
 import { initImports, renderImports } from "./imports.js";
@@ -262,7 +262,7 @@ function renderCase() {
         <div class="card card-pad">${head("eye", "Evidence", c.captures.length)}
           ${c.captures.length ? c.captures.slice().reverse().map(evidenceCard) : html`<div class="empty-hint">${ico("info")}<span>Capture a page before it changes or disappears: Argus keeps the response, a full-page screenshot, the text and a fingerprint of each, and records who handled it.</span></div>`}</div>
         <div class="card card-pad" style="margin-top:16px">${head("report", "Notes", notes.length, canEdit() ? html`<button class="btn sm ghost" data-act="note">${ico("plus")}Note</button>` : "")}
-          ${notes.length ? notes.slice().reverse().map((n) => html`<div class="note"><div style="display:flex;justify-content:space-between"><b>${n.title}</b>${canEdit() ? html`<button class="btn sm ghost icon" data-act="del-item" data-id="${n.id}" aria-label="Delete note">${ico("trash")}</button>` : ""}</div>
+          ${notes.length ? notes.slice().reverse().map((n) => html`<div class="note"><div style="display:flex;justify-content:space-between"><b>${n.title}${n.data?.ai ? html` <span class="pill" title="Drafted by the AI analyst. It leaves Argus (case report, evidence bundle) only when every sentence cites the case.">${ico("sparkle")}AI draft</span>` : ""}</b>${canEdit() ? html`<span style="white-space:nowrap">${n.data?.ai ? html`<button class="btn sm ghost icon" data-act="edit-ai" data-id="${n.id}" aria-label="Edit this AI draft and check its citations" title="Edit and check its citations">${ico("report")}</button>` : ""}<button class="btn sm ghost icon" data-act="del-item" data-id="${n.id}" aria-label="Delete note">${ico("trash")}</button></span>` : ""}</div>
             <p style="white-space:pre-wrap;margin:4px 0">${n.body}</p><div class="muted small">${n.created_by} · ${timeAgo(n.created_at)}</div></div>`) : html`<div class="empty-hint">${ico("info")}<span>Leads, hypotheses, what was checked and what is still open.</span></div>`}</div>
       </div>
       <div>
@@ -774,6 +774,13 @@ export function initCases(el, actions) {
         const r = await api.post(`/api/evidence/${enc(id)}/verify`);
         return r.intact ? toast(`Intact: ${r.files} file(s) match their fingerprints and the custody chain is unbroken`, "success", 6000)
           : toast(`NOT intact: ${r.problems.join("; ")}`, "error", 10000);
+      }
+      if (act === "edit-ai") {
+        const note = current.items.find((i) => i.id === id);
+        if (!note) return;
+        await editDraft(current.id, note);
+        caseTab = "analyst";
+        return refresh();
       }
       if (act === "del-item") {
         if (!(await confirmDialog({ title: "Remove this item?", message: "Links to it are removed too. This is recorded in the audit log.", confirm: "Remove", danger: true }))) return;

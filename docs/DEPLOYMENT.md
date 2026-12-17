@@ -546,6 +546,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Grounded writing (1.227.0).** Nothing to set. A case whose AI analyst notes have uncited sentences can't be
+exported (case report or evidence bundle) until they are cited or removed. Notes saved before 1.227.0 aren't
+marked as the AI's and aren't checked.
+
 **Calibration per workspace (1.226.0).** Migration `0065` adds a small table. Nothing to set: with
 `ARGUS_SCORING=v2`, each workspace's scores are adjusted to its own decisions once it has 30, by the scheduler every
 six hours. Administrators can turn it off per workspace in Settings.

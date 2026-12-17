@@ -24,6 +24,7 @@ from typing import Any
 
 from argus import __version__
 from argus.intel import grading
+from argus.intel.grounding import REF
 from argus.reports.case_pdf import CAVEAT, CONFIDENCE_COLOUR, RANGE
 
 MAX_TIMELINE = 3000
@@ -297,10 +298,33 @@ def _notes(items: list[dict[str, Any]]) -> str:
     notes = [i for i in items if i.get("kind") == "note"]
     if not notes:
         return ""
-    cards = "".join(f"<div class='card'><h3>{e(n.get('title') or 'Note')}</h3><div class='prose'>{e(n.get('body'))}</div>"
-                    f"<p class='muted small'>{e(n.get('created_by'))} · {_when(n.get('updated_at') or n.get('created_at'))}</p></div>"
+    cards = "".join(f"<div class='card'><h3>{e(n.get('title') or 'Note')}</h3>{_ai_mark(n)}<div class='prose'>{e(n.get('body'))}</div>"
+                    f"{_ai_sources(n)}<p class='muted small'>{e(n.get('created_by'))} · {_when(n.get('updated_at') or n.get('created_at'))}</p></div>"
                     for n in notes)  # fmt: skip
     return f"<h2>Notes</h2>{cards}"
+
+
+def _ai_mark(note: dict[str, Any]) -> str:
+    ai = (note.get("data") or {}).get("ai")
+    if not isinstance(ai, dict):
+        return ""
+    return (f"<p class='muted small'>Drafted by the AI analyst{' (' + e(ai.get('model')) + ')' if ai.get('model') else ''}"
+            f" and saved by {e(ai.get('saved_by') or note.get('created_by'))}. Every sentence cites the case material "
+            "listed under it, checked when this report was made.</p>")  # fmt: skip
+
+
+def _ai_sources(note: dict[str, Any]) -> str:
+    """1.227.0: what an AI note's references stand for."""
+    ai = (note.get("data") or {}).get("ai")
+    if not isinstance(ai, dict):
+        return ""
+    sources = ai.get("sources") or {}
+    cited = [r for r in dict.fromkeys(REF.findall(note.get("body") or "")) if r in sources]
+    if not cited:
+        return ""
+    rows = "".join(f"<tr><td class='mono'>[{e(r)}]</td><td>{e(sources[r].get('kind'))}</td><td>{e(sources[r].get('title'))}</td>"
+                   f"<td class='mono'>{e(sources[r].get('id'))}</td></tr>" for r in cited)  # fmt: skip
+    return f"<table><thead><tr><th>Ref</th><th>Kind</th><th>Source</th><th>Id</th></tr></thead><tbody>{rows}</tbody></table>"
 
 
 KNOWN_LABELS = (("names", "Names"), ("usernames", "Usernames"), ("emails", "Email addresses"), ("phones", "Phone numbers"),

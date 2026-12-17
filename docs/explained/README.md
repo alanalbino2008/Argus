@@ -220,3 +220,4 @@ designed that way, and how it was tested. Newest last.
 | 219 | [Name rarity: how many people share a name](219-name-rarity.md) |
 | 220 | [Scoring quality: precision of likely, calibration and the release gate](220-scoring-quality.md) |
 | 221 | [Calibration: scores adjusted to each workspace's own decisions](221-scoring-calibration.md) |
+| 222 | [Grounded writing: AI text leaves Argus only when every sentence cites the case](222-grounded-writing.md) |

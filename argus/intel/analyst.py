@@ -251,7 +251,8 @@ endanger anyone.
 - Write plainly, in British English, for a reader who is not technical."""
 
 TASK_PROMPTS = {
-    "brief": "Brief the investigator on this case. Give: a summary of what the material shows so far; "
+    "brief": "Brief the investigator on this case. Give: a summary of what the material shows so far, every "
+    "sentence of it citing its references in square brackets, like [D2]; "
     "the key findings, each with its sources and your confidence; the gaps and open questions; the "
     "next steps worth taking (what to do, why, and how, naming the kind of source or tool); and any "
     "cautions (weak identifications, possible children, legal or safety concerns).",
@@ -283,8 +284,11 @@ TASK_PROMPTS = {
     "report": "Draft a written report on this case for the investigator to edit, in Markdown. Use these "
     "sections: Summary; Background and purpose; Findings (each finding with its sources and confidence); "
     "Timeline (when there are dated events); People and organisations; Limitations and open questions; "
-    "Method (the kinds of sources used). Cite sources with their references, like [D2]. Do not add "
-    "anything that is not in the material.",
+    "Method (the kinds of sources used). Cite sources with their references, like [D2]. **Every sentence, table "
+    "row and list item cites at least one reference**, placed before its full stop: a sentence that cites nothing "
+    "can't be exported. That includes limitations and open questions (cite what each one is about) and the method "
+    "(cite the searches and documents used). If a sentence can't be supported by the material, leave it out. "
+    "Do not add anything that is not in the material.",
 }
 
 
