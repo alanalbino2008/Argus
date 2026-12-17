@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from argus.core import costs
 from argus.observability.metrics import REGISTER_LOOKUPS
 
 
@@ -44,6 +45,7 @@ def ready(register: str) -> LocalRegisters | None:
 def answered(register: str, by: str) -> None:
     """Count who answered a lookup ("local" or "api"): how many live calls the copies save."""
     REGISTER_LOOKUPS.labels(register=register, answered_by=by).inc()
+    costs.answered(register, by)  # and against the scan it is part of (1.221.0)
 
 
 def credit(record: dict[str, Any]) -> str:

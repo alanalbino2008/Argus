@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from argus.core import costs
 from argus.core.runctx import current_workspace
 
 logger = logging.getLogger(__name__)
@@ -73,12 +74,14 @@ async def reserve(provider: str, limit: int) -> str | None:
     reservation = await _ledger.reserve(workspace, provider, limit)
     if reservation is None:
         raise Refused(limit)
+    costs.reserved(str(reservation), provider)  # what the scan it is part of cost (1.221.0)
     return str(reservation)
 
 
 async def settle(reservation: str | None, *, charged: bool) -> None:
     """Never raises: the request has been made, and its answer matters more than the count (a reservation left
     unsettled stops counting after an hour)."""
+    costs.settled(reservation, charged=charged)
     if reservation is not None and _ledger is not None:
         try:
             await _ledger.settle(reservation, charged=charged)

@@ -214,3 +214,4 @@ designed that way, and how it was tested. Newest last.
 | 213 | [Local copies of open registers](213-register-copies.md) |
 | 214 | [Places, the same in any language](214-gazetteer.md) |
 | 215 | [International names: nicknames, particles and common names](215-international-names.md) |
+| 216 | [Cost per search](216-cost-per-search.md) |

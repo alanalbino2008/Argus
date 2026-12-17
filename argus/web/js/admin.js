@@ -234,6 +234,34 @@ function paidUsageCard(u) {
     ${sources.map((p) => html`<tr><td>${p.name}${p.configured ? "" : html` <span class="muted small">(no key now)</span>`}</td><td>${p.total} ${unit(p)}</td><td>${p.limit ? p.limit : html`<span class="muted">No limit</span>`}</td><td>${most(p)}</td></tr>`)}</tbody></table></div></div>`;
 }
 
+// 1.221.0: cost per search: requests to outside sources, paid lookups and lookups answered by local copies.
+const SOURCE_NAMES = { companies_house: "Companies House", companies_house_psc: "Companies House PSC", gleif: "GLEIF", sec: "SEC EDGAR", geonames: "GeoNames", people_data: "People Data Labs", web_search: "Brave Search", serper: "Serper (Google)", serpapi: "SerpApi", tineye: "TinEye", whoxy: "Whoxy", socialfetch: "SocialFetch" };
+function costsCard(c) {
+  if (!c) return "";
+  const cur = c.current, prev = c.previous;
+  const share = (v) => (v === null || v === undefined ? "—" : `${Math.round(v * 100)}%`);
+  const change = (k) => {
+    const v = c.change?.[k];
+    if (v === null || v === undefined) return html`<span class="muted">—</span>`;
+    const pct = Math.round(Math.abs(v) * 100);
+    if (!pct) return "No change";
+    return html`<span class="pill ${v < 0 ? "ok" : "warn"}">${v < 0 ? `${pct}% lower` : `${pct}% higher`}</span>`;
+  };
+  if (!cur.searches) return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Cost per search</h2><p class="muted small">No search has finished in the last ${c.days} days.</p></div>`;
+  const names = [...new Set([...Object.keys(c.by_source.local), ...Object.keys(c.by_source.api), ...Object.keys(c.by_source.paid)])];
+  const sources = names.length ? html`<div class="table-scroll" style="margin-top:12px"><table class="table"><thead><tr><th>Source</th><th>Answered by Argus's copy</th><th>Went to the live source</th><th>Paid lookups</th></tr></thead><tbody>
+    ${names.map((n) => html`<tr><td>${SOURCE_NAMES[n] || n}</td><td>${(c.by_source.local[n] || 0).toLocaleString()}</td><td>${(c.by_source.api[n] || 0).toLocaleString()}</td><td>${(c.by_source.paid[n] || 0).toLocaleString()}</td></tr>`)}</tbody></table></div>` : "";
+  return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Cost per search</h2>
+    <p class="muted small">What each search cost in the last ${c.days} days, against the ${c.days} days before: requests to other people's services (retries included), lookups a paid source charged for, and lookups answered by the copies Argus keeps itself. Every finished scan counts as one search.${c.sampled ? " Many searches: the latest 100,000 are counted." : ""}</p>
+    <div class="table-scroll"><table class="table"><thead><tr><th>Per search</th><th>Last ${c.days} days</th><th>The ${c.days} days before</th><th>Change</th></tr></thead><tbody>
+      <tr><td>Searches</td><td>${cur.searches.toLocaleString()}</td><td>${prev.searches.toLocaleString()}</td><td></td></tr>
+      <tr><td>Requests to outside sources</td><td>${cur.requests_per_search}<div class="muted small">median ${cur.requests_median}, 90% under ${cur.requests_p90}</div></td><td>${prev.searches ? prev.requests_per_search : "—"}</td><td>${change("requests_per_search")}</td></tr>
+      <tr><td>Paid lookups</td><td>${cur.paid_per_search}</td><td>${prev.searches ? prev.paid_per_search : "—"}</td><td>${change("paid_per_search")}</td></tr>
+      <tr><td>Answered by Argus's own copies</td><td>${share(cur.local_share)}</td><td>${share(prev.local_share)}</td><td></td></tr>
+      <tr><td>Rate limits hit</td><td>${cur.throttled_per_search}</td><td>${prev.searches ? prev.throttled_per_search : "—"}</td><td></td></tr>
+    </tbody></table></div>${sources}</div>`;
+}
+
 // 1.218.0: local copies of open registers, imported on a schedule and compared at each refresh.
 const IMPORT_STATUS = { ok: ["ok", "Imported"], unchanged: ["ok", "No new file"], running: ["", "Importing"], requested: ["", "Asked for"], failed: ["critical", "Failed"], interrupted: ["warn", "Interrupted"] };
 function registersCard(r) {
@@ -255,8 +283,8 @@ function registersCard(r) {
 }
 
 async function viewSources() {
-  const [health, usage, registers] = await Promise.all([call("GET", "/api/owner/console/sources/health"), call("GET", "/api/owner/console/sources/usage"), call("GET", "/api/owner/console/registers"), loadConfig()]);
-  shell(html`${sourceHealthCard(health)}${paidUsageCard(usage)}${registersCard(registers)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
+  const [health, usage, registers, costs] = await Promise.all([call("GET", "/api/owner/console/sources/health"), call("GET", "/api/owner/console/sources/usage"), call("GET", "/api/owner/console/registers"), call("GET", "/api/owner/console/costs"), loadConfig()]);
+  shell(html`${sourceHealthCard(health)}${costsCard(costs)}${paidUsageCard(usage)}${registersCard(registers)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
 }
 
 // 1.201.0: the durable job queue: what is waiting, running and failed, and the workers taking the work.

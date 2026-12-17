@@ -99,7 +99,8 @@ async def index() -> dict[str, Any]:
             "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query",
             "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns",
             "index": f"{PREFIX}/index", "registers": f"{PREFIX}/registers",
-            "places": f"{PREFIX}/places", "names": f"{PREFIX}/names"},
+            "places": f"{PREFIX}/places", "names": f"{PREFIX}/names",
+            "costs": f"{PREFIX}/costs"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -549,6 +550,17 @@ async def place_lookup(request: Request, ws: WorkspaceContext = VIEWER,
     """A place as Argus reads it (1.219.0): the town, region and country, and with GeoNames loaded the one place
     it most likely is, with its position and the other places of that name. Answered here: nothing is sent out."""
     return {"place": (await gazetteer.resolve(q)).public(), "gazetteer": local.ready("geonames") is not None}
+
+
+# ---------------------------------------------------------------------------- cost per search
+@router.get("/costs")
+async def cost_per_search(request: Request, ws: WorkspaceContext = VIEWER,
+                          days: int = Query(30, ge=1, le=365)) -> dict[str, Any]:  # fmt: skip
+    """What this workspace's searches cost (1.221.0): requests to outside sources, paid lookups and lookups
+    answered by local copies, per search, this period against the one before. Numbers only."""
+    from argus.storage.cost_repo import report
+
+    return await report(request.app.state.db, days=days, workspace_id=ws.id)
 
 
 # ---------------------------------------------------------------------------- names

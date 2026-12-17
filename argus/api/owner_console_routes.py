@@ -348,6 +348,16 @@ async def register_copies(request: Request):
             "folder": bool(request.app.state.settings.register_files)}  # fmt: skip
 
 
+@router.get("/costs")
+async def search_costs(request: Request, days: int = Query(30, ge=1, le=365)):
+    """Cost per search across every workspace (1.221.0): requests to outside sources, paid lookups and lookups
+    answered locally, this period against the one before."""
+    await require_owner(request)
+    from argus.storage.cost_repo import report
+
+    return await report(request.app.state.db, days=days)
+
+
 @router.post("/registers/{register}/refresh", status_code=202)
 async def refresh_register_copy(request: Request, register: str):
     """Import a register again at the next pass of the scheduler, even if its file hasn't changed."""

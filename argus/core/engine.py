@@ -33,6 +33,7 @@ from typing import Any
 
 import aiohttp
 
+from argus.core import costs
 from argus.core.events import Event, EventBus, EventType, event_bus
 from argus.core.graph import IntelligenceGraph
 from argus.core.http import NEUTRAL_USER_AGENT, HttpClient
@@ -136,6 +137,7 @@ class ArgusEngine:
         self._processed_ids: set[str] = set()
         self._cancel_event = asyncio.Event()
         self._is_running = False
+        self._cost = costs.SearchCost()
         # 1.202.0: entities every module has finished with (saved at checkpoints), so a scan moved to another
         # worker after a crash carries on from there; ``hand_over`` stops it without finishing it
         self.done_ids: set[str] = set()
@@ -281,6 +283,7 @@ class ArgusEngine:
     async def _run(self, session: aiohttp.ClientSession, proxy: str | None = None) -> None:
         current_workspace.set(self.investigation.workspace_id)  # the workers below inherit it
         current_investigation.set(self.investigation.id)
+        costs.current.set(self._cost)  # 1.221.0: what the scan cost, counted by whatever it calls
         self.http = HttpClient(
             session,
             max_retries=self.config.max_retries,
@@ -518,6 +521,13 @@ class ArgusEngine:
         inv.edge_count = self.graph.edge_count
         inv.module_stats = {name: s.as_dict() for name, s in self.module_stats.items()}
         inv.http_stats = self.http.stats.as_dict() if self.http else {}
+        inv.http_stats["cost"] = self._cost.as_dict()
+        if getattr(self, "_cost_counted", False) is False:  # once per scan, in the process that ran it
+            self._cost_counted = True
+            metrics.SEARCH_REQUESTS.observe(int(inv.http_stats.get("requests") or 0))
+            for by, counter in (("local", self._cost.local), ("api", self._cost.api), ("paid", self._cost.paid)):
+                for source, n in counter.items():
+                    metrics.SEARCH_LOOKUPS.labels(source=source, answered_by=by).inc(n)
         inv.truncated = self.truncated
         try:  # partial graphs from cancelled/failed scans are still worth scoring
             inv.analytics = GraphIntelligenceAnalyzer.analyze(self.graph)

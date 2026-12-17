@@ -804,6 +804,10 @@ the addresses published on a website) and it follows the money.
 - **International names**: nicknames in several languages (Bob is Robert, Pepe is José, Sasha is Aleksandr),
   optional particles (al, bin, van, de la), and a note when a sanctions match is on a very common name such as
   "John Smith" ([`docs/explained/215-international-names.md`](docs/explained/215-international-names.md)).
+- **Cost per search**: every scan records the requests it made to outside sources, the paid lookups it used and
+  the lookups Argus's own copies answered. The owner console compares the last 30 days with the 30 before, and
+  Prometheus and API v2 have the same numbers
+  ([`docs/explained/216-cost-per-search.md`](docs/explained/216-cost-per-search.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

@@ -38,14 +38,23 @@ jobs:
       - name: Tag must match the package version
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('argus/__init__.py').read()).group(1))")
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             # Releases from the browser come only from main, and never re-use an existing tag.
             test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Run the release on main"; exit 1; }
             tag="v${INPUT_VERSION#v}"
-            if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
-              echo "::error::Tag ${tag} already exists"; exit 1
+            tagged=$(git ls-remote --tags origin "refs/tags/${tag}" | cut -f1)
+            if [ -n "$tagged" ]; then
+              # A release that stopped half way (a registry refusing for a while) is finished on the same commit;
+              # any other existing tag is refused.
+              if [ "$tagged" = "$GITHUB_SHA" ] && gh release view "$tag" >/dev/null 2>&1; then
+                echo "::notice::Finishing the release ${tag}, which stopped before all its parts were published"
+                echo "RESUME=1" >> "$GITHUB_ENV"
+              else
+                echo "::error::Tag ${tag} already exists"; exit 1
+              fi
             fi
           else
             tag="$GITHUB_REF_NAME"
@@ -69,7 +78,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ "${RESUME:-}" = "1" ]; then
+            gh release upload "$TAG" dist/* --clobber
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             # Creates the tag on exactly the commit that was tested and built.
             gh release create "$TAG" dist/* --title "Argus $TAG" --notes-file notes.md --target "$GITHUB_SHA"
           else
@@ -119,9 +130,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          docker run --rm -v "$PWD:/work" -v "$HOME/.docker:/root/.docker:ro" -w /work aquasec/trivy:0.56.2 image --format cyclonedx \
+          docker run --rm -v "$PWD:/work" -v "$HOME/.docker:/root/.docker:ro" -w /work ghcr.io/aquasecurity/trivy:0.56.2 image --format cyclonedx \
             --output "argus-${VERSION}-sbom.cdx.json" --no-progress "ghcr.io/${{ github.repository_owner }}/argus@${DIGEST}"
-          gh release upload "$TAG" "argus-${VERSION}-sbom.cdx.json"
+          gh release upload "$TAG" "argus-${VERSION}-sbom.cdx.json" --clobber
 
       - uses: azure/setup-helm@v5
         with:
@@ -133,4 +144,4 @@ jobs:
           helm package deploy/helm/argus --app-version "$VERSION" --destination chart-dist
           echo "$GH_TOKEN" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
           helm push chart-dist/*.tgz "oci://ghcr.io/${{ github.repository_owner }}/charts"
-          gh release upload "$TAG" chart-dist/*.tgz
+          gh release upload "$TAG" chart-dist/*.tgz --clobber

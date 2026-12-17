@@ -79,6 +79,19 @@ REGISTER_LOOKUPS = Counter(
     ["register", "answered_by"],
     registry=REGISTRY,
 )
+SEARCH_REQUESTS = Histogram(
+    "argus_search_outbound_requests",
+    "Requests to outside sources per finished scan, retries included (1.221.0)",
+    buckets=(0, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000),
+    registry=REGISTRY,
+)
+SEARCH_LOOKUPS = Counter(
+    "argus_search_lookups_total",
+    "Lookups made by finished scans, by source and by what answered: local (a copy Argus keeps), api (the live "
+    "source) or paid (a source that charged) (1.221.0)",
+    ["source", "answered_by"],
+    registry=REGISTRY,
+)
 SCANS_STARTED = Counter("argus_scans_started_total", "Scans launched", ["trigger"], registry=REGISTRY)
 SCANS_FINISHED = Counter(
     "argus_scans_finished_total", "Scans that ended, by final status", ["status"], registry=REGISTRY

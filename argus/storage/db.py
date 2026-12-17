@@ -1648,6 +1648,28 @@ class RegisterImportRow(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class SearchCostRow(Base):
+    """What one finished scan cost (1.221.0): requests to outside sources, paid lookups, and lookups answered by
+    local copies. Numbers only: nothing about what was searched."""
+
+    __tablename__ = "search_costs"
+    __table_args__ = (Index("ix_search_costs_ws_finished", "workspace_id", "finished_at"),)
+
+    investigation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), server_default="ws_default")
+    target_type: Mapped[str] = mapped_column(String(32), default="")
+    status: Mapped[str] = mapped_column(String(16), default="")
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    duration_seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    requests: Mapped[int] = mapped_column(Integer, default=0)  # outbound requests, retries included
+    retries: Mapped[int] = mapped_column(Integer, default=0)
+    throttled: Mapped[int] = mapped_column(Integer, default=0)
+    paid: Mapped[int] = mapped_column(Integer, default=0)
+    local: Mapped[int] = mapped_column(Integer, default=0)
+    api: Mapped[int] = mapped_column(Integer, default=0)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {"local": {...}, "api": {...}, "paid": {...}}
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 

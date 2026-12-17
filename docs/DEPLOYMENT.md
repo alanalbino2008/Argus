@@ -546,6 +546,11 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Cost per search (1.221.0).** Migration 0064 adds the `search_costs` table; it runs on start as usual. Nothing to
+configure. Scans finished before the upgrade aren't counted, so the first full comparison appears after two
+periods (60 days with the default 30). Two new Prometheus series: `argus_search_outbound_requests` and
+`argus_search_lookups_total`. A release whose run failed part-way can now be run again for the same tag.
+
 **International names (1.220.0).** Nothing to configure. Expect slightly more sanctions matches to review than
 before: nicknames ("Bob" for Robert) and names written with or without particles ("Al-", "van", "de la") now
 match. Matches on very common names are labelled as such in the details panel.

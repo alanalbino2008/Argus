@@ -24,7 +24,7 @@ from argus.core.graph import IntelligenceGraph
 from argus.core.models import Entity, Investigation, InvestigationStatus, Relation
 from argus.observability import metrics
 from argus.security import vault
-from argus.storage.db import Database, DnsHistoryRow, EntityRow, InvestigationRow, RelationRow
+from argus.storage.db import Database, DnsHistoryRow, EntityRow, InvestigationRow, RelationRow, SearchCostRow
 
 logger = logging.getLogger("argus.storage")
 
@@ -69,6 +69,26 @@ def _investigation_row(inv: Investigation) -> dict[str, Any]:
     }
 
 
+def _cost_row(inv: Investigation) -> dict[str, Any] | None:
+    """What a finished scan cost (1.221.0), from what its engine counted; None for a scan saved before that."""
+    stats = inv.http_stats or {}
+    cost = stats.get("cost")
+    if not isinstance(cost, dict) or inv.status.value not in FINISHED_STATUSES:
+        return None
+    finished = inv.completed_at or datetime.now(UTC)
+    started = inv.created_at if inv.created_at.tzinfo else inv.created_at.replace(tzinfo=UTC)
+    ended = finished if finished.tzinfo else finished.replace(tzinfo=UTC)
+    detail = {k: {str(n): int(v) for n, v in (cost.get(k) or {}).items()} for k in ("local", "api", "paid")}
+    return {
+        "investigation_id": inv.id, "workspace_id": inv.workspace_id, "target_type": inv.config.target_type.value,
+        "status": inv.status.value, "finished_at": finished,
+        "duration_seconds": round(max(0.0, (ended - started).total_seconds()), 3),
+        "requests": int(stats.get("requests") or 0), "retries": int(stats.get("retries") or 0),
+        "throttled": int(stats.get("throttled") or 0), "paid": sum(detail["paid"].values()),
+        "local": sum(detail["local"].values()), "api": sum(detail["api"].values()), "detail": detail,
+    }  # fmt: skip
+
+
 # Finished scans never change, so their graphs can be shared by read-only views.
 FINISHED_STATUSES = frozenset(
     {InvestigationStatus.COMPLETED.value, InvestigationStatus.CANCELLED.value, InvestigationStatus.FAILED.value}
@@ -97,8 +117,11 @@ class InvestigationRepository:
     # ---------------------------------------------------------------- writes
     async def save_investigation(self, inv: Investigation) -> None:
         """Insert or update the investigation record."""
+        cost = _cost_row(inv)
         async with self.db.session() as s, s.begin():
             await self._upsert(s, _table(InvestigationRow), [_investigation_row(inv)], ["id"])
+            if cost is not None:
+                await self._upsert(s, _table(SearchCostRow), [cost], ["investigation_id"])
 
     async def upsert_entities(self, investigation_id: str, entities: Iterable[dict[str, Any]]) -> int:
         rows = [_entity_row(investigation_id, e) for e in entities]

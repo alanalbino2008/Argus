@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.221.0] — Cost per search
+
+### Added
+- **Cost per search:** each scan keeps a ledger (`argus/core/costs.py`) of lookups answered by Argus's own copies,
+  lookups that went to the live source, and lookups a paid source charged for. A finished scan stores it with its
+  request, retry and rate-limit counts in the new `search_costs` table (migration 0064), one row per scan, with no
+  target data.
+- **Owner console → Data sources → Cost per search:** per-search requests (mean, median, 90th percentile), paid
+  lookups, the share answered locally and rate limits hit, compared with the period before, plus a by-source table.
+  `GET /api/owner/console/costs?days=` (every workspace) and `GET /api/v2/costs?days=` (one workspace).
+- **Metrics:** `argus_search_outbound_requests` (histogram) and `argus_search_lookups_total{source, answered_by}`.
+
+### Changed
+- **Releases can be resumed:** when the tag already points at the same commit and the release exists, the release
+  workflow carries on and re-uploads its files instead of failing. The image scanner is pulled from GHCR rather
+  than Docker Hub.
+
 ## [1.220.0] — International names
 
 ### Added
