@@ -262,6 +262,24 @@ function costsCard(c) {
     </tbody></table></div>${sources}</div>`;
 }
 
+// 1.225.0: how well candidate scores match analysts' decisions, scoring v1 against v2 (numbers only).
+function scoringCard(q) {
+  if (!q) return "";
+  const pct = (v) => (v === null || v === undefined ? "—" : `${(v * 100).toFixed(1)}%`);
+  const row = (label, k, f) => html`<tr><td>${label}</td><td>${f(q.v1, k)}</td><td>${f(q.v2, k)}</td></tr>`;
+  const head = html`<h2>Scoring quality</h2><p class="muted small">How well person-search scores match what analysts decided, from every candidate marked theirs or not theirs (restricted cases left out). Scoring ${q.scoring} is in use (ARGUS_SCORING); both are measured on the same decisions. Targets for v2: at least ${Math.round(q.targets.precision * 100)}% of "likely" candidates are the person, and scores within ${Math.round(q.targets.calibration_error * 100)}% of how often they turn out right.</p>`;
+  if (!q.enough) return html`<div class="card card-pad" style="margin-bottom:16px">${head}<p class="small">Not enough decisions yet: ${q.examples} so far, and the numbers mean something from 30.</p></div>`;
+  const precision = (m) => html`${pct(m.likely.precision)}<div class="muted small">${m.likely.count} called likely (${Math.round(m.likely.threshold * 100)}+)</div>`;
+  return html`<div class="card card-pad" style="margin-bottom:16px">${head}
+    <div class="table-scroll"><table class="table"><thead><tr><th>${q.examples.toLocaleString()} decisions</th><th>v1</th><th>v2</th></tr></thead><tbody>
+      ${row("Likely candidates that were the person", "", precision)}
+      ${row("Of the people found, called likely", "", (m) => pct(m.likely.recall))}
+      ${row("Calibration error (lower is better)", "", (m) => pct(m.calibration_error))}
+      ${row("Brier score (lower is better)", "", (m) => (m.brier === null ? "—" : m.brier.toFixed(3)))}
+    </tbody></table></div>
+    ${q.misses.length ? html`<p class="small"><span class="pill warn">Below target</span> v2: ${q.misses.join("; ")}.</p>` : html`<p class="small"><span class="pill ok">On target</span> v2 meets both targets on these decisions.</p>`}</div>`;
+}
+
 // 1.218.0: local copies of open registers, imported on a schedule and compared at each refresh.
 const IMPORT_STATUS = { ok: ["ok", "Imported"], unchanged: ["ok", "No new file"], running: ["", "Importing"], requested: ["", "Asked for"], failed: ["critical", "Failed"], interrupted: ["warn", "Interrupted"] };
 function registersCard(r) {
@@ -283,8 +301,8 @@ function registersCard(r) {
 }
 
 async function viewSources() {
-  const [health, usage, registers, costs] = await Promise.all([call("GET", "/api/owner/console/sources/health"), call("GET", "/api/owner/console/sources/usage"), call("GET", "/api/owner/console/registers"), call("GET", "/api/owner/console/costs"), loadConfig()]);
-  shell(html`${sourceHealthCard(health)}${costsCard(costs)}${paidUsageCard(usage)}${registersCard(registers)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
+  const [health, usage, registers, costs, scoring] = await Promise.all([call("GET", "/api/owner/console/sources/health"), call("GET", "/api/owner/console/sources/usage"), call("GET", "/api/owner/console/registers"), call("GET", "/api/owner/console/costs"), call("GET", "/api/owner/console/scoring"), loadConfig()]);
+  shell(html`${sourceHealthCard(health)}${costsCard(costs)}${scoringCard(scoring)}${paidUsageCard(usage)}${registersCard(registers)}<div class="card card-pad"><h2>Data sources</h2><p class="muted small">The data sources this server's scans use: their API keys, and the addresses of the ones you choose. Each source is off until it is set up here; a change applies from the next scan. Keys are encrypted and never shown again.</p>${settingsForm("sources")}</div>`);
 }
 
 // 1.201.0: the durable job queue: what is waiting, running and failed, and the workers taking the work.

@@ -358,6 +358,20 @@ async def search_costs(request: Request, days: int = Query(30, ge=1, le=365)):
     return await report(request.app.state.db, days=days)
 
 
+@router.get("/scoring")
+async def scoring_quality_everywhere(request: Request):
+    """How well candidate scores match analysts' decisions across every workspace (1.225.0): numbers only."""
+    await require_owner(request)
+    from argus.intel import scoring_quality as Q
+    from argus.intel.subjects import scoring_version
+
+    examples, searches = await Q.collect(request.app.state.db)
+    out = Q.report(examples)
+    for side in ("v1", "v2"):
+        out[side].pop("bands", None)
+    return {"scoring": scoring_version(), "searches": searches, **out}
+
+
 @router.post("/registers/{register}/refresh", status_code=202)
 async def refresh_register_copy(request: Request, register: str):
     """Import a register again at the next pass of the scheduler, even if its file hasn't changed."""

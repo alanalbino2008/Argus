@@ -530,6 +530,35 @@ def compare_leads_cli(cases_path: str, cassette_path: str, *, replay: bool, budg
     return 0
 
 
+def scoring_check_cli(source: str, *, min_precision: float | None, max_calibration_error: float | None) -> int:
+    """Measure scoring v1 and v2 on a labelled set (a file from ``GET /api/v2/scoring/labelled``, or ``simulated``):
+    exit 1 when v2 misses a target (docs/explained/220)."""
+    import json as _json
+    from pathlib import Path
+
+    from argus.intel import scoring_quality as Q
+
+    try:
+        examples = Q.simulate() if source == "simulated" else Q.load(_json.loads(Path(source).read_text("utf-8")))
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        return 2
+    targets = {
+        k: v for k, v in (("precision", min_precision), ("calibration_error", max_calibration_error)) if v is not None
+    }
+    report = Q.report(examples)
+    console.print(f"{report['examples']} examples" + ("" if report["enough"] else " (too few to judge)"))
+    for side in ("v1", "v2"):
+        m = report[side]
+        p = m["likely"]["precision"]
+        console.print(f"{side}: precision of likely {'-' if p is None else f'{p:.1%}'} ({m['likely']['count']} called likely), "
+                      f"calibration error {m['calibration_error']:.1%}, Brier {m['brier']:.3f}", markup=False)  # fmt: skip
+    missed = Q.misses(report["v2"], targets)
+    for line in missed:
+        console.print(f"[red]v2 misses: {line}[/red]")
+    return 1 if missed else 0
+
+
 async def _compare_leads(cases: list[dict[str, Any]], cassette: Any, budget: int) -> dict[str, Any]:
     from datetime import datetime
 
@@ -824,6 +853,12 @@ def cli_entrypoint():
     parser.add_argument(
         "--compare-out", metavar="FILE", help="With --compare-leads: write the report (Markdown, and JSON beside it)"
     )
+    parser.add_argument("--scoring-check", metavar="FILE",
+                        help="Measure candidate scoring on a labelled set (a file, or 'simulated'); exit 1 when "
+                             "scoring v2 misses a target, then exit")  # fmt: skip
+    parser.add_argument("--min-precision", type=float, help="With --scoring-check: the precision of likely to meet")
+    parser.add_argument("--max-calibration-error", type=float,
+                        help="With --scoring-check: the largest calibration error allowed")  # fmt: skip
     parser.add_argument(
         "--record-source",
         metavar="SOURCE",
@@ -865,6 +900,9 @@ def cli_entrypoint():
     if args.compare_leads:
         raise SystemExit(compare_leads_cli(args.compare_leads, args.cassette, replay=args.replay, budget=args.budget,
                                            out=args.compare_out))  # fmt: skip
+    if args.scoring_check:
+        raise SystemExit(scoring_check_cli(args.scoring_check, min_precision=args.min_precision,
+                                           max_calibration_error=args.max_calibration_error))  # fmt: skip
     if args.record_source:
         raise SystemExit(asyncio.run(record_source_cli(args.record_source, args.probe, args.recording)))
     if args.replay_source:

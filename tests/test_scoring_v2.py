@@ -113,16 +113,16 @@ def test_old_records_count_their_town_employer_and_phone_for_less():
 def test_what_would_change_the_verdict_smallest_step_first():
     rare = scoring.evaluate(["the same name (Zebulon Quarrington)"], [], grade="probable")
     flips = rare["explain"]["flips"]
-    assert flips and all(f["verdict"] == "likely" and f["score"] >= 70 for f in flips)
+    assert flips and all(f["verdict"] == "likely" and f["score"] >= scoring.LIKELY for f in flips)
     ratios = [scoring.KINDS[f["kind"]].ratio for f in flips]
     assert ratios == sorted(ratios)  # the most within reach first, not "find their email address"
     assert "name" not in {f["kind"] for f in flips}
 
-    likely = scoring.evaluate(["the same name (Zebulon Quarrington)", "mentions the known town (Leeds)"], [],
-                              grade="probable")  # fmt: skip
+    likely = scoring.evaluate(["the same name (Zebulon Quarrington)", "mentions the known town (Leeds)",
+                               "names the known employer (Acme Logistics)"], [], grade="probable")  # fmt: skip
     assert likely["verdict"] == "likely"
     drops = likely["explain"]["flips"]
-    assert drops and all(f["score"] < 70 for f in drops)
+    assert drops and all(f["score"] < scoring.LIKELY for f in drops)
     # Never "a different place" for a candidate that has the same town, nor a different name for the same name.
     assert not {"place_conflict", "name_conflict"} & {f["kind"] for f in drops}
     contradicted = scoring.evaluate(["the same name (Zebulon Quarrington)"], ["born in 1951, not 1984"],

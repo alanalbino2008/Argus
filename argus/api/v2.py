@@ -100,7 +100,7 @@ async def index() -> dict[str, Any]:
             "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns",
             "index": f"{PREFIX}/index", "registers": f"{PREFIX}/registers",
             "places": f"{PREFIX}/places", "names": f"{PREFIX}/names",
-            "costs": f"{PREFIX}/costs"},
+            "costs": f"{PREFIX}/costs", "scoring": f"{PREFIX}/scoring/quality"},
             "docs": "/api/docs"}  # fmt: skip
 
 
@@ -553,6 +553,28 @@ async def place_lookup(request: Request, ws: WorkspaceContext = VIEWER,
 
 
 # ---------------------------------------------------------------------------- cost per search
+@router.get("/scoring/quality")
+async def scoring_quality(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
+    """How well this workspace's candidate scores match its own decisions (1.225.0): precision of "likely",
+    calibration error and Brier score for scoring v1 and v2, from every candidate marked theirs or not theirs.
+    Searches in restricted cases are left out."""
+    from argus.intel import scoring_quality as Q
+    from argus.intel.subjects import scoring_version
+
+    examples, searches = await Q.collect(request.app.state.db, ws.id)
+    return {"scoring": scoring_version(), "searches": searches, **Q.report(examples)}
+
+
+@router.get("/scoring/labelled")
+async def scoring_labelled(request: Request, ws: WorkspaceContext = ANALYST) -> dict[str, Any]:
+    """This workspace's decisions as a labelled set to keep or check with ``argus --scoring-check``: kinds of
+    evidence and outcomes only, no names, addresses or links."""
+    from argus.intel import scoring_quality as Q
+
+    examples, _ = await Q.collect(request.app.state.db, ws.id)
+    return Q.labelled_export(examples)
+
+
 @router.get("/costs")
 async def cost_per_search(request: Request, ws: WorkspaceContext = VIEWER,
                           days: int = Query(30, ge=1, le=365)) -> dict[str, Any]:  # fmt: skip

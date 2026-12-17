@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.225.0] — Scoring quality
+
+### Added
+- **Scoring quality measures** (`argus/intel/scoring_quality.py`): precision and recall of "likely", calibration
+  error (ten bands) and Brier score, for scoring v1 and v2 on the same labelled examples.
+- **Labelled examples from decisions:** every candidate marked theirs or not theirs, with the kinds of evidence it
+  had (never values). Details confirmed from what was already known, and restricted cases, are left out.
+- `GET /api/v2/scoring/quality` (viewers) and `GET /api/v2/scoring/labelled` (analysts, the examples as a file);
+  the owner console's **Scoring quality** card (every workspace, numbers only).
+- `argus --scoring-check FILE|simulated` (with `--min-precision`, `--max-calibration-error`): exit 1 when v2 misses
+  a target.
+- **Release gate:** `tests/test_scoring_quality.py` checks v2 against 95% precision of likely and 5% calibration
+  error on a 20,000-candidate simulated set, and that it beats v1's Brier score.
+
+### Changed
+- **Scoring v2 calls a candidate likely from 85**, not 70: its scores are calibrated, so a 70 is right about 70%
+  of the time, too often wrong for "likely" under the 95% target. The score is still the probability out of 100;
+  v1 is unchanged.
+
 ## [1.224.0] — Name rarity
 
 ### Added

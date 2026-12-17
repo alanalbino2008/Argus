@@ -218,3 +218,4 @@ designed that way, and how it was tested. Newest last.
 | 217 | [Subdomains when crt.sh is down](217-subdomains-without-crtsh.md) |
 | 218 | [Scoring v2: each kind of evidence weighed by how strongly it points to one person](218-scoring-v2.md) |
 | 219 | [Name rarity: how many people share a name](219-name-rarity.md) |
+| 220 | [Scoring quality: precision of likely, calibration and the release gate](220-scoring-quality.md) |

@@ -16,7 +16,8 @@ shown on a profile is about 200 times likelier for the person; a shared town abo
 * **Old records say less**: on a register entry 10 years old or more, what changes over a life (town, employer,
   phone number, time zone) counts at half its weight, and at a quarter from 20 years. Names and birth years don't
   age.
-* The **score** is the probability out of 100, so 70 still means "likely" and 40 "possible".
+* The **score** is the probability out of 100. "Likely" starts at 85 (1.225.0), where about 95 in 100 are right;
+  "possible" at 40.
 
 Every score explains itself: what moved it most (``drivers``) and what would change the verdict (``flips``).
 
@@ -34,7 +35,10 @@ from typing import Any
 from argus.intel.name_frequency import namesakes
 from argus.intel.names import commonness
 
-LIKELY, POSSIBLE = 70, 40
+# 1.225.0: "likely" from 85. The score is a probability, so the share of "likely" candidates that are right is about
+# their average score: from 70 that is about 90%; from 85, 95% (measured on a set drawn from this model:
+# :mod:`argus.intel.scoring_quality`). v1 keeps 70.
+LIKELY, POSSIBLE = 85, 40
 # v1's base points per grade, read as the probability before any evidence.
 PRIORS = {"verified": 0.60, "strong": 0.45, "probable": 0.25, "possible": 0.10}
 AGE_WEIGHTS = ((20, 0.25), (10, 0.5))  # (years, weight of mutable evidence)
@@ -206,6 +210,16 @@ def _strength(ratio: float) -> str:
     return "weak"
 
 
+def evidence(agree: list[str], conflict: list[str]) -> list[dict[str, Any]]:
+    """Each v1 reason as a piece of evidence: its kind, likelihood ratio and (for a name) why."""
+    out = []
+    for reason, against in [*((r, False) for r in agree), *((r, True) for r in conflict)]:
+        kind = kind_of(reason, against=against)
+        ratio, note = explained_ratio(kind, reason)
+        out.append({"reason": reason, "kind": kind, "ratio": ratio, "note": note, "against": against})
+    return out
+
+
 def evaluate(agree: list[str], conflict: list[str], *, grade: str | None, record_years: int | None = None,
              weights: dict[str, float] | None = None) -> dict[str, Any]:  # fmt: skip
     """The v2 score of a candidate from its reasons.
@@ -213,20 +227,26 @@ def evaluate(agree: list[str], conflict: list[str], *, grade: str | None, record
     ``grade``: how it was found (the prior); ``record_years``: the age of the register entry it is, for its mutable
     evidence; ``weights``: per-kind multipliers of the log ratio (a workspace's calibration, 1.226.0), 1 when absent.
     Returns ``score`` (0-100), ``verdict``, ``probability`` and ``explain`` (drivers and flips)."""
+    return evaluate_evidence(evidence(agree, conflict), grade=grade, record_years=record_years, weights=weights)
+
+
+def evaluate_evidence(items: list[dict[str, Any]], *, grade: str | None, record_years: int | None = None,
+                      weights: dict[str, float] | None = None) -> dict[str, Any]:  # fmt: skip
+    """:func:`evaluate` for evidence already read (``kind``, ``ratio``, ``against``, and ``reason``/``note`` for the
+    explanation): what a labelled set (:mod:`argus.intel.scoring_quality`) holds."""
     prior = PRIORS.get(grade or "probable", PRIORS["probable"])
     aged = age_weight(record_years)
     best: dict[str, dict[str, Any]] = {}  # group -> its strongest piece of evidence
-    for reason, against in [*((r, False) for r in agree), *((r, True) for r in conflict)]:
-        kind = kind_of(reason, against=against)
+    for item in items:
+        kind = item["kind"] if item["kind"] in KINDS else ("other_conflict" if item.get("against") else "other")
         spec = KINDS[kind]
-        ratio, note = explained_ratio(kind, reason)
-        log_ratio = math.log(ratio) * (weights or {}).get(kind, 1.0)
+        log_ratio = math.log(max(1e-6, float(item.get("ratio") or spec.ratio))) * (weights or {}).get(kind, 1.0)
         if spec.group in _MUTABLE_GROUPS:
             log_ratio *= aged
         current = best.get(spec.group)
         if current is None or abs(log_ratio) > abs(current["log_ratio"]):
-            best[spec.group] = {"reason": reason, "kind": kind, "log_ratio": log_ratio, "against": against,
-                                "note": note}  # fmt: skip
+            best[spec.group] = {"reason": item.get("reason") or spec.label, "kind": kind, "log_ratio": log_ratio,
+                                "against": bool(item.get("against")), "note": item.get("note") or ""}  # fmt: skip
     logit = _logit(prior) + sum(e["log_ratio"] for e in best.values())
     probability = min(CLAMP, max(1 - CLAMP, _prob(logit)))
     points = round(probability * 100)
@@ -255,7 +275,7 @@ def evaluate(agree: list[str], conflict: list[str], *, grade: str | None, record
                 }
                 for e in drivers
             ],
-            "counted_once": sorted((set(agree) | set(conflict)) - {e["reason"] for e in drivers}),
+            "counted_once": sorted({str(i.get("reason") or "") for i in items} - {e["reason"] for e in drivers} - {""}),
             "flips": flips(logit, verdict, best, has_conflict),
         },
     }

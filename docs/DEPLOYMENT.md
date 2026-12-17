@@ -546,6 +546,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Scoring quality (1.225.0).** Nothing to set. With `ARGUS_SCORING=v2`, candidates are called likely from 85
+instead of 70; scores are unchanged. Check a deployment's decisions in the owner console (Data sources → Scoring
+quality) or with `argus --scoring-check` on a file from `GET /api/v2/scoring/labelled`.
+
 **Name rarity (1.224.0).** Optional. Add `names` to `ARGUS_REGISTERS` (Helm: `registers.enabled`): the scheduler
 downloads the Census surname file (13 MB) once. For first names, save `names.zip` from
 https://www.ssa.gov/oact/babynames/limits.html into a folder and set `ARGUS_NAME_FILES` (Helm:

@@ -37,8 +37,9 @@ starts at 60%, a likely match at 45%, a probable one at 25% and a possible one a
 so a candidate with no evidence either way scores the same in both versions.
 
 Each piece of evidence then multiplies the odds by its ratio. The result is a probability, and **the score is that
-probability out of 100**: 70 still means "likely" and 40 "possible", so nobody has to relearn what the numbers
-mean. The score never reaches 0 or 100: an analyst decides.
+probability out of 100**: 40 still means "possible". "Likely" starts at 85 (it was 70 until 1.225.0, when
+measuring showed a calibrated 70 is wrong too often to be called likely: [220](220-scoring-quality.md)).
+The score never reaches 0 or 100: an analyst decides.
 
 ### Evidence that says the same thing counts once
 

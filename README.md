@@ -819,6 +819,11 @@ the addresses published on a website) and it follows the money.
   name from the Census surname and Social Security first-name counts (both public domain), so the same rare name
   counts more than the same "John Smith"
   ([`docs/explained/219-name-rarity.md`](docs/explained/219-name-rarity.md)).
+- **Scoring quality**: how often "likely" candidates were the person and how close scores are to how often they
+  turn out right, for scoring v1 and v2, from each workspace's own decisions (`/api/v2/scoring/quality`, the owner
+  console, `argus --scoring-check`). A simulated set is a release gate: v2 must keep 95% precision and 5%
+  calibration error. v2 calls a candidate likely from 85
+  ([`docs/explained/220-scoring-quality.md`](docs/explained/220-scoring-quality.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live
