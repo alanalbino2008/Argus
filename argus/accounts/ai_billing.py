@@ -40,17 +40,22 @@ async def quote(app: Any, workspace_id: str, task: str, chars: int) -> dict[str,
     return {"price": price(task, chars), "available": int(balance.get("available", 0))}
 
 
-async def run(app: Any, workspace_id: str, task: str, material: str, *, by: str = "") -> dict[str, Any]:
+async def run(
+    app: Any, workspace_id: str, task: str, material: str, *, by: str = "", extra: str = ""
+) -> dict[str, Any]:
     """Run one AI task for a workspace: ``{"output", "model", "cut_off", "via", "credits", "usage"}``.
-    ``credits`` is what this workspace was charged (``{"charged", "available"}``), or None."""
+    ``credits`` is what this workspace was charged (``{"charged", "available"}``), or None. ``extra`` is text sent
+    after the material (a draft to verify), priced with it."""
     account = await billed_account(app, workspace_id)
     charge = None
     if account is not None:
-        charge = await app.state.credits.charge(account, price(task, len(material)), f"ai/{task}", used_by=by[:32])
+        charge = await app.state.credits.charge(
+            account, price(task, len(material) + len(extra)), f"ai/{task}", used_by=by[:32]
+        )
         if charge is None:
             raise AnalystError(402, OUT_OF_CREDITS)
     try:
-        answer = await connect_client.ai(task, material)
+        answer = await (connect_client.ai(task, material, extra) if extra else connect_client.ai(task, material))
     except AnalystError:
         if charge is not None:
             await app.state.credits.refund(account, charge, f"ai/{task} failed")

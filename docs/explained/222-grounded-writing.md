@@ -35,6 +35,8 @@ it has nothing ungrounded in it.
 
 Argus checks that each sentence points at the case. It doesn't check that the source says what the sentence says.
 That is still the investigator's job, and the analyst's view still says "check every finding against its sources".
+From 1.228.0, **Verify against sources** has the AI read each cited sentence against its sources
+([223](223-verifying-drafts.md)).
 
 ## How a draft is checked
 

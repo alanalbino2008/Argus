@@ -281,13 +281,23 @@ FIELDS: list[Setting] = [
         choices=("low", "medium", "high", "xhigh", "max"),
     ),
     Setting(
+        "analyst_cache",
+        "ai",
+        "Keep the case material cached",
+        "Several AI requests on the same case within this time read its material from Anthropic's cache, at a "
+        "twentieth of the price. The first request pays a quarter more (5 minutes) or double (1 hour). 1 hour "
+        "suits teams that brief, draft and verify a case in one sitting.",
+        "choice",
+        choices=("off", "5m", "1h"),
+    ),
+    Setting(
         "ai_credit_prices",
         "ai",
         "Credits per AI request",
         "Where they differ from the defaults (brief 10, extract 10, report 20, dossier 10, read an "
-        "account 5; larger cases cost 2 more per 50,000 characters). Compare with the real cost under "
+        "account 5, verify a draft 10; larger cases cost 2 more per 50,000 characters). Compare with the real cost under "
         "AI usage. E.g. brief=15,report=30",
-        pattern=r"^(\s*(brief|extract|report|dossier|learn)\s*=\s*\d{1,4}\s*)?(,\s*(brief|extract|report|dossier|learn)\s*=\s*\d{1,4}\s*)*$",
+        pattern=r"^(\s*(brief|extract|report|dossier|learn|verify)\s*=\s*\d{1,4}\s*)?(,\s*(brief|extract|report|dossier|learn|verify)\s*=\s*\d{1,4}\s*)*$",
         placeholder="brief=15,report=30",
     ),
     Setting(

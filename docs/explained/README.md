@@ -221,3 +221,4 @@ designed that way, and how it was tested. Newest last.
 | 220 | [Scoring quality: precision of likely, calibration and the release gate](220-scoring-quality.md) |
 | 221 | [Calibration: scores adjusted to each workspace's own decisions](221-scoring-calibration.md) |
 | 222 | [Grounded writing: AI text leaves Argus only when every sentence cites the case](222-grounded-writing.md) |
+| 223 | [Verifying AI drafts against their sources, and caching the case material](223-verifying-drafts.md) |

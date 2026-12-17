@@ -68,7 +68,7 @@ def ai_access() -> str | None:
     return "own_key" if anthropic_key() else None
 
 
-async def ai(task: str, material: str) -> dict[str, Any]:
+async def ai(task: str, material: str, extra: str = "") -> dict[str, Any]:
     """Run an AI analyst task with this server's Claude key.
 
     Returns ``{"output", "model", "cut_off", "usage", "via", "credits"}``. Raises AnalystError.
@@ -77,5 +77,5 @@ async def ai(task: str, material: str) -> dict[str, Any]:
 
     if ai_access() is None:
         raise AnalystError(503, "The AI analyst needs a Claude (Anthropic) API key: owner console → AI analyst")
-    result = await run_task(task, material, key=anthropic_key(), settings=get_settings())
+    result = await run_task(task, material, key=anthropic_key(), settings=get_settings(), extra=extra)
     return {**result, "via": "own_key", "credits": None}

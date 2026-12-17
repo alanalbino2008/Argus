@@ -248,6 +248,11 @@ class Settings(BaseSettings):
     analyst_effort: Literal["low", "medium", "high", "xhigh", "max"] = Field(
         default="high", description="How hard the AI analyst thinks: higher is more thorough, slower and dearer"
     )
+    analyst_cache: Literal["off", "5m", "1h"] = Field(
+        default="5m",
+        description="How long Anthropic keeps a case's material cached between AI requests (1.228.0): reading it "
+        "again costs a twentieth, writing it a quarter more (5m) or double (1h)",
+    )
     analyst_max_chars: int = Field(
         default=400_000, ge=10_000, le=2_000_000, description="Most case material (characters) sent in one request"
     )

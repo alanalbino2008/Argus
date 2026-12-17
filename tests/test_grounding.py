@@ -64,7 +64,7 @@ def test_each_sentence_gets_a_status():
     md = "Cited [D1]. Not cited. Made up [Z9]. Deleted since [N1]."
     result = grounding.check(md, SOURCES, present={"ev-1"})
     assert [s["status"] for s in result["sentences"]] == ["cited", "uncited", "unknown", "removed"]
-    assert result["counts"] == {"cited": 1, "uncited": 1, "unknown": 1, "removed": 1}
+    assert result["counts"] == {"cited": 1, "uncited": 1, "unknown": 1, "removed": 1, "contradicted": 0}
     assert result["exportable"] is False and result["total"] == 4
     assert result["sentences"][2]["unknown"] == ["Z9"] and result["sentences"][3]["removed"] == ["N1"]
     # Without the case to compare against, a known reference is enough
@@ -119,7 +119,7 @@ def test_drafts_are_checked_exported_with_their_sources_or_refused(analyst_clien
     base = f"/api/cases/{case['id']}/analyst"
 
     checked = c.post(f"{base}/check", json={"markdown": "Jane is treasurer [D1]. A guess.", "sources": sources}).json()
-    assert checked["counts"] == {"cited": 1, "uncited": 1, "unknown": 0, "removed": 0}
+    assert checked["counts"] == {"cited": 1, "uncited": 1, "unknown": 0, "removed": 0, "contradicted": 0}
 
     refused = c.post(f"{base}/export", json={"markdown": "Jane is treasurer [D1]. A guess.", "sources": sources})
     assert refused.status_code == 409

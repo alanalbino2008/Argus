@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.228.0] — Verifying AI drafts
+
+### Added
+- **Verify against sources** (`POST /api/cases/{id}/analyst/verify`): the AI reads each cited sentence of a draft
+  against the material (supported, partly, not supported, contradicted), quoting the passage each verdict rests on,
+  and lists the conflicts in the material and the open questions. Argus looks up every quoted passage; verdicts
+  whose passages aren't there are shown but don't count.
+- **A sentence contradicted by the case stops exports** (download, case report, evidence bundle) until it is
+  changed. Verifying a saved AI note keeps the result on the note; a draft verified before saving keeps its
+  contradicted sentences.
+- **Prompt caching:** the case material is cached at Anthropic between requests (`ARGUS_ANALYST_CACHE`: `5m`
+  default, `1h`, `off`; owner console → AI analyst). Recorded costs price cache reads and writes at their own rates.
+- `verify` in `ARGUS_AI_CREDIT_PRICES` (default 10 credits); the analyst preview takes `extra_chars`.
+
+### Changed
+- Notes drafted by the AI analyst are no longer part of the material it reads, and can't be cited by a draft.
+- The analyst tab's citation check says how many sentences are left to fix, including contradicted ones.
+
 ## [1.227.0] — Grounded writing
 
 ### Added

@@ -91,31 +91,71 @@ function extractView(answer) {
 
 // 1.227.0: every sentence must cite the case. "Check citations" checks an edited draft (nothing leaves Argus), and
 // a draft is saved or downloaded only through the server, which checks it again.
-const STATUS_TEXT = { uncited: "cites nothing", unknown: "cites a reference that isn't in this case", removed: "cites something deleted from the case" };
+const STATUS_TEXT = { uncited: "cites nothing", unknown: "cites a reference that isn't in this case", removed: "cites something deleted from the case", contradicted: "is contradicted by the case, as the verification found" };
+const VERDICT = {
+  supported: ["ok", "Supported", "The cited material says it"],
+  partly: ["accent", "Partly", "The material says some of it, or says it less firmly"],
+  not_supported: ["warn", "Not supported", "The material doesn't say it"],
+  contradicted: ["critical", "Contradicted", "The material says otherwise"],
+  unchecked: ["warn", "Not checked", "The verifier gave no verdict"],
+};
+
+function passageLine(p) {
+  if (!p) return "";
+  return html`<div class="small" style="margin:2px 0 0 0">“${p.quote.length > 300 ? `${p.quote.slice(0, 300)}…` : p.quote}”
+    <span class="muted">${p.source ? `${p.source.title}` : "unknown source"}${p.found ? "" : " · these words weren't found in the material: check by hand"}</span></div>`;
+}
+
+/** What a verification found (1.228.0): every sentence that isn't plainly supported, the conflicts in the
+ * material, and the questions it leaves open. */
+function verificationBlock(v, stale) {
+  if (!v) return "";
+  const c = v.counts || {};
+  const flagged = (v.sentences || []).filter((x) => x.verdict !== "supported");
+  const pill = (k) => html`<span class="pill ${c[k] ? VERDICT[k][0] : ""}" style="text-transform:none;margin:0 6px 4px 0" title="${VERDICT[k][2]}">${c[k] || 0} ${VERDICT[k][1].toLowerCase()}</span>`;
+  return html`<div class="note" style="margin:8px 0" role="status"><p class="small"><b>${v.carried ? "Verified before it was saved" : "Verified against the sources"}</b> ${formatDate(v.at)}${v.model ? ` · ${v.model}` : ""}${stale ? html` · <span class="pill warn" style="text-transform:none">before the last edit</span>` : ""}</p>
+    <p class="small">${["supported", "partly", "not_supported", "contradicted"].map(pill)}${c.unchecked ? pill("unchecked") : ""}</p>
+    ${c.contradicted ? html`<p class="small error-text">${ico("alert")} Sentences contradicted by the case stop it leaving Argus until they are changed.</p>` : ""}
+    ${flagged.length ? html`<ol class="small" style="margin:6px 0 0 18px">${flagged.slice(0, 20).map((x) => html`<li style="margin-bottom:6px"><span class="pill ${VERDICT[x.verdict][0]}" style="text-transform:none">${VERDICT[x.verdict][1]}</span> “${x.text.length > 200 ? `${x.text.slice(0, 200)}…` : x.text}”${x.note ? html` <span class="muted">${x.note}</span>` : ""}${passageLine(x.passage)}</li>`)}</ol>` : ""}
+    ${(v.conflicts || []).length ? html`<p class="small" style="margin-top:8px"><b>Conflicts in the material</b></p><ul class="small" style="margin:0 0 0 18px">${v.conflicts.map((k) => html`<li style="margin-bottom:6px">${k.about}${passageLine(k.first)}${passageLine(k.second)}</li>`)}</ul>` : ""}
+    ${(v.gaps || []).length ? html`<p class="small" style="margin-top:8px"><b>Open questions</b> <span class="muted">(the material can't answer them)</span></p><ul class="small" style="margin:0 0 0 18px">${v.gaps.map((g) => html`<li>${g}</li>`)}</ul>` : ""}</div>`;
+}
 
 function groundingBlock(g) {
   if (!g) return "";
   const bad = g.sentences.filter((x) => x.status !== "cited");
   if (!bad.length) return html`<p class="small"><span class="pill ok" style="text-transform:none">Every sentence cited</span> ${g.total} sentence${g.total === 1 ? "" : "s"}, each citing this case's material.</p>`;
-  return html`<div class="note" role="status"><p class="small"><span class="pill warn" style="text-transform:none">${bad.length} of ${g.total} not cited</span> A draft can be saved, but it can't leave Argus (download, case report or evidence bundle) until every sentence cites the case.</p>
+  return html`<div class="note" role="status"><p class="small"><span class="pill ${bad.some((x) => x.status === "contradicted") ? "critical" : "warn"}" style="text-transform:none">${bad.length} of ${g.total} to fix</span> A draft can be saved, but it can't leave Argus (download, case report or evidence bundle) until every sentence cites the case and none is contradicted by it.</p>
     <ol class="small" style="margin:6px 0 0 18px">${bad.slice(0, 12).map((x) => html`<li>Line ${x.line}: “${x.text.length > 160 ? `${x.text.slice(0, 160)}…` : x.text}” <span class="muted">(${STATUS_TEXT[x.status]}${x.unknown.length ? `: ${x.unknown.join(", ")}` : ""}${x.removed.length ? `: ${x.removed.join(", ")}` : ""})</span></li>`)}</ol>
     ${bad.length > 12 ? html`<p class="muted small">… and ${bad.length - 12} more.</p>` : ""}</div>`;
+}
+
+async function sha256(text) {
+  if (!globalThis.crypto?.subtle) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Open an AI draft saved as a note here, to fix its citations (1.227.0). */
 export async function editDraft(caseId, note) {
   const ai = note.data.ai;
-  const answer = { result: { markdown: note.body || "" }, sources: ai.sources || {}, model: ai.model, generated_at: ai.generated_at || note.created_at, note: note.id, title: note.title };
-  answer.grounding = await api.post(`/api/cases/${enc(caseId)}/analyst/check`, { markdown: answer.result.markdown, sources: answer.sources });
+  const answer = { result: { markdown: note.body || "" }, savedText: note.body || "", sources: ai.sources || {}, model: ai.model, generated_at: ai.generated_at || note.created_at, note: note.id, title: note.title };
+  if (ai.verification) {
+    answer.verification = ai.verification;
+    answer.contradicted = ai.verification.contradicted || [];
+    answer.verificationStale = (await sha256(answer.result.markdown)) !== ai.verification.body_sha256;
+  }
+  answer.grounding = await api.post(`/api/cases/${enc(caseId)}/analyst/check`, { markdown: answer.result.markdown, sources: answer.sources, contradicted: answer.contradicted || [] });
   results.set(caseId, { ...(results.get(caseId) || {}), report: answer });
 }
 
 function reportView(answer) {
   return html`${answer.note ? html`<p class="small">${ico("report")}Editing the note <b>${answer.title}</b>, drafted by the AI analyst${answer.model ? ` (${answer.model})` : ""}.</p>` : header(answer)}
-    <div id="analyst-grounding">${groundingBlock(answer.grounding)}</div>
+    <div id="analyst-grounding">${groundingBlock(answer.grounding)}${verificationBlock(answer.verification, answer.verificationStale)}</div>
     <textarea class="input" id="analyst-report" rows="24" style="width:100%;font-family:var(--mono, monospace);font-size:13px" aria-label="Report draft" aria-describedby="analyst-grounding">${answer.result.markdown}</textarea>
     <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       <button class="btn sm" data-analyst="check-report">${ico("check")}Check citations</button>
+      ${canEdit() ? html`<button class="btn sm" data-analyst="verify-report" title="The AI reads each cited sentence against its sources" ${busy ? "disabled" : ""}>${busy === "verify" ? "Verifying… (this can take a few minutes)" : html`${ico("sparkle")}Verify against sources`}</button>` : ""}
       ${canEdit() ? html`<button class="btn sm" data-analyst="save-report">${answer.note ? html`${ico("check")}Save changes to the note` : html`${ico("plus")}Save as a note`}</button>` : ""}
       ${canEdit() ? html`<button class="btn sm" data-analyst="download-report" ${answer.grounding && !answer.grounding.exportable ? "disabled" : ""}>${ico("download")}Download (.md)</button>` : ""}</div>`;
 }
@@ -142,10 +182,10 @@ function draw() {
     ${Object.keys(VIEWS).filter((t) => done[t]).map((t) => html`<div class="card card-pad" style="margin-top:16px"><div class="card-head"><h2>${TASKS[t][0]}</h2></div>${VIEWS[t](done[t])}</div>`)}`);
 }
 
-async function run(task) {
-  const p = await api.get(`/api/cases/${enc(caseRef.id)}/analyst/preview?task=${enc(task)}`);
-  const ok = await confirmDialog({
-    title: `${TASKS[task][0]}: send this case to the AI analyst?`,
+async function confirmSend(task, extraChars = 0) {
+  const p = await api.get(`/api/cases/${enc(caseRef.id)}/analyst/preview?task=${enc(task)}&extra_chars=${extraChars}`);
+  return confirmDialog({
+    title: task === "verify" ? "Verify this draft: send it and the case to the AI analyst?" : `${TASKS[task][0]}: send this case to the AI analyst?`,
     message: html`<p>About <b>${size(p.characters)}</b> from <b>${p.sources}</b> source${p.sources === 1 ? "" : "s"} (notes, entities, events${p.documents.length ? ` and ${p.documents.length} document${p.documents.length === 1 ? "" : "s"}` : ""}) will be sent to <b>Anthropic</b>, the company that makes Claude.</p>
       ${p.shortened.length || p.left_out.length ? html`<p class="small">${p.shortened.length ? `Shortened to fit: ${p.shortened.join(", ")}. ` : ""}${p.left_out.length ? `Left out (too large): ${p.left_out.join(", ")}.` : ""}</p>` : ""}
       ${p.unreadable.length ? html`<p class="muted small">Not readable as text, so not sent: ${p.unreadable.join(", ")}.</p>` : ""}
@@ -154,7 +194,10 @@ async function run(task) {
     confirm: p.charged ? `Send (${p.price} credits)` : "Send",
     danger: p.anonymous_case,
   });
-  if (!ok) return;
+}
+
+async function run(task) {
+  if (!(await confirmSend(task))) return;
   busy = task;
   draw();
   try {
@@ -178,7 +221,7 @@ function briefNote(r) {
 
 async function saveDraft(task, answer, markdown) {
   const saved = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/notes`, {
-    task, markdown: markdown.slice(0, 50000), sources: answer.sources || {}, model: answer.model, generated_at: answer.generated_at,
+    task, markdown: markdown.slice(0, 50000), sources: answer.sources || {}, model: answer.model, generated_at: answer.generated_at, contradicted: answer.contradicted || [],
     title: task === "report" ? "Report draft (AI analyst)" : `AI analyst briefing (${formatDate(answer.generated_at)})`,
   });
   const g = saved.grounding;
@@ -219,14 +262,34 @@ export function initAnalyst(root, changed) {
       }
       const text = $("#analyst-report")?.value || "";
       if (act === "check-report") {
-        done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {} });
+        if (done.report.verification && done.report.verifiedText !== undefined) done.report.verificationStale = text !== done.report.verifiedText;
+        done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {}, contradicted: done.report.contradicted || [] });
         done.report.result.markdown = text;
         draw();
         return;
       }
+      if (act === "verify-report") {
+        if (done.report.note && text !== done.report.savedText) return toast("Save your changes to the note first: the saved text is what is verified", "error", 6000);
+        if (!(await confirmSend("verify", text.length))) return;
+        busy = "verify";
+        draw();
+        try {
+          const out = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/verify`, { markdown: text, sources: done.report.sources || {}, note: done.report.note || null, acknowledged: true });
+          Object.assign(done.report, { verification: out.result, contradicted: out.result.contradicted, grounding: out.grounding, verificationStale: false, verifiedText: text });
+          done.report.result.markdown = text;
+          const n = out.result.counts.contradicted;
+          toast(n ? `${n} sentence(s) contradicted by the case` : "Verified: no sentence is contradicted by the case", n ? "error" : "success", 8000);
+        } finally {
+          busy = null;
+          draw();
+        }
+        return done.report.note ? onChanged() : undefined;
+      }
       if (act === "save-report" && done.report.note) {
         await api.patch(`/api/cases/${enc(caseRef.id)}/items/${enc(done.report.note)}`, { body: text });
-        done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {} });
+        done.report.savedText = text;
+        if (done.report.verification) done.report.verificationStale = (await sha256(text)) !== done.report.verification.body_sha256;
+        done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {}, contradicted: done.report.contradicted || [] });
         done.report.result.markdown = text;
         draw();
         const g = done.report.grounding;
@@ -240,10 +303,10 @@ export function initAnalyst(root, changed) {
       if (act === "download-report") {
         let out;
         try {
-          out = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/export`, { markdown: text, sources: done.report.sources || {} });
+          out = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/export`, { markdown: text, sources: done.report.sources || {}, contradicted: done.report.contradicted || [] });
         } catch (err) {
           if (err.status === 409) {
-            done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {} });
+            done.report.grounding = await api.post(`/api/cases/${enc(caseRef.id)}/analyst/check`, { markdown: text, sources: done.report.sources || {}, contradicted: done.report.contradicted || [] });
             done.report.result.markdown = text;
             draw();
           }

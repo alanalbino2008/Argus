@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from argus.accounts import ai_billing, connect_client
@@ -31,6 +31,7 @@ VIEWER = Depends(in_workspace(Role.VIEWER))
 ANALYST = Depends(in_workspace(Role.ANALYST))
 _limiter = SlidingWindowLimiter(limit=6, window=60, name="analyst")
 Task = Literal["brief", "extract", "report"]
+PreviewTask = Literal["brief", "extract", "report", "verify"]
 
 
 class AnalystRequest(BaseModel):
@@ -90,14 +91,25 @@ async def case_documents(app: Any, case_id: str, selected: list[str] | None = No
     return documents
 
 
-async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str,
-                  documents: list[str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:  # fmt: skip
+async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str, documents: list[str] | None = None,
+                  draft: tuple[str, dict[str, dict[str, Any]]] | None = None,
+                  ) -> tuple[dict[str, Any], dict[str, Any]]:  # fmt: skip
     """Run one analyst task over a case: (the checked answer, details for the audit log).
 
     Each evidence document sent is written to its chain of custody first. Raises AnalystError, with
     the audit details on ``exc.details``.
     """
     items, material = await case_material(app, case, documents)
+    extra, checked, present = "", None, set()
+    to_verify: list[dict[str, Any]] = []
+    if task == "verify":  # 1.228.0: a draft, checked sentence by sentence against the material it cites
+        markdown, draft_sources = draft or ("", {})
+        captures = await app.state.cases.captures(case["id"])
+        present = grounding.present_ids(await app.state.cases.items(case["id"]), captures)  # not the redacted items
+        checked = grounding.check(markdown, draft_sources, present)
+        extra, to_verify = grounding.draft_for_verification(checked, draft_sources, material.sources)
+        if not to_verify:
+            raise AnalystError(422, "Nothing to verify: no sentence of this draft cites the case yet")
     sent = [s for s in material.sources.values() if s["kind"] == "document"]
     via = connect_client.ai_access()
     for source in sent:  # the evidence leaves Argus: its chain of custody says where it went
@@ -106,7 +118,7 @@ async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str,
     details = {"task": task, "via": via, "characters": len(material.text), "documents": len(sent),
                "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
     try:
-        answer = await ai_billing.run(app, case["workspace_id"], task, material.text, by=by)
+        answer = await ai_billing.run(app, case["workspace_id"], task, material.text, by=by, extra=extra)
     except AnalystError as exc:
         exc.details = {**details, "error": exc.detail[:200]}
         raise
@@ -120,6 +132,11 @@ async def analyse(app: Any, case: dict[str, Any], task: str, *, by: str,
     }  # fmt: skip
     if task == "report":
         result["grounding"] = grounding.check(answer["output"], result["sources"])
+    if task == "verify" and draft is not None and checked is not None:
+        found = grounding.verification(answer["output"], to_verify, material.sources, model=answer.get("model"))
+        result["result"] = found
+        result["grounding"] = grounding.check(draft[0], draft[1], present, set(found["contradicted"]))
+        details = {**details, "sentences": len(to_verify), **{f"verdict_{k}": v for k, v in found["counts"].items()}}
     return result, {**details, "model": answer.get("model")}
 
 
@@ -128,16 +145,18 @@ def source_map(material: Material) -> dict[str, dict[str, Any]]:
 
 
 @router.get("/cases/{case_id}/analyst/preview")
-async def analyst_preview(case_id: str, request: Request, task: Task = "brief", ws: WorkspaceContext = ANALYST):
-    """What a request would send (size, sources, documents shortened or left out) and what it costs."""
+async def analyst_preview(case_id: str, request: Request, task: PreviewTask = "brief",
+                          extra_chars: int = Query(default=0, ge=0, le=60000), ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """What a request would send (size, sources, documents shortened or left out) and what it costs.
+    ``extra_chars``: the size of a draft sent with it, to verify."""
     case = await _case(request, ws, case_id)
     _items, material = await case_material(request.app, case, None)
     status = await _status(request, ws.id)
-    left = await ai_billing.quote(request.app, ws.id, task, len(material.text))
+    left = await ai_billing.quote(request.app, ws.id, task, len(material.text) + extra_chars)
     return {
         **status, "task": task, "anonymous_case": case["opsec_mode"] == "anonymous", **material.summary(),
         "documents": [s["title"] for s in material.sources.values() if s["kind"] == "document"],
-        "price": price(task, len(material.text)) if status["charged"] else 0,
+        "price": price(task, len(material.text) + extra_chars) if status["charged"] else 0,
         "credits_available": left["available"] if left else None,
     }  # fmt: skip
 
@@ -175,6 +194,8 @@ class Source(BaseModel):
 class Draft(BaseModel):
     markdown: str = Field(max_length=50000)
     sources: dict[str, Source] = Field(default_factory=dict, max_length=2000)
+    contradicted: list[str] = Field(default_factory=list, max_length=2000,
+                                    description="Sentences a verification found contradicted (1.228.0)")  # fmt: skip
 
 
 class SavedDraft(Draft):
@@ -188,6 +209,10 @@ async def _present(request: Request, case_id: str) -> tuple[list[dict[str, Any]]
     repo = request.app.state.cases
     items, captures = await repo.items(case_id), await repo.captures(case_id)
     return items, captures, grounding.present_ids(items, captures)
+
+
+def _keys(sentences: list[str]) -> set[str]:
+    return {grounding.key(s[:2000]) for s in sentences}
 
 
 def _clean_sources(sources: dict[str, Source]) -> dict[str, dict[str, Any]]:
@@ -205,7 +230,7 @@ async def check_draft(case_id: str, body: Draft, request: Request, ws: Workspace
     material, or something deleted from the case since. Nothing leaves Argus."""
     await _case(request, ws, case_id)
     _items, _captures, present = await _present(request, case_id)
-    return grounding.check(body.markdown, _clean_sources(body.sources), present)
+    return grounding.check(body.markdown, _clean_sources(body.sources), present, _keys(body.contradicted))
 
 
 @router.post("/cases/{case_id}/analyst/notes", status_code=201)
@@ -220,12 +245,18 @@ async def save_draft(case_id: str, body: SavedDraft, request: Request, ws: Works
     unknown = sorted({src["id"] for src in sources.values()} - present)
     if unknown:
         raise HTTPException(
-            status_code=422, detail=f"{len(unknown)} source(s) aren't in this case: {', '.join(unknown[:5])}"
+            status_code=422,
+            detail=f"{len(unknown)} source(s) aren't in this case, or are drafts by the AI analyst: "
+            f"{', '.join(unknown[:5])}",
         )
-    result = grounding.check(body.markdown, sources, present)
+    found = sorted(_keys(body.contradicted))
+    result = grounding.check(body.markdown, sources, present, set(found))
     title = body.title.strip() or ("Report draft (AI analyst)" if body.task == "report" else "AI analyst briefing")
-    ai = {"task": body.task, "model": body.model, "generated_at": body.generated_at, "sources": sources,
+    ai: dict[str, Any] = {"task": body.task, "model": body.model, "generated_at": body.generated_at, "sources": sources,
           "saved_by": ws.principal.name}  # fmt: skip
+    if found:  # a verification of the unsaved draft found these contradicted: they still stop exports (1.228.0)
+        ai["verification"] = {"contradicted": found, "counts": {"contradicted": len(found)}, "sentences": [],
+                              "conflicts": [], "gaps": [], "at": datetime.now(UTC).isoformat(), "carried": True}  # fmt: skip
     item = await request.app.state.cases.add_item(case_id, by=ws.principal.name, kind="note", title=title[:300],
                                                   body=body.markdown, data={"ai": ai})  # fmt: skip
     await audit(request, ws.principal, "case.analyst_note", case_id,
@@ -240,7 +271,7 @@ async def export_draft(case_id: str, body: Draft, request: Request, ws: Workspac
     await _case(request, ws, case_id)
     _items, _captures, present = await _present(request, case_id)
     sources = _clean_sources(body.sources)
-    result = grounding.check(body.markdown, sources, present)
+    result = grounding.check(body.markdown, sources, present, _keys(body.contradicted))
     await audit(request, ws.principal, "case.analyst_export", case_id,
                 outcome="success" if result["exportable"] else "failure", details=result["counts"])  # fmt: skip
     if not result["exportable"]:
@@ -261,3 +292,52 @@ async def export_draft(case_id: str, body: Draft, request: Request, ws: Workspac
         "markdown": body.markdown.rstrip() + "\n" + grounding.sources_appendix(body.markdown, sources),
         "grounding": result,
     }
+
+
+class VerifyRequest(BaseModel):
+    markdown: str = Field(default="", max_length=50000)
+    sources: dict[str, Source] = Field(default_factory=dict, max_length=2000)
+    note: str | None = Field(default=None, max_length=64, description="An AI note to verify (its saved text is used)")
+    acknowledged: bool = Field(
+        default=False, description="Confirms the investigator agrees to send this case's material to Anthropic"
+    )
+
+
+@router.post("/cases/{case_id}/analyst/verify")
+async def verify_draft(case_id: str, body: VerifyRequest, request: Request, ws: WorkspaceContext = ANALYST):
+    """Check a draft sentence by sentence against the material it cites (1.228.0): supported, partly, not
+    supported or contradicted, each with the passage it rests on, looked up in the material by Argus. Also the
+    conflicts in the material and the gaps a reader would ask about. A sentence found contradicted, with a passage
+    that is really there, stops exports until it is changed. Verifying a saved AI note keeps the result on it."""
+    if not body.acknowledged:
+        raise HTTPException(status_code=428, detail="Confirm that this case's material and the draft may be sent to "
+                                                    "Anthropic (the company that makes Claude) to verify it")  # fmt: skip
+    if connect_client.ai_access() is None:
+        raise HTTPException(status_code=503, detail="The AI analyst needs a Claude API key: the owner adds it in the "
+                                                    "owner console (AI analyst) or sets ARGUS_ANTHROPIC_API_KEY")  # fmt: skip
+    if not await _limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many analyst requests; wait a minute")
+    case = await _case(request, ws, case_id)
+    note = None
+    if body.note:
+        items = await request.app.state.cases.items(case_id)
+        note = next((i for i in grounding.ai_notes(items) if i["id"] == body.note), None)
+        if note is None:
+            raise HTTPException(status_code=404, detail="No note drafted by the AI analyst with that id in this case")
+        if case["status"] != "open":
+            raise HTTPException(status_code=409, detail="Reopen the case to change it")
+        markdown, sources = note.get("body") or "", note["data"]["ai"].get("sources") or {}
+    else:
+        markdown, sources = body.markdown, _clean_sources(body.sources)
+    try:
+        result, details = await analyse(request.app, case, "verify", by=ws.principal.name, draft=(markdown, sources))
+    except AnalystError as exc:
+        await audit(request, ws.principal, "case.analyst", case_id, details=exc.details)
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    if note is not None:
+        data = {**(note.get("data") or {})}
+        data["ai"] = {**data["ai"], "verification": grounding.stored(result["result"], markdown)}
+        await request.app.state.cases.update_item(note["id"], case_id, data=data)
+        details = {**details, "item": note["id"]}
+    await audit(request, ws.principal, "case.analyst", case_id, details=details)
+    return {**result, "note": note["id"] if note else None}

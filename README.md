@@ -832,6 +832,11 @@ the addresses published on a website) and it follows the money.
   downloaded, and a case with AI drafts in it exported, only when every sentence cites something that is still in
   the case. Drafts saved as notes are marked as the AI's and keep what each reference stood for
   ([`docs/explained/222-grounded-writing.md`](docs/explained/222-grounded-writing.md)).
+- **Verifying AI drafts**: a second reading of each cited sentence against its sources (supported, partly, not
+  supported or contradicted), with the passage Argus found it rests on, the conflicts in the material and the
+  open questions. A sentence contradicted by the case stops exports until it is changed. The case material is
+  cached between requests, so a second request on the same case costs less
+  ([`docs/explained/223-verifying-drafts.md`](docs/explained/223-verifying-drafts.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

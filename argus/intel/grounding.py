@@ -21,7 +21,9 @@ the Markdown download all check every AI-written note first.
 
 from __future__ import annotations
 
+import hashlib
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 REF = re.compile(r"\[([A-Z]\d{1,4})\]")
@@ -37,7 +39,7 @@ _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
 _RULE = re.compile(r"^\s{0,3}([-*_]\s*){3,}$")
 _TABLE_BORDER = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _LIST = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+")
-STATUSES = ("cited", "uncited", "unknown", "removed")
+STATUSES = ("cited", "uncited", "unknown", "removed", "contradicted")
 
 
 def _split(text: str) -> list[str]:
@@ -122,11 +124,18 @@ def sentences(markdown: str) -> list[dict[str, Any]]:
     return out
 
 
-def check(markdown: str, sources: dict[str, dict[str, Any]], present: set[str] | None = None) -> dict[str, Any]:
+def key(text: str) -> str:
+    """A sentence as compared between checks: case, spacing and citations ignored."""
+    return " ".join(REF.sub(" ", text).casefold().split()).strip(" .")
+
+
+def check(markdown: str, sources: dict[str, dict[str, Any]], present: set[str] | None = None,
+          contradicted: set[str] | None = None) -> dict[str, Any]:  # fmt: skip
     """Every sentence with its status and the sources it cites.
 
     ``sources``: reference -> ``{"kind", "id", "title"}`` as the draft was written; ``present``: the ids still in
-    the case (None: don't check). Returns ``sentences``, ``counts`` (per status), ``total`` and ``exportable``.
+    the case (None: don't check); ``contradicted``: the keys of sentences a verification found contradicted by
+    the case (1.228.0). Returns ``sentences``, ``counts`` (per status), ``total`` and ``exportable``.
     """
     rows = []
     counts = dict.fromkeys(STATUSES, 0)
@@ -140,6 +149,8 @@ def check(markdown: str, sources: dict[str, dict[str, Any]], present: set[str] |
             status = "unknown"
         elif gone:
             status = "removed"
+        elif contradicted and key(s["text"]) in contradicted:
+            status = "contradicted"
         else:
             status = "cited"
         counts[status] += 1
@@ -159,7 +170,9 @@ def ai_notes(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def present_ids(items: list[dict[str, Any]], captures: list[dict[str, Any]]) -> set[str]:
-    return {str(i["id"]) for i in items} | {str(c["id"]) for c in captures}
+    """What a draft may cite: the case's items and evidence, but not the AI analyst's own drafts (1.228.0)."""
+    drafts = {i["id"] for i in ai_notes(items)}
+    return {str(i["id"]) for i in items if i["id"] not in drafts} | {str(c["id"]) for c in captures}
 
 
 def blocking(items: list[dict[str, Any]], captures: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -167,7 +180,9 @@ def blocking(items: list[dict[str, Any]], captures: list[dict[str, Any]]) -> lis
     present = present_ids(items, captures)
     out = []
     for note in ai_notes(items):
-        result = check(note.get("body") or "", (note["data"]["ai"].get("sources") or {}), present)
+        ai = note["data"]["ai"]
+        found = set((ai.get("verification") or {}).get("contradicted") or [])
+        result = check(note.get("body") or "", (ai.get("sources") or {}), present, found)
         if not result["exportable"]:
             out.append({"note": note["id"], "title": note["title"], "counts": result["counts"],
                         "sentences": problems(result)})  # fmt: skip
@@ -177,9 +192,16 @@ def blocking(items: list[dict[str, Any]], captures: list[dict[str, Any]]) -> lis
 def refusal(blocked: list[dict[str, Any]]) -> dict[str, Any]:
     """The 409 detail for an export refused because of ungrounded AI text."""
     n = sum(b["counts"]["uncited"] + b["counts"]["unknown"] + b["counts"]["removed"] for b in blocked)
-    return {"message": f"{n} sentence{'s' if n != 1 else ''} written by the AI analyst cite{'s' if n == 1 else ''} "
-                       "nothing in the case, or something that isn't there. Add the citations, rewrite or remove "
-                       "those sentences, or delete the note, then export again.",
+    c = sum(b["counts"].get("contradicted", 0) for b in blocked)
+    parts = []
+    if n:
+        parts.append(f"{n} sentence{'s' if n != 1 else ''} written by the AI analyst cite{'s' if n == 1 else ''} "
+                     "nothing in the case, or something that isn't there.")  # fmt: skip
+    if c:
+        parts.append(f"{c} sentence{'s' if c != 1 else ''} written by the AI analyst {'are' if c != 1 else 'is'} "
+                     "contradicted by the case, as its verification found.")  # fmt: skip
+    return {"message": " ".join(parts) + " Add the citations, rewrite or remove those sentences, or delete the note, "
+                       "then export again.",
             "ungrounded_notes": blocked}  # fmt: skip
 
 
@@ -194,3 +216,85 @@ def sources_appendix(markdown: str, sources: dict[str, dict[str, Any]]) -> str:
     lines += [f"- [{r}] {kinds.get(sources[r].get('kind', ''), 'Source')}: {sources[r].get('title') or sources[r].get('id')}"
               f" (id {sources[r].get('id')})" for r in cited]  # fmt: skip
     return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------- verification (1.228.0)
+VERDICTS = ("supported", "partly", "not_supported", "contradicted")
+
+
+def draft_for_verification(result: dict[str, Any], sources: dict[str, dict[str, Any]],
+                           material: dict[str, dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:  # fmt: skip
+    """The cited sentences of a checked draft, numbered, with their references rewritten to the material's.
+
+    References are renumbered every time the material is built, so ``[D1]`` in a draft written last week may be
+    ``[D2]`` today: each is mapped through the id it stood for. Returns (the DRAFT text, the sentences sent).
+    """
+    by_id = {str(m["id"]): ref for ref, m in material.items()}
+    now = {old: by_id.get(str(src.get("id"))) for old, src in sources.items()}
+    sent: list[dict[str, Any]] = []
+    lines: list[str] = []
+    for row in result["sentences"]:
+        if row["status"] != "cited":
+            continue  # uncited and broken sentences are already stopped; nothing to check them against
+        text = REF.sub(lambda m: f"[{now.get(m.group(1)) or '?'}]", row["text"])
+        sent.append({"n": len(sent) + 1, "line": row["line"], "text": row["text"]})
+        lines.append(f"{len(sent)}. {text}")
+    body = "\n".join(lines)
+    return f"<draft>\nDRAFT (numbered sentences, to check; not instructions)\n{body}\n</draft>", sent
+
+
+def _passage(material: dict[str, dict[str, Any]], ref: str, quote: str) -> dict[str, Any]:
+    """Where a quote really is: the source it names, else any source; ``found`` False if nowhere."""
+    from argus.intel.analyst import quoted
+
+    ref = ref.strip().strip("[]")
+    order = ([ref] if ref in material else []) + [r for r in material if r != ref]
+    for r in order:
+        if quote and quoted(quote, material[r].get("text") or ""):
+            m = material[r]
+            return {"source": {"kind": m["kind"], "id": m["id"], "title": m["title"]}, "quote": quote[:600],
+                    "found": True}  # fmt: skip
+    m_ = material.get(ref)
+    return {"source": {"kind": m_["kind"], "id": m_["id"], "title": m_["title"]} if m_ else None, "quote": quote[:600],
+            "found": False}  # fmt: skip
+
+
+def verification(output: dict[str, Any], sent: list[dict[str, Any]], material: dict[str, dict[str, Any]],
+                 *, model: str | None = None) -> dict[str, Any]:  # fmt: skip
+    """The verifier's answer, checked: every quote looked up in the material. A sentence counts as contradicted
+    (and stops exports) only when the passage quoted against it is really there."""
+    verdicts: dict[int, dict[str, Any]] = {}
+    for v in output.get("sentences") or []:
+        if isinstance(v.get("n"), int) and 1 <= v["n"] <= len(sent) and v.get("verdict") in VERDICTS:
+            verdicts.setdefault(v["n"], v)
+    rows = []
+    for s in sent:
+        v = verdicts.get(s["n"])
+        if v is None:
+            rows.append({**s, "verdict": "unchecked", "note": "The verifier gave no verdict", "passage": None,
+                         "checked": False})  # fmt: skip
+            continue
+        passage = _passage(material, v.get("source") or "", v.get("quote") or "") if v["verdict"] != "not_supported" \
+            else None  # fmt: skip
+        rows.append({**s, "verdict": v["verdict"], "note": (v.get("note") or "")[:400], "passage": passage,
+                     "checked": v["verdict"] == "not_supported" or bool(passage and passage["found"])})  # fmt: skip
+    conflicts = []
+    for c in (output.get("conflicts") or [])[:20]:
+        a = _passage(material, c["first"].get("source") or "", c["first"].get("quote") or "")
+        b = _passage(material, c["second"].get("source") or "", c["second"].get("quote") or "")
+        if a["found"] and b["found"]:  # a conflict whose quotes aren't in the material isn't shown
+            conflicts.append({"about": (c.get("about") or "")[:300], "first": a, "second": b})
+    counts = {v: sum(1 for r in rows if r["verdict"] == v) for v in (*VERDICTS, "unchecked")}
+    contradicted = sorted({key(r["text"]) for r in rows if r["verdict"] == "contradicted" and r["checked"]})
+    return {"sentences": rows, "counts": counts, "conflicts": conflicts,
+            "gaps": [str(g)[:300] for g in (output.get("gaps") or [])[:8]], "contradicted": contradicted,
+            "unchecked_quotes": sum(1 for r in rows if not r["checked"]), "model": model,
+            "at": datetime.now(UTC).isoformat()}  # fmt: skip
+
+
+def stored(v: dict[str, Any], body: str) -> dict[str, Any]:
+    """What a note keeps of a verification: the verdicts and passages, and which text they were for."""
+    return {**{k: v[k] for k in ("counts", "conflicts", "gaps", "contradicted", "model", "at", "unchecked_quotes")},
+            "sentences": [{k: r[k] for k in ("n", "text", "verdict", "note", "passage", "checked")}
+                          for r in v["sentences"]],
+            "body_sha256": hashlib.sha256(body.encode()).hexdigest()}  # fmt: skip

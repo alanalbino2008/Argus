@@ -288,7 +288,9 @@ other websites the site links to.
 * `ARGUS_ANALYST_MODEL` (default `claude-opus-5-5`; empty: the newest Claude Opus the key can use),
   `ARGUS_ANALYST_MODEL_READING` (reading accounts and documents; empty: the same model), `ARGUS_AI_CREDIT_PRICES`,
   `ARGUS_ANALYST_EFFORT` (`low` to `max`, default `high`), `ARGUS_ANALYST_MAX_CHARS` (default
-  400,000: the most case material sent in one request; documents beyond it are listed as left out).
+  400,000: the most case material sent in one request; documents beyond it are listed as left out),
+  `ARGUS_ANALYST_CACHE` (`5m` default, `1h` or `off`: how long Anthropic keeps a case's material cached
+  between requests).
 * On a server that charges for Argus, customers' AI requests use their workspace's credits, and the
   owner console (AI analyst) sets all of the above and shows what AI costs: see
   [136](explained/136-ai-model-and-billing.md).
@@ -545,6 +547,13 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   exporter; a source install needs `pip install ".[otel]"`. JSON logs gain `trace_id` and `span_id`, and the
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
+
+**Verifying AI drafts (1.228.0).** Nothing to set. The case material sent to Claude is now cached for 5
+minutes (`ARGUS_ANALYST_CACHE`, or owner console → AI analyst): a second request on the same case within that time
+reads it at a twentieth of the input price, and the first pays a quarter more. Set it to `1h` if teams brief,
+draft and verify a case in one sitting, or `off`. Verifying a draft is a new AI request (10 credits by default,
+`verify=` in `ARGUS_AI_CREDIT_PRICES`). Notes drafted by the AI analyst are no longer part of the material it
+reads.
 
 **Grounded writing (1.227.0).** Nothing to set. A case whose AI analyst notes have uncited sentences can't be
 exported (case report or evidence bundle) until they are cited or removed. Notes saved before 1.227.0 aren't

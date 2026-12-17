@@ -190,7 +190,7 @@ async def test_the_request_is_grounded_structured_and_uses_the_pinned_opus(claud
     get_settings.cache_clear()
     out = await analyst.run_task("brief", "the material", key="k", settings=get_settings())
     assert out["output"]["summary"].startswith("Jane Doe") and out["model"] == "claude-opus-5-5"
-    assert set(out["usage"]) == {"input_tokens", "output_tokens", "cost_usd"}
+    assert set(out["usage"]) == {"input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"}
     sent = claude.requests[0]
     assert sent["_beta"] and sent["fallbacks"] == "default" and sent["betas"] == [analyst.FALLBACK_BETA]
     assert sent["thinking"] == {"type": "adaptive"} and sent["output_config"]["effort"] == "high"
