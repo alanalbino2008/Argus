@@ -223,3 +223,26 @@ def test_brand_watch_triage_records_for_the_watchs_workspace(client):
         client.portal.call(watcher.triage, {"domain": "acmebank.com", "workspace_id": "ws_team"}, {})
     assert seen == [("acmebank.com", "ws_team", "", "brand-watch")]
     assert current_workspace.get() is None and current_source.get() is None  # put back afterwards
+
+
+def test_shutting_down_writes_what_the_last_scans_saw(make_client, monkeypatch):
+    """1.225.0: with name files off, the DNS history's shutdown step was skipped (1.224.0)."""
+    from fastapi.testclient import TestClient
+
+    from argus.api import server
+
+    for k, v in {"dns_history": "true", "monitors_enabled": "false", "notifications_enabled": "false",
+                 "report_schedules_enabled": "false"}.items():  # fmt: skip
+        monkeypatch.setenv(f"ARGUS_{k.upper()}", v)
+    make_client(dns_history="true", monitors_enabled="false")  # the database and settings
+    flushed = []
+    with TestClient(server.app) as c:
+        history = c.app.state.dns_history
+        original = history.flush
+
+        async def flush():
+            flushed.append(True)
+            await original()
+
+        monkeypatch.setattr(history, "flush", flush)
+    assert flushed and resolver.installed() is not history

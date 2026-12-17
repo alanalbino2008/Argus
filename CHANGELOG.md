@@ -19,6 +19,10 @@
   of the time, too often wrong for "likely" under the 95% target. The score is still the probability out of 100;
   v1 is unchanged.
 
+### Fixed
+- Shutting down with DNS history on and name files off (1.224.0) left the DNS history's last observations
+  unwritten: the name frequencies' shutdown step had been placed inside the DNS history's.
+
 ## [1.224.0] — Name rarity
 
 ### Added

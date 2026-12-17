@@ -614,12 +614,12 @@ async def lifespan(app: FastAPI):
         await asyncio.gather(*pending, return_exceptions=True)
         paid_lookups.unbind(app.state.paid_lookups)  # its database is closed below
         local_registers.uninstall(app.state.registers)
-        if dns_task is not None:
-            dns_task.cancel()
-            await asyncio.gather(dns_task, return_exceptions=True)
         if names_task is not None:
             names_task.cancel()
             await asyncio.gather(names_task, return_exceptions=True)
+        if dns_task is not None:
+            dns_task.cancel()
+            await asyncio.gather(dns_task, return_exceptions=True)
             resolver.uninstall(app.state.dns_history)
             try:
                 await app.state.dns_history.flush()  # what the last scans saw
