@@ -21,6 +21,8 @@ current_source: ContextVar[str | None] = ContextVar("argus_dns_source", default=
 class Recorder(Protocol):
     def observe_answer(self, answer: Any) -> None: ...
 
+    async def names_under(self, domain: str) -> set[str]: ...
+
 
 _recorder: Recorder | None = None
 
@@ -39,6 +41,12 @@ def uninstall(recorder: Recorder) -> None:
 
 def installed() -> Recorder | None:
     return _recorder
+
+
+async def names_under(domain: str) -> set[str]:
+    """Names under ``domain`` the running scan's workspace saw before (1.222.0); empty without a history."""
+    history = _recorder
+    return await history.names_under(domain) if history is not None else set()
 
 
 class ObservedResolver(dns.asyncresolver.Resolver):

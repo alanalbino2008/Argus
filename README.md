@@ -808,6 +808,9 @@ the addresses published on a website) and it follows the money.
   the lookups Argus's own copies answered. The owner console compares the last 30 days with the 30 before, and
   Prometheus and API v2 have the same numbers
   ([`docs/explained/216-cost-per-search.md`](docs/explained/216-cost-per-search.md)).
+- **Subdomains when crt.sh is down**: Cert Spotter answers instead (asked once per scan, with your key), and names
+  the workspace resolved before are added from its DNS history. Each subdomain lists its sources
+  ([`docs/explained/217-subdomains-without-crtsh.md`](docs/explained/217-subdomains-without-crtsh.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

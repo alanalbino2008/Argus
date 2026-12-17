@@ -61,7 +61,7 @@ copies and the gazetteer are loaded, and it doesn't depend on which kinds of sea
 ## Not yet covered
 
 - The Certificate Transparency follower feeds brand watch only. The subdomain finder still asks crt.sh directly,
-  so a crt.sh outage still leaves gaps there. Reading the follower's store first is the next step.
+  so a crt.sh outage still left gaps there. 1.222.0 closes that gap ([217](217-subdomains-without-crtsh.md)).
 - Sanctions screening has always used downloaded lists, so it adds nothing to either side of the comparison.
 
 ## Releases that can be resumed

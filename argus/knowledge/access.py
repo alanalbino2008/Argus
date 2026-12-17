@@ -66,6 +66,17 @@ async def hidden_scans(db: Database, workspace_id: str, who: str) -> set[str]:
             if not visible({"restricted": r.restricted, "created_by": r.created_by, "members": r.members}, who)}  # fmt: skip
 
 
+async def restricted_scans(db: Database, workspace_id: str) -> set[str]:
+    """Every scan in a restricted case of the workspace (1.222.0): what background work, which acts for no one
+    person, leaves out."""
+    await ensure_filled(db)
+    async with db.session() as s:
+        rows = await s.scalars(select(CaseScanRow.investigation_id)
+                               .join(CaseRow, CaseRow.id == CaseScanRow.case_id)
+                               .where(CaseScanRow.workspace_id == workspace_id, CaseRow.restricted.is_(True)))  # fmt: skip
+        return set(rows.all())
+
+
 async def cases_of(db: Database, workspace_id: str, who: str, scans: set[str]) -> dict[str, list[dict[str, Any]]]:
     """For each scan, the cases it's in that this person can open: ``{scan: [{id, title, restricted}]}``."""
     if not scans:

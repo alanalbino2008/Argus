@@ -374,7 +374,7 @@ FIELDS: list[Setting] = [
         "certspotter_api_key",
         "sources",
         "Cert Spotter API key",
-        "Optional: a higher limit for brand watch on Certificate Transparency.",
+        "Recommended: Cert Spotter asks servers in production to sign up (a free plan exists). Used by brand watch, passive DNS, and for subdomains when crt.sh is down.",
         "secret",
         pattern=r"^\S{8,256}$",
     ),

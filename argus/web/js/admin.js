@@ -235,7 +235,7 @@ function paidUsageCard(u) {
 }
 
 // 1.221.0: cost per search: requests to outside sources, paid lookups and lookups answered by local copies.
-const SOURCE_NAMES = { companies_house: "Companies House", companies_house_psc: "Companies House PSC", gleif: "GLEIF", sec: "SEC EDGAR", geonames: "GeoNames", people_data: "People Data Labs", web_search: "Brave Search", serper: "Serper (Google)", serpapi: "SerpApi", tineye: "TinEye", whoxy: "Whoxy", socialfetch: "SocialFetch" };
+const SOURCE_NAMES = { companies_house: "Companies House", companies_house_psc: "Companies House PSC", gleif: "GLEIF", sec: "SEC EDGAR", geonames: "GeoNames", people_data: "People Data Labs", web_search: "Brave Search", serper: "Serper (Google)", serpapi: "SerpApi", tineye: "TinEye", whoxy: "Whoxy", socialfetch: "SocialFetch", crtsh: "crt.sh", certspotter: "Cert Spotter", dns_history: "DNS history" };
 function costsCard(c) {
   if (!c) return "";
   const cur = c.current, prev = c.previous;

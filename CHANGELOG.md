@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.222.0] — Subdomains when crt.sh is down
+
+### Added
+- **Cert Spotter fallback:** when crt.sh fails, the subdomain finder asks Cert Spotter. Passive DNS and the
+  subdomain finder share one Cert Spotter answer per scan and domain.
+- **Names from the DNS history:** names under the domain that the workspace resolved before are added. Scans in
+  restricted cases are left out, except the scan's own.
+- Subdomains carry `discovery_sources`; cost per search counts `crtsh`, `certspotter` and `dns_history`.
+
+### Changed
+- Cert Spotter requests carry the operator's key (`certspotter_api_key`) when it is set, and stop after a
+  "rate limited" answer (for its Retry-After, or 15 minutes).
+- The subdomain finder no longer sends a browser-like User-Agent.
+
 ## [1.221.0] — Cost per search
 
 ### Added

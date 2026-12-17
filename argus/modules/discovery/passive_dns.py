@@ -4,8 +4,8 @@ Certificate Transparency (``subdomain_finder``) only sees hosts that got a publi
 certificate. Passive DNS and web-crawl datasets see hosts that were *resolved* or
 *visited* - internal-looking names, staging servers, old infrastructure.
 
-Sources (all free, no key): HackerTarget, AlienVault OTX passive DNS, Anubis-DB,
-CertSpotter and urlscan.io. Each host records which sources reported it, and
+Sources (all free): HackerTarget, AlienVault OTX passive DNS, Anubis-DB, CertSpotter
+(with the operator's key when set) and urlscan.io. Each host records which sources reported it, and
 confidence grows with independent confirmations. A failing source is reported in
 the run report and never fails the module.
 """
@@ -19,6 +19,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import ClassVar
 from urllib.parse import quote
 
+from argus.collect import ct_search
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.modules.base import BaseModule
@@ -53,12 +54,8 @@ async def _anubis(session: HttpClient, domain: str) -> set[str]:
 
 
 async def _certspotter(session: HttpClient, domain: str) -> set[str]:
-    url = f"https://api.certspotter.com/v1/issuances?domain={quote(domain)}&include_subdomains=true&expand=dns_names"
-    async with session.get(url) as resp:
-        if resp.status != 200:
-            raise RuntimeError(f"HTTP {resp.status}")
-        data = await resp.json(content_type=None)
-    return {name for item in data for name in item.get("dns_names", [])}
+    # Shared with the subdomain finder: asked once per scan, with the operator's key when set (1.222.0).
+    return await ct_search.certspotter(session, domain)
 
 
 async def _urlscan(session: HttpClient, domain: str) -> set[str]:

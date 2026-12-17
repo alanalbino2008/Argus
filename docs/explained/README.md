@@ -215,3 +215,4 @@ designed that way, and how it was tested. Newest last.
 | 214 | [Places, the same in any language](214-gazetteer.md) |
 | 215 | [International names: nicknames, particles and common names](215-international-names.md) |
 | 216 | [Cost per search](216-cost-per-search.md) |
+| 217 | [Subdomains when crt.sh is down](217-subdomains-without-crtsh.md) |

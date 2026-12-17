@@ -546,6 +546,11 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Subdomains when crt.sh is down (1.222.0).** Nothing is required. Cert Spotter asks servers in production to
+use an account: create a free one at sslmate.com and set **Cert Spotter API key** in the owner console (or
+`ARGUS_CERTSPOTTER_API_KEY`). With DNS history on (`ARGUS_DNS_HISTORY=true`), names earlier scans resolved also
+fill in.
+
 **Cost per search (1.221.0).** Migration 0064 adds the `search_costs` table; it runs on start as usual. Nothing to
 configure. Scans finished before the upgrade aren't counted, so the first full comparison appears after two
 periods (60 days with the default 30). Two new Prometheus series: `argus_search_outbound_requests` and

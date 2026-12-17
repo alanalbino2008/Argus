@@ -257,6 +257,21 @@ class DnsHistory:
         return [{**r, "first_seen": r["first_seen"].isoformat(), "last_seen": r["last_seen"].isoformat(),
                  "sources": sorted(r["sources"]), "scans": len(r["scans"])} for r in out]  # fmt: skip
 
+    async def names_under(self, domain: str) -> set[str]:
+        """Names under ``domain`` the running scan's workspace saw before (1.222.0: the subdomain finder).
+
+        A scan acts for no one person, so answers seen only by scans in a restricted case are left out, unless
+        it is this scan's own. Outside a scan, nothing."""
+        workspace, scan = current_workspace.get(), current_investigation.get() or ""
+        domain = clean_name(domain)
+        if not self.enabled or not workspace or not domain:
+            return set()
+        from argus.knowledge import access
+
+        hidden = await access.restricted_scans(self.db, workspace) - {scan}
+        rows = await self.lookup(workspace, hidden, zone=domain)
+        return {r["name"] for r in rows if r["name"].endswith("." + domain)}
+
 
 def _utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)

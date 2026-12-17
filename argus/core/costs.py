@@ -27,6 +27,8 @@ class SearchCost:
     api: Counter[str] = field(default_factory=Counter)
     paid: Counter[str] = field(default_factory=Counter)
     _reserved: dict[str, str] = field(default_factory=dict)
+    # Answers shared by the scan's modules, so a source is asked once per scan (1.222.0: Cert Spotter).
+    shared: dict[Any, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {"local": dict(self.local), "api": dict(self.api), "paid": dict(self.paid)}

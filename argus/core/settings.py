@@ -583,7 +583,8 @@ class Settings(BaseSettings):
         default=True, description="Look for lookalike domains of watched brands in Certificate Transparency"
     )
     certspotter_api_key: SecretStr | None = Field(
-        default=None, description="Cert Spotter API key: more lookalike names checked per brand-watch run"
+        default=None,
+        description="Cert Spotter API key (SSLMate asks production users to sign up; a free plan exists): brand watch, passive DNS, and subdomains when crt.sh is down",
     )
     # --- Certificate Transparency follower (1.214.0, Argus 2.0) ------------------------------
     registers: str = Field(
