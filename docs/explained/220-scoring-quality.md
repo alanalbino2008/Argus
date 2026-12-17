@@ -63,7 +63,8 @@ error on it, and beat v1's Brier score, or the test fails and the release stops.
 evidence is combined correctly, that "counted once" works, that the prior is applied once. If a change broke any
 of that, scores would drift from the simulated truth and the gate would catch it. It does *not* show that the
 model's numbers (an email address is worth 200 to one, a town 2.5) fit real cases. Only real decisions can. That
-is what each workspace's report shows, and what 1.226.0's calibration adjusts.
+is what each workspace's report shows, and what 1.226.0's calibration adjusts
+([221](221-scoring-calibration.md)).
 
 The 1.172 comparison harness's consented test cases and the 1.196 recordings are collection tests: they check
 that sources find what they should. They have no decisions in them, so they don't feed the labelled set.

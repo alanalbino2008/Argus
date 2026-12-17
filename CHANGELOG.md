@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.226.0] — Calibration per workspace
+
+### Added
+- **Scoring v2 calibrated per workspace** (`argus/intel/calibration.py`): a multiplier on each kind of evidence
+  (0.5-1.5) and a shift of every candidate's log-odds (-1 to +1), fitted from the workspace's own decisions by
+  penalised logistic regression around the defaults. Used only from 30 decisions, only for kinds seen 8 times,
+  and only when five-fold cross-validation shows it predicts better than the defaults. Nothing is shared between
+  workspaces.
+- The scheduler fits every workspace every six hours; every process holds the adjustments in memory and reloads
+  them every five minutes. Candidates scored under another adjustment are rescored when next shown.
+- **Settings → Workspace → Candidate scoring** (administrators): the adjusted weights against the defaults, the
+  cross-validated log loss, precision and calibration error, **Adjust now** and **Turn off**.
+- `GET /api/v2/scoring/calibration`, `POST /api/v2/scoring/calibration/fit`, `PUT /api/v2/scoring/calibration`
+  (fit and switch are for administrators and audited).
+- Each v2 candidate's explanation names the adjustment it was scored with.
+- Migration `0065`: `scoring_calibrations`, one row of numbers per workspace.
+
 ## [1.225.0] — Scoring quality
 
 ### Added

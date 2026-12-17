@@ -852,9 +852,20 @@ def merge(existing: dict[str, dict[str, Any]], found: list[dict[str, Any]], *, s
 
 
 def scoring_stale(candidates: dict[str, dict[str, Any]]) -> bool:
-    """Whether an open candidate was scored by the other scoring version (v2 leaves an ``explain``)."""
+    """Whether an open candidate was scored by the other scoring version (v2 leaves an ``explain``), or under v2
+    with another calibration than the workspace's now (1.226.0; set with :func:`argus.intel.scoring.calibrated`)."""
+    from argus.intel.scoring import current_calibration
+
     v2 = scoring_version() == "v2"
-    return any(c.get("status") == "open" and ("explain" in c) != v2 for c in candidates.values())
+    cal = current_calibration()
+    now = cal.id if cal is not None else None
+
+    def stale(c: dict[str, Any]) -> bool:
+        if ("explain" in c) != v2:
+            return True
+        return v2 and ((c.get("explain") or {}).get("calibration") or {}).get("id") != now
+
+    return any(c.get("status") == "open" and stale(c) for c in candidates.values())
 
 
 def breach_reasons(cand: dict[str, Any]) -> list[str]:

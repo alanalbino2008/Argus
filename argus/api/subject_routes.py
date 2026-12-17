@@ -116,6 +116,9 @@ async def _subject(request: Request, ws: WorkspaceContext, case_id: str, subject
     subject = await request.app.state.subjects.get(subject_id, case_id)
     if subject is None:
         raise HTTPException(status_code=404, detail="Person not found in this case")
+    from argus.intel import calibration
+
+    calibration.use(ws.id)  # 1.226.0: what this request scores (a finding's challenge) uses the workspace's
     return case, subject
 
 

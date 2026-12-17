@@ -219,3 +219,4 @@ designed that way, and how it was tested. Newest last.
 | 218 | [Scoring v2: each kind of evidence weighed by how strongly it points to one person](218-scoring-v2.md) |
 | 219 | [Name rarity: how many people share a name](219-name-rarity.md) |
 | 220 | [Scoring quality: precision of likely, calibration and the release gate](220-scoring-quality.md) |
+| 221 | [Calibration: scores adjusted to each workspace's own decisions](221-scoring-calibration.md) |

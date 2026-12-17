@@ -55,6 +55,7 @@ def _versioned(response: Response) -> None:
 router = APIRouter(prefix=PREFIX, tags=["v2 (preview)"], dependencies=[Depends(_versioned)])
 VIEWER = Depends(in_workspace(Role.VIEWER))
 ANALYST = Depends(in_workspace(Role.ANALYST))
+ADMIN = Depends(in_workspace(Role.ADMIN))
 
 
 # ---------------------------------------------------------------------------- cursors
@@ -573,6 +574,57 @@ async def scoring_labelled(request: Request, ws: WorkspaceContext = ANALYST) -> 
 
     examples, _ = await Q.collect(request.app.state.db, ws.id)
     return Q.labelled_export(examples)
+
+
+def _ratio_text(r: float) -> float:
+    return round(r) if r >= 10 else round(r, 2) if r >= 0.1 else round(r, 3)
+
+
+def _calibration_view(saved: dict[str, Any] | None) -> dict[str, Any]:
+    from argus.intel import calibration as C
+    from argus.intel import scoring
+    from argus.intel.subjects import scoring_version
+
+    saved = saved or {"enabled": True, "status": "defaults", "weights": {}, "shift": 0.0, "decisions": 0,
+                      "fitted_at": None, "detail": {}, "id": None}  # fmt: skip
+    kinds = [{"kind": k, "label": scoring.KINDS[k].label, "default_ratio": scoring.KINDS[k].ratio, "weight": w,
+              "ratio": _ratio_text(scoring.KINDS[k].ratio ** w)}
+             for k, w in sorted(saved["weights"].items()) if k in scoring.KINDS]  # fmt: skip
+    return {**{k: v for k, v in saved.items() if k != "weights"}, "weights": kinds, "scoring": scoring_version(),
+            "in_use": bool(saved["enabled"] and saved["status"] == "fitted" and scoring_version() == "v2"),
+            "limits": {"weight": C.WEIGHT_BOUNDS, "shift": C.SHIFT_BOUNDS, "min_decisions": C.MIN_DECISIONS}}  # fmt: skip
+
+
+@router.get("/scoring/calibration")
+async def scoring_calibration(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, Any]:
+    """This workspace's calibration of scoring v2 (1.226.0): each adjusted weight and the shift, fitted from its
+    own decisions, how it did on decisions it wasn't fitted on, and whether it is in use."""
+    from argus.intel import calibration as C
+
+    return _calibration_view(await C.get(request.app.state.db, ws.id))
+
+
+@router.post("/scoring/calibration/fit")
+async def fit_scoring_calibration(request: Request, ws: WorkspaceContext = ADMIN) -> dict[str, Any]:
+    """Fit this workspace's calibration again now, from its latest decisions (the scheduler does it every six
+    hours)."""
+    from argus.intel import calibration as C
+
+    saved = await C.fit_workspace(request.app.state.db, ws.id)
+    await audit(request, ws.principal, "scoring.calibrate", ws.id,
+                details={"status": saved["status"], "decisions": saved["decisions"]})  # fmt: skip
+    return _calibration_view(saved)
+
+
+@router.put("/scoring/calibration")
+async def set_scoring_calibration(request: Request, ws: WorkspaceContext = ADMIN,
+                                  enabled: bool = Body(..., embed=True)) -> dict[str, Any]:  # fmt: skip
+    """Turn this workspace's calibration on or off: off, the default weights apply at once."""
+    from argus.intel import calibration as C
+
+    saved = await C.save(request.app.state.db, ws.id, enabled=enabled)
+    await audit(request, ws.principal, "scoring.calibration_" + ("on" if enabled else "off"), ws.id)
+    return _calibration_view(saved)
 
 
 @router.get("/costs")

@@ -1670,6 +1670,22 @@ class SearchCostRow(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {"local": {...}, "api": {...}, "paid": {...}}
 
 
+class ScoringCalibrationRow(Base):
+    """A workspace's calibration of scoring v2 (1.226.0): multipliers on the default weights and a shift of the
+    prior, fitted from its own decisions. Numbers only."""
+
+    __tablename__ = "scoring_calibrations"
+
+    workspace_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(16), default="defaults")  # fitted | defaults
+    weights: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    shift: Mapped[float] = mapped_column(Float, default=0.0)
+    decisions: Mapped[int] = mapped_column(Integer, default=0)
+    fitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # kinds seen, cross-validation, before/after
+
+
 class Database:
     """Owns the async engine and session factory for one database URL."""
 

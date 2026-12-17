@@ -120,8 +120,8 @@ def v1_probability(ex: dict[str, Any]) -> float:
     return max(0, min(100, points)) / 100
 
 
-def v2_probability(ex: dict[str, Any], weights: dict[str, float] | None = None) -> float:
-    return float(scoring.evaluate_evidence(ex.get("evidence") or [], grade=ex.get("grade"),
+def v2_probability(ex: dict[str, Any], weights: dict[str, float] | None = None, shift: float = 0.0) -> float:
+    return float(scoring.evaluate_evidence(ex.get("evidence") or [], grade=ex.get("grade"), shift=shift,
                                            record_years=ex.get("record_years"), weights=weights)["probability"])  # fmt: skip
 
 

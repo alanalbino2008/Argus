@@ -198,6 +198,14 @@ export function initSettings(el) {
         if (disabling && !(await confirmDialog({ title: "Disable this user?", message: "They are signed out everywhere immediately and cannot sign in again until re-enabled.", confirm: "Disable", danger: true }))) return;
         await api.patch(`/api/users/${enc(id)}`, { disabled: disabling });
         toast(disabling ? "User disabled and signed out" : "User re-enabled", "success");
+      } else if (act === "calibration-fit") {
+        btn.disabled = true;
+        const r = await api.post("/api/v2/scoring/calibration/fit");
+        toast(r.status === "fitted" ? `Adjusted from ${r.decisions} decisions` : r.detail?.reason || "The default weights still apply", r.status === "fitted" ? "success" : "info", 6000);
+      } else if (act === "calibration-toggle") {
+        const on = btn.dataset.enabled === "true";
+        await api.put("/api/v2/scoring/calibration", { enabled: on });
+        toast(on ? "Scores use this workspace's adjustment" : "Scores use the default weights", "success");
       } else if (act === "integrity-check") {
         btn.disabled = true;
         btn.textContent = "Checking…";
@@ -476,9 +484,11 @@ export async function refresh() {
     state.workspace && state.me?.auth === "session" ? api.get("/api/plan").catch(() => null) : null,
     state.me?.onboarding?.customer ? api.get("/api/account/details").catch(() => null) : null,
     wsAdmin ? api.get("/api/workspace-data").catch(() => null) : null,
+    wsAdmin ? api.get("/api/v2/scoring/calibration").catch(() => null) : null,
+    wsAdmin ? api.get("/api/v2/scoring/quality").catch(() => null) : null,
   ];
-  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure] = await Promise.all(tasks);
-  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure };
+  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure, calibration, quality] = await Promise.all(tasks);
+  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure, calibration, quality };
   if (logoUrl) URL.revokeObjectURL(logoUrl);
   logoUrl = null;
   if (branding?.has_logo) {
@@ -720,6 +730,29 @@ function retentionCard() {
     </form>
     <p class="muted small" style="margin-top:10px">Would delete now: ${w.investigations} investigation(s), ${w.alerts} alert(s), ${w.cases} case(s)${r.kept?.cases_on_legal_hold ? ` · ${r.kept.cases_on_legal_hold} case(s) kept by legal hold` : ""}.
       ${r.last_run_at ? html`Last purge ${timeAgo(r.last_run_at)}.` : ""}</p>
+  </div>`;
+}
+
+// 1.225.0-1.226.0: how well candidate scores match this workspace's decisions, and the weights adjusted to them.
+function scoringCard() {
+  const c = data.calibration, q = data.quality;
+  if (!c) return "";
+  const pct = (v) => (v === null || v === undefined ? "—" : `${(v * 100).toFixed(1)}%`);
+  const measured = q && q.enough ? html`<p class="small">From ${q.examples.toLocaleString()} decisions: ${pct(q.v2.likely.precision)} of "likely" candidates were the person (target ${Math.round(q.targets.precision * 100)}%), and scores were ${pct(q.v2.calibration_error)} from how often they turned out right on average (target ${Math.round(q.targets.calibration_error * 100)}% or less).</p>`
+    : html`<p class="muted small">${q ? q.examples : 0} decisions so far: the numbers mean something from ${c.limits.min_decisions}.</p>`;
+  const status = !c.enabled ? html`<span class="pill">Off</span> The default weights apply.`
+    : c.status === "fitted" ? html`<span class="pill ok">${c.in_use ? "In use" : "Ready"}</span> Adjusted ${c.fitted_at ? timeAgo(c.fitted_at) : ""} from ${c.decisions.toLocaleString()} decisions.${c.in_use ? "" : " It applies with scoring v2 (ARGUS_SCORING=v2)."}`
+    : html`<span class="pill">Defaults</span> ${c.detail?.reason || "Not adjusted yet."}`;
+  const cv = c.detail?.cross_validated;
+  const weights = c.status === "fitted" && (c.weights.length || c.shift) ? html`<div class="table-scroll" style="margin-top:10px"><table class="table"><thead><tr><th>Evidence</th><th>Default</th><th>Here</th></tr></thead><tbody>
+      ${c.weights.map((w) => html`<tr><td>${w.label}</td><td>${w.default_ratio}× likelier</td><td>${w.ratio}× <span class="muted small">(weight ${w.weight})</span></td></tr>`)}
+      ${c.shift ? html`<tr><td>Every candidate, before evidence</td><td>—</td><td>odds ${c.shift < 0 ? "÷" : "×"} ${Math.exp(Math.abs(c.shift)).toFixed(2)}</td></tr>` : ""}
+    </tbody></table></div>${cv ? html`<p class="muted small">On decisions it wasn't fitted on, it predicted better than the defaults (log loss ${cv.calibrated} against ${cv.defaults}).</p>` : ""}` : "";
+  return html`<div class="card card-pad" style="margin-top:16px">
+    <div class="card-head"><div><h2>Candidate scoring</h2><p class="muted small">Person-search scores are adjusted to this workspace's own decisions (marked theirs or not theirs): each kind of evidence can count between half and one and a half times its default weight, only when that predicts decisions better than the defaults, and nothing is shared with other workspaces.</p></div>
+      <div style="display:flex;gap:8px"><button class="btn sm" data-act="calibration-fit">Adjust now</button>
+      <button class="btn sm ghost" data-act="calibration-toggle" data-enabled="${c.enabled ? "false" : "true"}">${c.enabled ? "Turn off" : "Turn on"}</button></div></div>
+    <p class="small">${status}</p>${weights}${measured}
   </div>`;
 }
 
@@ -1111,7 +1144,7 @@ function render() {
     ${apiCard()}
     ${brandingCard()}
     ${verifyCard()}
-    ${admin ? html`${platform ? usersCard() : ""}${platform ? scimCard() : ""}${platform ? integrityCard() : ""}${approvalsCard()}${accessCard()}${retentionCard()}${keysCard()}${auditCard()}${platform ? pluginsCard() : ""}`
+    ${admin ? html`${platform ? usersCard() : ""}${platform ? scimCard() : ""}${platform ? integrityCard() : ""}${approvalsCard()}${accessCard()}${retentionCard()}${scoringCard()}${keysCard()}${auditCard()}${platform ? pluginsCard() : ""}`
       : html`<div class="card" style="margin-top:16px">${empty("shield", "Administration", "API keys and the audit log are available to this workspace's administrators.")}</div>`}
   </div>`);
   buildSettingsIndex(root);

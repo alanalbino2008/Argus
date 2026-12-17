@@ -35,6 +35,13 @@ VERDICT_ORDER = {"likely": 0, "possible": 1, "weak": 2, "unlikely": 3}
 
 
 def as_dict(row: SubjectRow, *, candidates: bool = True) -> dict[str, Any]:
+    from argus.intel import calibration, scoring
+
+    with scoring.calibrated(calibration.current(row.workspace_id)):  # 1.226.0: the workspace's own calibration
+        return _as_dict(row, candidates=candidates)
+
+
+def _as_dict(row: SubjectRow, *, candidates: bool) -> dict[str, Any]:
     from argus.intel import subjects as S
 
     data = row.data or {}
@@ -124,7 +131,10 @@ class SubjectRepository:
                 return None, None
             data = copy.deepcopy(row.data or {})
             data.setdefault("candidates", {})
-            result = fn(row, data)
+            from argus.intel import calibration, scoring
+
+            with scoring.calibrated(calibration.current(row.workspace_id)):  # scores made here use it (1.226.0)
+                result = fn(row, data)
             if related is not None:
                 await related(s, row, result)
             row.data = data

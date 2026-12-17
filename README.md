@@ -824,6 +824,10 @@ the addresses published on a website) and it follows the money.
   console, `argus --scoring-check`). A simulated set is a release gate: v2 must keep 95% precision and 5%
   calibration error. v2 calls a candidate likely from 85
   ([`docs/explained/220-scoring-quality.md`](docs/explained/220-scoring-quality.md)).
+- **Calibration per workspace**: scoring v2's weights adjusted to each workspace's own decisions, within limits
+  (each kind between half and one and a half times its default), only when that predicts better on decisions it
+  wasn't fitted on, and never shared between workspaces. Administrators see and switch it in Settings
+  ([`docs/explained/221-scoring-calibration.md`](docs/explained/221-scoring-calibration.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

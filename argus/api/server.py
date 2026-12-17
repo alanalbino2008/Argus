@@ -443,6 +443,11 @@ async def lifespan(app: FastAPI):
 
         # 1.224.0: how many people share a name, held by every process that scores (scoring v2)
         names_task = asyncio.create_task(name_frequency.run_forever(db), name="name-frequencies")
+    from argus.intel import calibration as scoring_calibration
+
+    # 1.226.0: each workspace's calibration of scoring v2, held by every process that scores; fitted by the scheduler
+    calibration_task = asyncio.create_task(scoring_calibration.run_forever(db), name="scoring-calibrations")
+    start_loop(lambda: scoring_calibration.fit_forever(db), name="scoring-calibration-fit")
     dns_task = None
     if settings.dns_history:
         resolver.install(app.state.dns_history)
@@ -614,6 +619,8 @@ async def lifespan(app: FastAPI):
         await asyncio.gather(*pending, return_exceptions=True)
         paid_lookups.unbind(app.state.paid_lookups)  # its database is closed below
         local_registers.uninstall(app.state.registers)
+        calibration_task.cancel()
+        await asyncio.gather(calibration_task, return_exceptions=True)
         if names_task is not None:
             names_task.cancel()
             await asyncio.gather(names_task, return_exceptions=True)

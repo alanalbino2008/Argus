@@ -19,6 +19,10 @@ shown on a profile is about 200 times likelier for the person; a shared town abo
 * The **score** is the probability out of 100. "Likely" starts at 85 (1.225.0), where about 95 in 100 are right;
   "possible" at 40.
 
+* Each workspace can be **calibrated** from its own decisions (1.226.0, :mod:`argus.intel.calibration`): bounded
+  multipliers on each kind's weight and a shift of the prior, set for the duration of a call with
+  :func:`calibrated`.
+
 Every score explains itself: what moved it most (``drivers``) and what would change the verdict (``flips``).
 
 The reasons themselves are v1's sentences, unchanged: :func:`kind_of` reads which kind each one is, so v1 and v2
@@ -29,7 +33,10 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from typing import Any
 
 from argus.intel.name_frequency import namesakes
@@ -43,6 +50,34 @@ LIKELY, POSSIBLE = 85, 40
 PRIORS = {"verified": 0.60, "strong": 0.45, "probable": 0.25, "possible": 0.10}
 AGE_WEIGHTS = ((20, 0.25), (10, 0.5))  # (years, weight of mutable evidence)
 CLAMP = 0.99  # never certain either way (1-99): an analyst decides
+
+
+@dataclass(frozen=True)
+class Calibration:
+    """A workspace's adjustment of the default weights (1.226.0): ``weights`` multiply a kind's log ratio, ``shift``
+    is added to every candidate's log-odds. ``id`` changes whenever they do, so scores made before are redone."""
+
+    id: str
+    weights: dict[str, float] = field(default_factory=dict)
+    shift: float = 0.0
+    decisions: int = 0
+
+
+_calibration: ContextVar[Calibration | None] = ContextVar("argus_scoring_calibration", default=None)
+
+
+@contextmanager
+def calibrated(calibration: Calibration | None) -> Iterator[None]:
+    """Score with a workspace's calibration (``None``: the defaults) inside the block."""
+    token = _calibration.set(calibration)
+    try:
+        yield
+    finally:
+        _calibration.reset(token)
+
+
+def current_calibration() -> Calibration | None:
+    return _calibration.get()
 
 
 @dataclass(frozen=True)
@@ -225,29 +260,48 @@ def evaluate(agree: list[str], conflict: list[str], *, grade: str | None, record
     """The v2 score of a candidate from its reasons.
 
     ``grade``: how it was found (the prior); ``record_years``: the age of the register entry it is, for its mutable
-    evidence; ``weights``: per-kind multipliers of the log ratio (a workspace's calibration, 1.226.0), 1 when absent.
+    evidence; ``weights``: per-kind multipliers of the log ratio, 1 when absent. Without ``weights``, the workspace
+    calibration set with :func:`calibrated` applies (1.226.0).
     Returns ``score`` (0-100), ``verdict``, ``probability`` and ``explain`` (drivers and flips)."""
+    cal = current_calibration() if weights is None else None
+    if cal is not None:
+        return evaluate_evidence(evidence(agree, conflict), grade=grade, record_years=record_years,
+                                 weights=cal.weights, shift=cal.shift,
+                                 calibration={"id": cal.id, "decisions": cal.decisions})  # fmt: skip
     return evaluate_evidence(evidence(agree, conflict), grade=grade, record_years=record_years, weights=weights)
 
 
-def evaluate_evidence(items: list[dict[str, Any]], *, grade: str | None, record_years: int | None = None,
-                      weights: dict[str, float] | None = None) -> dict[str, Any]:  # fmt: skip
-    """:func:`evaluate` for evidence already read (``kind``, ``ratio``, ``against``, and ``reason``/``note`` for the
-    explanation): what a labelled set (:mod:`argus.intel.scoring_quality`) holds."""
-    prior = PRIORS.get(grade or "probable", PRIORS["probable"])
+def chosen(items: list[dict[str, Any]], *, record_years: int | None = None,
+           weights: dict[str, float] | None = None) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """The evidence that counts: for each group, its strongest piece (``kind``, ``log_ratio`` after weights and
+    record age, ``base``: the log ratio before weights, ``against``, ``reason``, ``note``)."""
     aged = age_weight(record_years)
     best: dict[str, dict[str, Any]] = {}  # group -> its strongest piece of evidence
     for item in items:
         kind = item["kind"] if item["kind"] in KINDS else ("other_conflict" if item.get("against") else "other")
         spec = KINDS[kind]
-        log_ratio = math.log(max(1e-6, float(item.get("ratio") or spec.ratio))) * (weights or {}).get(kind, 1.0)
+        base = math.log(max(1e-6, float(item.get("ratio") or spec.ratio)))
         if spec.group in _MUTABLE_GROUPS:
-            log_ratio *= aged
+            base *= aged
+        log_ratio = base * (weights or {}).get(kind, 1.0)
         current = best.get(spec.group)
         if current is None or abs(log_ratio) > abs(current["log_ratio"]):
             best[spec.group] = {"reason": item.get("reason") or spec.label, "kind": kind, "log_ratio": log_ratio,
-                                "against": bool(item.get("against")), "note": item.get("note") or ""}  # fmt: skip
-    logit = _logit(prior) + sum(e["log_ratio"] for e in best.values())
+                                "base": base, "against": bool(item.get("against")),
+                                "note": item.get("note") or ""}  # fmt: skip
+    return best
+
+
+def evaluate_evidence(items: list[dict[str, Any]], *, grade: str | None, record_years: int | None = None,
+                      weights: dict[str, float] | None = None, shift: float = 0.0,
+                      calibration: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
+    """:func:`evaluate` for evidence already read (``kind``, ``ratio``, ``against``, and ``reason``/``note`` for the
+    explanation): what a labelled set (:mod:`argus.intel.scoring_quality`) holds. ``shift`` is added to the
+    log-odds (a calibration's); ``calibration`` is noted in the explanation."""
+    prior = PRIORS.get(grade or "probable", PRIORS["probable"])
+    aged = age_weight(record_years)
+    best = chosen(items, record_years=record_years, weights=weights)
+    logit = _logit(prior) + shift + sum(e["log_ratio"] for e in best.values())
     probability = min(CLAMP, max(1 - CLAMP, _prob(logit)))
     points = round(probability * 100)
     has_agree = any(not e["against"] for e in best.values())
@@ -276,12 +330,18 @@ def evaluate_evidence(items: list[dict[str, Any]], *, grade: str | None, record_
                 for e in drivers
             ],
             "counted_once": sorted({str(i.get("reason") or "") for i in items} - {e["reason"] for e in drivers} - {""}),
-            "flips": flips(logit, verdict, best, has_conflict),
+            "flips": flips(logit, verdict, best, has_conflict, weights),
+            **({"calibration": calibration} if calibration else {}),
         },
     }
 
 
-def flips(logit: float, verdict: str, best: dict[str, dict[str, Any]], has_conflict: bool) -> list[dict[str, Any]]:
+def _weighted(kind: Kind, weights: dict[str, float] | None) -> float:
+    return math.log(kind.ratio) * (weights or {}).get(kind.key, 1.0)
+
+
+def flips(logit: float, verdict: str, best: dict[str, dict[str, Any]], has_conflict: bool,
+          weights: dict[str, float] | None = None) -> list[dict[str, Any]]:  # fmt: skip
     """What would change the verdict, smallest step first: for a candidate not yet likely, the evidence not yet seen
     that would make it likely on its own (the weakest that would do); for a likely one, the conflicts that would drop
     it below likely (the mildest first)."""
@@ -291,7 +351,7 @@ def flips(logit: float, verdict: str, best: dict[str, dict[str, Any]], has_confl
                            key=lambda k: -k.ratio):  # fmt: skip
             if kind.group in best or OPPOSITE.get(kind.group) in best:
                 continue
-            after = round(min(CLAMP, max(1 - CLAMP, _prob(logit + math.log(kind.ratio)))) * 100)
+            after = round(min(CLAMP, max(1 - CLAMP, _prob(logit + _weighted(kind, weights)))) * 100)
             if after < LIKELY:
                 out.append({"kind": kind.key, "label": kind.label, "score": after,
                             "verdict": verdict_of(after, True, True)})  # fmt: skip
@@ -299,7 +359,7 @@ def flips(logit: float, verdict: str, best: dict[str, dict[str, Any]], has_confl
     for kind in sorted((k for k in KINDS.values() if k.ratio > 1 and k.key != "other"), key=lambda k: k.ratio):
         if kind.group in best or OPPOSITE.get(kind.group) in best:
             continue
-        after = round(min(CLAMP, max(1 - CLAMP, _prob(logit + math.log(kind.ratio)))) * 100)
+        after = round(min(CLAMP, max(1 - CLAMP, _prob(logit + _weighted(kind, weights)))) * 100)
         if after >= LIKELY and verdict_of(after, has_conflict, True) == "likely":
             out.append({"kind": kind.key, "label": kind.label, "score": after, "verdict": "likely"})
     return out[:3]

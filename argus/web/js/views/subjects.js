@@ -191,7 +191,7 @@ function explainBlock(c) {
     ? `Would drop to ${flips[0].verdict} (${flips[0].score}) with ${flips.map((f) => f.label).join(", or ")}.`
     : `Would be likely (${flips[0].score}+) with ${flips.map((f) => f.label).join(", or ")}.`) : "";
   return html`<div class="cand-why">${drivers}${once}${caveats}</div>
-    <div class="cand-sub">${Math.round((c.probability ?? 0) * 100)}% likely theirs, from ${Math.round(x.prior * 100)}% for how it was found (${x.grade})${x.record_weight ? `; a record this old counts its town, employer and phone at ${x.record_weight * 100}%` : ""}.${next ? ` ${next}` : ""}</div>`;
+    <div class="cand-sub">${Math.round((c.probability ?? 0) * 100)}% likely theirs, from ${Math.round(x.prior * 100)}% for how it was found (${x.grade})${x.record_weight ? `; a record this old counts its town, employer and phone at ${x.record_weight * 100}%` : ""}.${x.calibration ? ` Weights adjusted to this workspace's ${x.calibration.decisions} decisions.` : ""}${next ? ` ${next}` : ""}</div>`;
 }
 
 function candidateRow(c) {
