@@ -82,6 +82,9 @@ data:
   {{- with .Values.registers.geonamesFiles }}
   ARGUS_GEONAMES_FILES: {{ . | quote }}
   {{- end }}
+  {{- with .Values.registers.nameFiles }}
+  ARGUS_NAME_FILES: {{ . | quote }}
+  {{- end }}
   {{- with .Values.ctFollower.contact }}
   ARGUS_CT_CONTACT: {{ . | quote }}
   {{- end }}

@@ -11,6 +11,9 @@ down. The registers also publish everything as free bulk files. Argus imports th
 * **GeoNames** (``geonames``, 1.219.0): towns and their names in other languages, for
   :mod:`argus.intel.gazetteer`. CC BY 4.0. Only ever imported from files the operator saved: GeoNames' robots.txt
   asks robots not to fetch its downloads.
+* **Name frequencies** (``names``, 1.224.0): how many people share a surname (US Census Bureau, 2010) and a first
+  name (US Social Security Administration), for :mod:`argus.intel.name_frequency`. Public domain. The first-name
+  file is only ever imported from a saved copy: ssa.gov refuses automated requests.
 
 Each import is compared with the last: records added, changed (with the fields before and after) and removed
 are kept as changes, so "when did this company's registered office move?" has an answer. A file with far fewer
@@ -74,9 +77,17 @@ REGISTERS: dict[str, dict[str, str]] = {
                  "url": "https://www.geonames.org/", "setting": "geonames"},
     "geonames_names": {"title": "GeoNames place names in other languages", "publisher": "GeoNames",
                        "licence": "CC BY 4.0", "url": "https://www.geonames.org/", "setting": "geonames"},
+    "census_surnames": {"title": "US surnames (2010 Census)", "publisher": "US Census Bureau",
+                        "licence": "Public domain",
+                        "url": "https://www.census.gov/topics/population/genealogy/data/2010_surnames.html",
+                        "setting": "names"},
+    "ssa_names": {"title": "US first names (Social Security card applications)",
+                  "publisher": "US Social Security Administration", "licence": "Public domain",
+                  "url": "https://www.ssa.gov/oact/babynames/limits.html", "setting": "names"},
 }  # fmt: skip
-SETTING_NAMES = {"gleif", "companies_house", "psc", "sec", "geonames"}
+SETTING_NAMES = {"gleif", "companies_house", "psc", "sec", "geonames", "names"}
 PLACES = ("geonames", "geonames_names")
+NAMES = ("census_surnames", "ssa_names")  # 1.224.0: how many people share a name, for scoring v2
 # Never downloaded: GeoNames' robots.txt asks robots not to fetch its downloads, so the operator saves the files.
 FOLDER_ONLY = {
     "geonames": "GeoNames asks robots not to fetch its downloads: save cities1000.zip (or cities500, cities5000, "
@@ -84,6 +95,9 @@ FOLDER_ONLY = {
                 "the folder in ARGUS_GEONAMES_FILES",
 }  # fmt: skip
 FOLDER_ONLY["geonames_names"] = FOLDER_ONLY["geonames"]
+# ssa.gov refuses automated requests (even for its robots.txt): the operator saves the national file.
+FOLDER_ONLY["ssa_names"] = ("ssa.gov refuses automated requests: save the national data file (names.zip) from "
+                            "https://www.ssa.gov/oact/babynames/limits.html into the folder in ARGUS_NAME_FILES")  # fmt: skip
 
 
 @dataclass
@@ -368,10 +382,60 @@ def parse_geonames_names(paths: list[Path]) -> Iterator[Rec]:
                 break
 
 
+def _named_members(paths: list[Path], pattern: str) -> Iterator[tuple[str, io.TextIOWrapper]]:
+    """(file name, text) for each file whose name matches ``pattern``, inside zip files or saved loose."""
+    wanted = re.compile(pattern, re.IGNORECASE)
+    for path in sorted(paths):
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as book:
+                for info in sorted(book.infolist(), key=lambda i: i.filename):
+                    base = info.filename.rsplit("/", 1)[-1]
+                    if wanted.fullmatch(base):
+                        with book.open(info) as raw:
+                            yield base, io.TextIOWrapper(raw, encoding="utf-8-sig", newline="", errors="replace")
+        elif wanted.fullmatch(path.name):
+            with path.open("rb") as raw:
+                yield path.name, io.TextIOWrapper(raw, encoding="utf-8-sig", newline="", errors="replace")
+
+
+def parse_census_surnames(paths: list[Path]) -> Iterator[Rec]:
+    """Names_2010Census.csv: every surname at least 100 people gave in the 2010 Census, with how many did."""
+    for _, text in _named_members(paths, r"names_\d{4}census\.csv"):
+        for row in csv.DictReader(text):
+            name, count = (row.get("name") or "").strip(), (row.get("count") or "").strip()
+            if not name or not count.isdigit() or name.upper() == "ALL OTHER NAMES":
+                continue
+            per = (row.get("prop100k") or "").strip()
+            yield Rec(name.lower(), name.title(), _clean({"count": int(count), "rank": int(row.get("rank") or 0),
+                                                         "per_100k": float(per) if per else None}), person=True)  # fmt: skip
+
+
+def parse_ssa_names(paths: list[Path]) -> Iterator[Rec]:
+    """The national file's yobYYYY.txt ("Mary,F,7065"): each first name given to at least 5 babies of one sex in
+    a year, summed over every year, with the first and last year it was given."""
+    totals: dict[str, dict[str, Any]] = {}
+    for base, text in _named_members(paths, r"yob\d{4}\.txt"):
+        year = int(base[3:7])
+        for row in csv.reader(text):
+            if len(row) < 3 or not row[2].strip().isdigit():
+                continue
+            name, sex, count = row[0].strip(), row[1].strip().upper(), int(row[2])
+            if not name:
+                continue
+            entry = totals.setdefault(name.lower(), {"name": name, "count": 0, "female": 0, "male": 0,
+                                                     "from": year, "to": year})  # fmt: skip
+            entry["count"] += count
+            entry["female" if sex == "F" else "male"] += count
+            entry["from"], entry["to"] = min(entry["from"], year), max(entry["to"], year)
+    for key in sorted(totals):
+        entry = totals[key]
+        yield Rec(key, entry.pop("name"), entry, person=True)
+
+
 PARSERS: dict[str, Callable[[list[Path]], Iterator[Rec]]] = {
     "gleif": parse_gleif, "gleif_parents": parse_gleif_parents, "companies_house": parse_companies_house,
     "companies_house_psc": parse_psc, "sec": parse_sec, "geonames": parse_geonames,
-    "geonames_names": parse_geonames_names,
+    "geonames_names": parse_geonames_names, "census_surnames": parse_census_surnames, "ssa_names": parse_ssa_names,
 }  # fmt: skip
 # Saved copies in ARGUS_REGISTER_FILES, by register.
 SAVED = {
@@ -382,6 +446,9 @@ SAVED = {
     "sec": ("company_tickers*.json",),
     "geonames": ("cities*.zip", "cities*.txt", "admin1CodesASCII.txt"),
     "geonames_names": ("cities*.zip", "cities*.txt", "admin1CodesASCII.txt"),
+    # Both publishers call their file names.zip: each parser reads only its own files inside.
+    "census_surnames": ("Names_*Census.csv", "*urnames*.zip", "names.zip"),
+    "ssa_names": ("yob*.txt", "names.zip", "*babynames*.zip"),
 }
 
 
@@ -708,12 +775,27 @@ class RegisterStore:
             return [(f"{base}/{prefix}{found[-1]}.zip", found[-1])]
         if register == "sec":
             return [(s.sec_tickers_url, "")]
+        if register == "census_surnames":
+            return [
+                (s.census_surnames_url, s.census_surnames_url)
+            ]  # published once a decade: its address is its version
         raise ValueError(register)
 
     def _folder(self, register: str) -> str | None:
         if register in PLACES:
             return getattr(self.settings, "geonames_files", None) or self.settings.register_files
+        if register in NAMES:
+            folder = getattr(self.settings, "name_files", None) or self.settings.register_files
+            if register == "census_surnames" and folder and not self._saved_in(folder, register):
+                return None  # not saved there: downloaded (the Census Bureau's site allows it)
+            return folder
         return self.settings.register_files
+
+    def _saved_in(self, folder: str, register: str) -> bool:
+        files = [p for pattern in SAVED[register] for p in Path(folder).glob(pattern) if p.is_file()]
+        if register != "census_surnames":
+            return bool(files)
+        return any(any(True for _ in _named_members([p], r"names_\d{4}census\.csv")) for p in files)
 
     def _saved(self, register: str) -> list[Path]:
         folder = Path(self._folder(register) or ".")

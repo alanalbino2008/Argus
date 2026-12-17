@@ -271,13 +271,16 @@ scoring:
   version: v1   # v1 | v2
 
 # 1.218.0: local copies of open registers, imported by the scheduler and compared at each refresh. A list of
-# gleif, companies_house, psc, sec. In the database: gleif about 3 GB, companies_house 5 GB, psc 10 GB; sec needs
+# gleif, companies_house, psc, sec, geonames, names. In the database: gleif about 3 GB, companies_house 5 GB, psc 10 GB; sec needs
 # config.secUserAgent. Downloads wait in downloadDir (default: the pod's temp folder; give it room: up to 2.5 GB).
 # 1.219.0: geonames (towns, for matching places across languages) is never downloaded: GeoNames' robots.txt asks
 # robots not to. Save cities1000.zip and admin1CodesASCII.txt into a volume and give its path as geonamesFiles.
+# 1.224.0: names (how many people share a surname and a first name, for scoring v2). The Census surname file is
+# downloaded; ssa.gov refuses automated requests, so save its national names.zip into a volume as nameFiles.
 registers:
   enabled: []
   geonamesFiles: ""
+  nameFiles: ""
   refreshDays: 7
   changesKeepDays: 730
   downloadDir: ""

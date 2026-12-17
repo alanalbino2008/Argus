@@ -546,6 +546,12 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Name rarity (1.224.0).** Optional. Add `names` to `ARGUS_REGISTERS` (Helm: `registers.enabled`): the scheduler
+downloads the Census surname file (13 MB) once. For first names, save `names.zip` from
+https://www.ssa.gov/oact/babynames/limits.html into a folder and set `ARGUS_NAME_FILES` (Helm:
+`registers.nameFiles`); Argus never fetches it, as ssa.gov refuses automated requests. Each process holds the
+counts in about 4 MB of memory. Only scoring v2 uses them.
+
 **Scoring v2 (1.223.0).** Off by default. `ARGUS_SCORING=v2` (Helm: `scoring.version: v2`) switches the person
 search to evidence-weighted scores with explanations. Open candidates are rescored when they are next shown, and
 setting it back to `v1` restores the old scores the same way. Expect fewer "likely" verdicts from a shared town or

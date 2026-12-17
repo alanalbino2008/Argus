@@ -437,6 +437,12 @@ async def lifespan(app: FastAPI):
         await app.state.registers.refresh_ready()
         local_registers.install(app.state.registers)
         start_loop(lambda: app.state.registers.run_forever(), name="register-imports")
+    names_task = None
+    if any(r in app.state.registers.enabled for r in ("census_surnames", "ssa_names")):
+        from argus.intel import name_frequency
+
+        # 1.224.0: how many people share a name, held by every process that scores (scoring v2)
+        names_task = asyncio.create_task(name_frequency.run_forever(db), name="name-frequencies")
     dns_task = None
     if settings.dns_history:
         resolver.install(app.state.dns_history)
@@ -611,6 +617,9 @@ async def lifespan(app: FastAPI):
         if dns_task is not None:
             dns_task.cancel()
             await asyncio.gather(dns_task, return_exceptions=True)
+        if names_task is not None:
+            names_task.cancel()
+            await asyncio.gather(names_task, return_exceptions=True)
             resolver.uninstall(app.state.dns_history)
             try:
                 await app.state.dns_history.flush()  # what the last scans saw

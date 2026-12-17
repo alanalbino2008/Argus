@@ -590,8 +590,8 @@ class Settings(BaseSettings):
     registers: str = Field(
         default="",
         description="Local copies of open registers to import and keep current, comma-separated: gleif, "
-        "companies_house, psc, sec, geonames ('' = none). In the database: GLEIF about 3 GB, Companies House 5 GB, "
-        "PSC 10 GB, GeoNames (cities1000) about 0.5 GB",
+        "companies_house, psc, sec, geonames, names ('' = none). In the database: GLEIF about 3 GB, Companies House "
+        "5 GB, PSC 10 GB, GeoNames (cities1000) about 0.5 GB, names (US surname and first-name counts) about 0.1 GB",
     )
     geonames_files: str | None = Field(
         default=None,
@@ -599,6 +599,15 @@ class Settings(BaseSettings):
         "Argus never downloads them, as GeoNames asks robots not to. Default: ARGUS_REGISTER_FILES",
     )
     register_refresh_days: int = Field(default=7, ge=1, le=90, description="Days between register imports")
+    name_files: str | None = Field(
+        default=None,
+        description="The folder holding the Social Security first-name file you saved (names.zip): Argus never "
+        "downloads it, as ssa.gov refuses automated requests. Default: ARGUS_REGISTER_FILES",
+    )
+    census_surnames_url: str = Field(
+        default="https://www2.census.gov/topics/genealogy/2010surnames/names.zip",
+        description="The US Census Bureau's surname file (every surname shared by 100 people or more)",
+    )
     register_files: str | None = Field(
         default=None,
         description="A folder of saved register files to import instead of downloading (offline installs)",

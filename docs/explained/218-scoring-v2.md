@@ -85,7 +85,7 @@ counted. Rescoring now keeps it, in both versions.
 ## What comes next
 
 - 1.224.0: name rarity from public name-frequency files (US Census surnames, US Social Security first names), so
-  "the same name" is weighed by how many people share it, not just by a short list.
+  "the same name" is weighed by how many people share it, not just by a short list ([219](219-name-rarity.md)).
 - 1.225.0: a labelled test set and measures of how well scores match decisions (precision of "likely",
   calibration error), as a release gate and per workspace.
 - 1.226.0: each workspace's weights adjusted, within limits, from its own confirm and reject decisions.

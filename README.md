@@ -815,6 +815,10 @@ the addresses published on a website) and it follows the money.
   known email address far more than a shared town), common names count for less, and evidence that says the same
   thing counts once. Every score shows each reason's strength and the smallest step that would change the verdict
   ([`docs/explained/218-scoring-v2.md`](docs/explained/218-scoring-v2.md)).
+- **Name rarity**: with `names` in `ARGUS_REGISTERS`, scoring v2 estimates how many people in the US share a full
+  name from the Census surname and Social Security first-name counts (both public domain), so the same rare name
+  counts more than the same "John Smith"
+  ([`docs/explained/219-name-rarity.md`](docs/explained/219-name-rarity.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

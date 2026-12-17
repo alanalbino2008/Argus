@@ -31,6 +31,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from argus.intel.name_frequency import namesakes
 from argus.intel.names import commonness
 
 LIKELY, POSSIBLE = 70, 40
@@ -139,14 +140,33 @@ def kind_of(reason: str, *, against: bool = False) -> str:
     return "other_conflict" if against else "other"
 
 
+# 1.224.0: by about how many people in the US share the full name (:mod:`argus.intel.name_frequency`).
+NAMESAKE_RATIOS = ((10_000, 1.3), (1_000, 2.0), (100, 3.0), (10, 4.5), (0, 6.0))
+
+
+def name_ratio(name: str) -> tuple[float, str]:
+    """How much "the same name" counts, and why: by its namesakes when the name-frequency files are loaded and
+    know both parts of it, else by the built-in list of common names."""
+    people = namesakes(name)
+    if people is not None:
+        ratio = next(r for at, r in NAMESAKE_RATIOS if people >= at)
+        about = f"about {people:,} people in the US" if people >= 10 else "fewer than 10 people in the US"
+        return ratio, f"{about} have this name (US Census Bureau and Social Security counts)"
+    how = commonness(name)
+    return NAME_RATIOS.get(how, NAME_RATIOS[""]), (f"a {how} name" if how else "")
+
+
 def ratio_of(kind: str, reason: str) -> float:
     """A reason's likelihood ratio: its kind's, or for a name, by how common the name is."""
+    return explained_ratio(kind, reason)[0]
+
+
+def explained_ratio(kind: str, reason: str) -> tuple[float, str]:
     if kind in ("name", "name_history"):
         found = _NAME.search(reason)
-        how = commonness(found.group(1)) if found else ""
-        base = NAME_RATIOS.get(how, NAME_RATIOS[""])
-        return base if kind == "name" else min(base, KINDS["name_history"].ratio)
-    return KINDS[kind].ratio
+        base, note = name_ratio(found.group(1)) if found else (NAME_RATIOS[""], "")
+        return (base if kind == "name" else min(base, KINDS["name_history"].ratio)), note
+    return KINDS[kind].ratio, ""
 
 
 def _logit(p: float) -> float:
@@ -199,12 +219,14 @@ def evaluate(agree: list[str], conflict: list[str], *, grade: str | None, record
     for reason, against in [*((r, False) for r in agree), *((r, True) for r in conflict)]:
         kind = kind_of(reason, against=against)
         spec = KINDS[kind]
-        log_ratio = math.log(ratio_of(kind, reason)) * (weights or {}).get(kind, 1.0)
+        ratio, note = explained_ratio(kind, reason)
+        log_ratio = math.log(ratio) * (weights or {}).get(kind, 1.0)
         if spec.group in _MUTABLE_GROUPS:
             log_ratio *= aged
         current = best.get(spec.group)
         if current is None or abs(log_ratio) > abs(current["log_ratio"]):
-            best[spec.group] = {"reason": reason, "kind": kind, "log_ratio": log_ratio, "against": against}
+            best[spec.group] = {"reason": reason, "kind": kind, "log_ratio": log_ratio, "against": against,
+                                "note": note}  # fmt: skip
     logit = _logit(prior) + sum(e["log_ratio"] for e in best.values())
     probability = min(CLAMP, max(1 - CLAMP, _prob(logit)))
     points = round(probability * 100)
@@ -229,6 +251,7 @@ def evaluate(agree: list[str], conflict: list[str], *, grade: str | None, record
                     "factor": round(math.exp(e["log_ratio"]), 2),
                     "strength": _strength(math.exp(e["log_ratio"])),
                     "against": e["against"],
+                    **({"note": e["note"]} if e["note"] else {}),
                 }
                 for e in drivers
             ],

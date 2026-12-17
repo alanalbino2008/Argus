@@ -217,3 +217,4 @@ designed that way, and how it was tested. Newest last.
 | 216 | [Cost per search](216-cost-per-search.md) |
 | 217 | [Subdomains when crt.sh is down](217-subdomains-without-crtsh.md) |
 | 218 | [Scoring v2: each kind of evidence weighed by how strongly it points to one person](218-scoring-v2.md) |
+| 219 | [Name rarity: how many people share a name](219-name-rarity.md) |

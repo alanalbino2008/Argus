@@ -183,7 +183,7 @@ const STRENGTH = { decisive: "decisive", strong: "strong", moderate: "moderate",
 // Scoring v2 (1.223.0): each reason with how strongly it counts, and what would change the verdict.
 function explainBlock(c) {
   const x = c.explain;
-  const drivers = (x.drivers || []).map((d) => html`<span class="why ${d.against ? "conflict" : "agree"}" title="${d.against ? "Against" : "For"}: odds ×${d.factor}">${ico(d.against ? "alert" : "check")}${d.reason} <small>(${STRENGTH[d.strength] || d.strength}${d.against ? ", against" : ""})</small></span>`);
+  const drivers = (x.drivers || []).map((d) => html`<span class="why ${d.against ? "conflict" : "agree"}" title="${d.against ? "Against" : "For"}: odds ×${d.factor}">${ico(d.against ? "alert" : "check")}${d.reason} <small>(${STRENGTH[d.strength] || d.strength}${d.against ? ", against" : ""}${d.note ? `: ${d.note}` : ""})</small></span>`);
   const once = (x.counted_once || []).map((r) => html`<span class="why" title="Says the same as a stronger reason, so it counts once">${ico("check")}${r} <small>(counted once)</small></span>`);
   const caveats = (c.caveats || []).map((a) => html`<span class="why">${ico("history")}${a}</span>`);
   const flips = x.flips || [];

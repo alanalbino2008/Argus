@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.224.0] — Name rarity
+
+### Added
+- **Name frequencies as local copies** (`names` in `ARGUS_REGISTERS`): US surnames from the 2010 Census (US Census
+  Bureau, downloaded once from `ARGUS_CENSUS_SURNAMES_URL`) and US first names (Social Security Administration,
+  only read from a saved `names.zip` in `ARGUS_NAME_FILES`: ssa.gov refuses automated requests). Both public
+  domain, listed with their publisher and licence in the owner console.
+- **`argus/intel/name_frequency.py`:** every process holds both counts as sorted 8-byte hashes (about 2.6 MB for
+  the surnames) and estimates how many people in the US share a full name.
+- **Scoring v2** weighs "the same name" by those namesakes (1.3 for 10,000 or more, up to 6 for fewer than 10),
+  with the estimate and its source in the explanation. Names the files don't know fall back to the built-in list.
+- Helm: `registers.nameFiles`.
+
 ## [1.223.0] — Scoring v2
 
 ### Added
