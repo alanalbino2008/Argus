@@ -281,6 +281,15 @@ FIELDS: list[Setting] = [
         choices=("low", "medium", "high", "xhigh", "max"),
     ),
     Setting(
+        "ai_default",
+        "ai",
+        "AI in workspaces that haven't chosen",
+        "Off makes the AI analyst opt-in: each workspace's administrators turn it on (Settings → Workspace → AI "
+        "analyst), and can set a monthly budget. Workspaces that have chosen keep their choice.",
+        "choice",
+        choices=("off", "on"),
+    ),
+    Setting(
         "analyst_cache",
         "ai",
         "Keep the case material cached",

@@ -384,6 +384,19 @@ def require(role: Role):
     return checker
 
 
+async def ai_gate(request: Request, ws: WorkspaceContext, resource: str, summary: str) -> None:
+    """Before anything is sent to the AI analyst (1.229.0): AI must be on in this workspace and within its monthly
+    budget (403 or 429), and a workspace that protects ``ai.send`` needs a second administrator's approval (202)."""
+    from argus.accounts import ai_billing
+    from argus.intel.analyst import AnalystError
+
+    try:
+        await ai_billing.allowed(request.app, ws.id)
+    except AnalystError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    await require_approval(request, ws, "ai.send", resource, summary)
+
+
 async def require_approval(
     request: Request, ws: WorkspaceContext, action: str, resource: str, summary: str
 ) -> str | None:

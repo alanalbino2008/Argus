@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.229.0] — AI controls per workspace
+
+### Added
+- **AI is opt-in per workspace** (Settings → Workspace → AI analyst; `GET`/`PUT /api/ai/policy`, administrators
+  change it, audited as `ai.policy`). Off, every AI request is refused with 403 and nothing is sent.
+- **A monthly AI budget** in US dollars at list prices: once this month's spend reaches it, requests are refused
+  with 429 until the 1st or until it is raised.
+- **Two-person approval for AI**: the new `ai.send` action makes every AI request (analyst tasks, verification,
+  reading an account, dossiers) need another administrator's approval.
+- `ARGUS_AI_DEFAULT` (`off` default, `on`; owner console → AI analyst): what workspaces that never chose get.
+- `GET /api/analyst` includes `enabled`, `monthly_budget_usd`, `spent_usd`, `budget_left_usd` and `approval`.
+
+### Changed
+- Migration 0066: workspaces that have used the AI analyst keep it on; others start with it off.
+- A playbook's AI briefing is skipped, with the reason, when AI is off, over budget or needs approval.
+- The analyst tab, person search and playbooks say when AI is off here and where to turn it on.
+
 ## [1.228.0] — Verifying AI drafts
 
 ### Added

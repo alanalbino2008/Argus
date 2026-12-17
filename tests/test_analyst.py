@@ -279,7 +279,8 @@ def test_a_case_is_briefed_and_its_evidence_mined(analyst_client, claude):
     c = analyst_client
     assert c.get("/api/analyst").json() | {"credits": None} == {
         "available": True, "via": "own_key", "model": "claude-chosen-test", "effort": "high",
-        "max_characters": 400_000, "credits": None, "charged": False}  # fmt: skip
+        "max_characters": 400_000, "credits": None, "charged": False, "enabled": True, "monthly_budget_usd": None,
+        "spent_usd": 0.0, "budget_left_usd": None, "approval": False}  # fmt: skip
     case = new_case(c).json()
     c.post(f"/api/cases/{case['id']}/items", json={"kind": "note", "title": "Tip", "body": "A donor called."})
     ev = c.post(f"/api/cases/{case['id']}/uploads", files={"file": ("minutes.txt", DOC.encode(), "text/plain")}).json()

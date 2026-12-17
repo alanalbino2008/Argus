@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from argus.storage.db import AiUsageRow, Database
+from argus.storage.db import AiUsageRow, Database, WorkspaceAiRow
 
 
 def _month_start(now: datetime | None = None) -> datetime:
@@ -52,3 +52,36 @@ class AiUsageRepository:
         return {"since": since.isoformat(), **shape(total),
                 "by_task": {r[0]: shape(r[1:]) for r in tasks}, "by_model": {r[0]: shape(r[1:]) for r in models},
                 "top_workspaces": [{"workspace_id": r[0], **shape(r[1:])} for r in top]}  # fmt: skip
+
+
+class AiPolicyRepository:
+    """Whether each workspace uses AI, and its monthly budget (1.229.0). A workspace with no row follows the
+    server's default (``ARGUS_AI_DEFAULT``, off unless set)."""
+
+    def __init__(self, db: Database, settings: Any = None):
+        self.db, self.settings = db, settings  # read on every call: the owner console can change the default
+
+    @property
+    def default_on(self) -> bool:
+        return str(getattr(self.settings, "ai_default", "off")) == "on"
+
+    async def get(self, workspace_id: str) -> dict[str, Any]:
+        async with self.db.session() as s:
+            row = await s.get(WorkspaceAiRow, workspace_id)
+        if row is None:
+            return {"enabled": self.default_on, "monthly_budget_usd": None, "updated_at": None, "updated_by": None,
+                    "default": True}  # fmt: skip
+        return {"enabled": bool(row.enabled), "monthly_budget_usd": row.monthly_budget_usd,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None, "updated_by": row.updated_by,
+                "default": False}  # fmt: skip
+
+    async def set(self, workspace_id: str, *, enabled: bool, monthly_budget_usd: float | None,
+                  by: str) -> dict[str, Any]:  # fmt: skip
+        async with self.db.session() as s, s.begin():
+            row = await s.get(WorkspaceAiRow, workspace_id)
+            if row is None:
+                row = WorkspaceAiRow(workspace_id=workspace_id)
+                s.add(row)
+            row.enabled, row.monthly_budget_usd = enabled, monthly_budget_usd
+            row.updated_at, row.updated_by = datetime.now(UTC), by[:128]
+        return await self.get(workspace_id)

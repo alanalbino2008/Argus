@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from argus.accounts import ai_billing, connect_client
 from argus.api.case_routes import _case
-from argus.api.deps import WorkspaceContext, audit, in_workspace
+from argus.api.deps import WorkspaceContext, ai_gate, audit, in_workspace
 from argus.intel import grounding
 from argus.intel.analyst import AnalystError, Material, base_credits, build_material, check, document_text, price
 from argus.intel.relationships import redact_protected
@@ -29,6 +29,7 @@ from argus.security.ratelimit import SlidingWindowLimiter
 router = APIRouter(prefix="/api", tags=["analyst"])
 VIEWER = Depends(in_workspace(Role.VIEWER))
 ANALYST = Depends(in_workspace(Role.ANALYST))
+ADMIN = Depends(in_workspace(Role.ADMIN))
 _limiter = SlidingWindowLimiter(limit=6, window=60, name="analyst")
 Task = Literal["brief", "extract", "report"]
 PreviewTask = Literal["brief", "extract", "report", "verify"]
@@ -48,10 +49,15 @@ async def _status(request: Request, workspace_id: str) -> dict[str, Any]:
     settings = request.app.state.settings
     via = connect_client.ai_access()
     charged = await ai_billing.billed_account(request.app, workspace_id) is not None
+    policy = await ai_billing.policy(request.app, workspace_id)
     return {
         "available": via is not None, "via": via, "model": settings.analyst_model or "newest Claude Opus",
         "effort": settings.analyst_effort, "max_characters": settings.analyst_max_chars,
         "credits": base_credits() if charged else None, "charged": charged,
+        # 1.229.0: AI is opt-in per workspace, within a monthly budget, and may need a second administrator
+        "enabled": policy["enabled"], "monthly_budget_usd": policy["monthly_budget_usd"],
+        "spent_usd": policy["spent_usd"], "budget_left_usd": policy["budget_left_usd"],
+        "approval": await request.app.state.approvals.protects(workspace_id, "ai.send"),
     }  # fmt: skip
 
 
@@ -59,6 +65,33 @@ async def _status(request: Request, workspace_id: str) -> dict[str, Any]:
 async def analyst_status(request: Request, ws: WorkspaceContext = VIEWER):
     """Whether the AI analyst can be used here, and how it is reached."""
     return await _status(request, ws.id)
+
+
+class AiPolicy(BaseModel):
+    enabled: bool = Field(description="Whether this workspace may send material to the AI analyst")
+    monthly_budget_usd: float | None = Field(
+        default=None, ge=0, le=1_000_000, description="Most it may spend on AI each calendar month (US$); none: no cap"
+    )
+
+
+@router.get("/ai/policy")
+async def ai_policy(request: Request, ws: WorkspaceContext = VIEWER):
+    """Whether this workspace uses AI, its monthly budget, and this month's spend and requests (1.229.0)."""
+    found = await ai_billing.policy(request.app, ws.id)
+    return {**found, "approval": await request.app.state.approvals.protects(ws.id, "ai.send"),
+            "server_default": "on" if request.app.state.ai_policy.default_on else "off"}  # fmt: skip
+
+
+@router.put("/ai/policy")
+async def set_ai_policy(body: AiPolicy, request: Request, ws: WorkspaceContext = ADMIN):
+    """Turn AI on or off for this workspace and set its monthly budget (administrators)."""
+    before = await request.app.state.ai_policy.get(ws.id)
+    await request.app.state.ai_policy.set(ws.id, enabled=body.enabled, monthly_budget_usd=body.monthly_budget_usd,
+                                          by=ws.principal.name)  # fmt: skip
+    await audit(request, ws.principal, "ai.policy", ws.id,
+                details={"enabled": body.enabled, "monthly_budget_usd": body.monthly_budget_usd,
+                         "was_enabled": before["enabled"], "was_budget_usd": before["monthly_budget_usd"]})  # fmt: skip
+    return await ai_policy(request, ws)
 
 
 async def case_material(app: Any, case: dict[str, Any],
@@ -173,6 +206,9 @@ async def run_analyst(case_id: str, body: AnalystRequest, request: Request, ws: 
     if not await _limiter.allow(ws.principal.key_id):
         raise HTTPException(status_code=429, detail="Too many analyst requests; wait a minute")
     case = await _case(request, ws, case_id)
+    await ai_gate(
+        request, ws, f"{case_id}:{body.task}", f"Send the case {case['title'][:80]} to the AI analyst ({body.task})"
+    )
     try:
         result, details = await analyse(request.app, case, body.task, by=ws.principal.name, documents=body.documents)
     except AnalystError as exc:
@@ -329,6 +365,9 @@ async def verify_draft(case_id: str, body: VerifyRequest, request: Request, ws: 
         markdown, sources = note.get("body") or "", note["data"]["ai"].get("sources") or {}
     else:
         markdown, sources = body.markdown, _clean_sources(body.sources)
+    await ai_gate(
+        request, ws, f"{case_id}:verify", f"Send the case {case['title'][:80]} and a draft to the AI analyst to verify"
+    )
     try:
         result, details = await analyse(request.app, case, "verify", by=ws.principal.name, draft=(markdown, sources))
     except AnalystError as exc:

@@ -170,10 +170,16 @@ function draw() {
       <p class="muted">To use it, sign in to an Argus account (it is paid for with Argus credits) or set your own Claude API key: <code>ARGUS_ANTHROPIC_API_KEY</code>.</p></div>`);
     return;
   }
+  if (status.enabled === false) { // 1.229.0: AI is opt-in per workspace
+    setHTML(el, html`<div class="card card-pad"><div class="card-head"><h2>${ico("sparkle")}AI analyst</h2><span class="pill">Off here</span></div>
+      <p>The AI analyst reads this case and briefs you, suggests next steps, finds names and dates in documents, and drafts reports. It is off in this workspace, so nothing is sent to Anthropic.</p>
+      <p class="muted small">A workspace administrator can turn it on, and set a monthly budget, under Settings → Workspace → AI analyst.</p></div>`);
+    return;
+  }
   const done = results.get(caseRef.id) || {};
   setHTML(el, html`<div class="card card-pad">
       <div class="card-head"><h2>${ico("sparkle")}AI analyst</h2><span class="muted small">Claude · ${status.model}</span></div>
-      <p class="muted small">Reads this case and helps you think. It is sent to Anthropic, the company that makes Claude, only when you confirm. Its findings cite their sources; check them before relying on them.</p>
+      <p class="muted small">Reads this case and helps you think. It is sent to Anthropic, the company that makes Claude, only when you confirm${status.approval ? " and another administrator approves" : ""}. Its findings cite their sources; check them before relying on them.${status.monthly_budget_usd != null ? ` This workspace's AI budget has US$${Number(status.budget_left_usd || 0).toFixed(2)} left this month.` : ""}</p>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px">
         ${Object.entries(TASKS).map(([task, [label, text]]) => html`<div class="note">
           <b>${label}</b><p class="muted small" style="margin:4px 0 8px">${text}</p>

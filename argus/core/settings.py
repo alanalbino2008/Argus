@@ -248,6 +248,11 @@ class Settings(BaseSettings):
     analyst_effort: Literal["low", "medium", "high", "xhigh", "max"] = Field(
         default="high", description="How hard the AI analyst thinks: higher is more thorough, slower and dearer"
     )
+    ai_default: Literal["on", "off"] = Field(
+        default="off",
+        description="Whether workspaces that haven't chosen use the AI analyst (1.229.0): off makes AI opt-in, "
+        "turned on by each workspace's administrators",
+    )
     analyst_cache: Literal["off", "5m", "1h"] = Field(
         default="5m",
         description="How long Anthropic keeps a case's material cached between AI requests (1.228.0): reading it "

@@ -38,6 +38,8 @@ def _no_live_username_catalog(monkeypatch):
     monkeypatch.setenv("ARGUS_WATCH_RUN_COOLDOWN_SECONDS", "0")
     # Searches are spaced out to keep within the search plan's rate; tests of the spacing set it to 1.
     monkeypatch.setenv("ARGUS_WEB_SEARCH_PER_SECOND", "50")
+    # AI is opt-in per workspace (1.229.0); tests use it unless they test the opt-in, which set it to off.
+    monkeypatch.setenv("ARGUS_AI_DEFAULT", "on")
     get_settings.cache_clear()
     catalog.reset()
     maigret_catalog.reset()

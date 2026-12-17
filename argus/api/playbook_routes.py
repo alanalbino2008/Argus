@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from argus.accounts import ai_billing
 from argus.accounts.connect_client import ai_access
 from argus.api.analyst_routes import analyse
 from argus.api.case_routes import _case
@@ -303,6 +304,13 @@ class PlaybookRun:
             return "skipped", "Not requested"
         if ai_access() is None:
             return "skipped", "The AI analyst is not set up (an Argus account or your own Claude key is needed)"
+        try:  # 1.229.0: AI is opt-in per workspace, within a budget, and may need a second administrator
+            await ai_billing.allowed(self.app, self.workspace_id)
+        except AnalystError as exc:
+            return "skipped", exc.detail
+        if await self.app.state.approvals.protects(self.workspace_id, "ai.send"):
+            return "skipped", ("Sending a case to the AI analyst needs a second administrator's approval in this "
+                               "workspace: ask for the briefing from the case's AI analyst tab")  # fmt: skip
         case = await self.app.state.cases.info(self.case["id"]) or self.case
         try:
             result, details = await analyse(self.app, {**self.case, **case}, "brief", by=self.principal.name)

@@ -594,6 +594,7 @@ export function initSubjects(root, changed) {
       if (sj === "read") {
         const cand = current.candidates.find((c) => c.id === id);
         const ai = await api.get("/api/analyst").catch(() => ({}));
+        if (ai.enabled === false) return toast("The AI analyst is off in this workspace: an administrator can turn it on under Settings → Workspace → AI analyst", "info", 8000);
         const cost = ai.charged && ai.credits ? ai.credits.learn : null;
         if (!(await confirmDialog({ title: "Read this account with Claude?", message: `Claude reads the public text Argus saved from ${cand?.label || "this account"} (name, bio, jobs, schools, links) and lists what it says about them, each with the exact words. Nothing is added until you tick it. The text is sent to Anthropic, the company that makes Claude${caseRef.opsec_mode === "anonymous" ? ", including for this anonymous case" : ""}.${cost ? ` It uses ${cost} credits (refunded if it fails).` : ""}`, confirm: cost ? `Read it (${cost} credits)` : "Read it" }))) return;
         const label = btn.textContent;

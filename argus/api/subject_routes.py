@@ -29,7 +29,7 @@ from sqlalchemy import select
 from argus.accounts import web_search
 from argus.accounts.connect_client import SEARCH_ENGINES, available, own_key
 from argus.api.case_routes import _case
-from argus.api.deps import WorkspaceContext, audit, in_workspace, require_approval
+from argus.api.deps import WorkspaceContext, ai_gate, audit, in_workspace, require_approval
 from argus.api.opsec_routes import route_for
 from argus.api.playbook_routes import RUNS, ScanFn, _available
 from argus.core.models import EntityType, ScanConfig
@@ -1263,6 +1263,8 @@ async def read_candidate(case_id: str, subject_id: str, candidate_id: str, body:
         raise HTTPException(status_code=429, detail="Too many accounts read at once; try again in a minute")
     details = {"case": case_id, "candidate": candidate_id, "via": ai_access(), "characters": len(material),
                "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
+    await ai_gate(request, ws, f"learn:{candidate_id}",
+                           "Send a confirmed account to the AI analyst to read")  # fmt: skip
     try:
         answer = await ai_billing.run(request.app, ws.id, "learn", material, by=ws.principal.name)
     except AnalystError as exc:
@@ -1497,6 +1499,8 @@ async def subject_dossier(case_id: str, subject_id: str, body: DossierRequest, r
     material, sources = S.dossier_material(subject["name"], data)
     details = {"case": case_id, "via": ai_access(), "characters": len(material),
                "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
+    await ai_gate(request, ws, f"dossier:{subject_id}",
+                           f"Send what is known about {subject['name'][:80]} to the AI analyst for a dossier")  # fmt: skip
     try:
         answer = await ai_billing.run(request.app, ws.id, "dossier", material, by=ws.principal.name)
     except AnalystError as exc:

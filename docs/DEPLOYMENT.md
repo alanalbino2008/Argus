@@ -290,7 +290,8 @@ other websites the site links to.
   `ARGUS_ANALYST_EFFORT` (`low` to `max`, default `high`), `ARGUS_ANALYST_MAX_CHARS` (default
   400,000: the most case material sent in one request; documents beyond it are listed as left out),
   `ARGUS_ANALYST_CACHE` (`5m` default, `1h` or `off`: how long Anthropic keeps a case's material cached
-  between requests).
+  between requests), `ARGUS_AI_DEFAULT` (`off` default or `on`: whether AI is on in workspaces whose
+  administrators haven't chosen; [224](explained/224-ai-controls.md)).
 * On a server that charges for Argus, customers' AI requests use their workspace's credits, and the
   owner console (AI analyst) sets all of the above and shows what AI costs: see
   [136](explained/136-ai-model-and-billing.md).
@@ -547,6 +548,12 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   exporter; a source install needs `pip install ".[otel]"`. JSON logs gain `trace_id` and `span_id`, and the
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
+
+**AI controls per workspace (1.229.0).** Migration 0066 adds the `workspace_ai` table. AI is now opt-in per
+workspace: workspaces that have already used the AI analyst keep it on; every other workspace, and every new one,
+starts with it off until an administrator turns it on (Settings → Workspace → AI analyst). To keep the old
+behaviour for workspaces that never chose, set `ARGUS_AI_DEFAULT=on` (or owner console → AI analyst). Workspaces can
+set a monthly AI budget, and protect "Send case material to the AI analyst" under Two-person approval.
 
 **Verifying AI drafts (1.228.0).** Nothing to set. The case material sent to Claude is now cached for 5
 minutes (`ARGUS_ANALYST_CACHE`, or owner console → AI analyst): a second request on the same case within that time

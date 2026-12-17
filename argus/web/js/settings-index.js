@@ -8,7 +8,7 @@ import { html, setHTML } from "./dom.js";
 export const SETTINGS_GROUPS = [
   ["Your account", ["Your account", "Appearance", "Your access", "Your sessions"]],
   ["Plan and billing", ["Plan and billing"]],
-  ["Workspace", ["Workspace", "Workspace usage", "People with access", "Investigator safety", "Two-person approval", "Report branding", "Candidate scoring"]],
+  ["Workspace", ["Workspace", "Workspace usage", "People with access", "Investigator safety", "Two-person approval", "Report branding", "Candidate scoring", "AI analyst"]],
   ["Data and evidence", ["Your data", "Backups", "Case vault", "Data retention", "Integrity", "Verify a report"]],
   ["Access and integrations", ["API & integrations", "API keys", "Provisioning (SCIM)", "Network access", "Audit log", "Plugins"]],
 ];

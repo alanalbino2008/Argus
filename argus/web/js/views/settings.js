@@ -424,6 +424,18 @@ export function initSettings(el) {
       await refresh();
       return;
     }
+    if (e.target.id === "ai-policy-form") {
+      e.preventDefault();
+      const raw = $("#ai-budget").value.trim();
+      const enabled = $("#ai-enabled").checked;
+      if (enabled && !data.aiPolicy?.enabled && !(await confirmDialog({ title: "Use the AI analyst here?", message: "Investigators in this workspace will be able to send case material, including evidence and notes about people, to Anthropic for analysis. Each request is still confirmed by the person asking.", confirm: "Turn on" }))) return;
+      try {
+        await api.put("/api/ai/policy", { enabled, monthly_budget_usd: raw === "" ? null : Number(raw) });
+        toast(enabled ? "The AI analyst is on in this workspace" : "The AI analyst is off in this workspace", "success");
+      } catch (err) { toast(err.message, "error", 6000); }
+      await refresh();
+      return;
+    }
     if (e.target.id === "approval-policy-form") {
       e.preventDefault();
       const actions = [...e.target.querySelectorAll("[name=approval-action]:checked")].map((i) => i.value);
@@ -486,9 +498,10 @@ export async function refresh() {
     wsAdmin ? api.get("/api/workspace-data").catch(() => null) : null,
     wsAdmin ? api.get("/api/v2/scoring/calibration").catch(() => null) : null,
     wsAdmin ? api.get("/api/v2/scoring/quality").catch(() => null) : null,
+    wsAdmin ? api.get("/api/ai/policy").catch(() => null) : null,
   ];
-  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure, calibration, quality] = await Promise.all(tasks);
-  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure, calibration, quality };
+  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure, calibration, quality, aiPolicy] = await Promise.all(tasks);
+  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure, calibration, quality, aiPolicy };
   if (logoUrl) URL.revokeObjectURL(logoUrl);
   logoUrl = null;
   if (branding?.has_logo) {
@@ -753,6 +766,25 @@ function scoringCard() {
       <div style="display:flex;gap:8px"><button class="btn sm" data-act="calibration-fit">Adjust now</button>
       <button class="btn sm ghost" data-act="calibration-toggle" data-enabled="${c.enabled ? "false" : "true"}">${c.enabled ? "Turn off" : "Turn on"}</button></div></div>
     <p class="small">${status}</p>${weights}${measured}
+  </div>`;
+}
+
+// 1.229.0: whether this workspace sends material to the AI analyst, and how much it may spend on it a month.
+function aiCard() {
+  const p = data.aiPolicy;
+  if (!p) return "";
+  const usd = (v) => `US$${Number(v || 0).toFixed(2)}`;
+  const spent = html`This month: ${p.requests} request${p.requests === 1 ? "" : "s"}, ${usd(p.spent_usd)} at list prices${p.monthly_budget_usd !== null ? html` of a ${usd(p.monthly_budget_usd)} budget (${usd(p.budget_left_usd)} left)` : ""}.`;
+  const state = p.enabled ? html`<span class="pill ok">On</span>` : html`<span class="pill">Off</span>`;
+  return html`<div class="card card-pad" style="margin-top:16px">
+    <div class="card-head"><div><h2>AI analyst</h2><p class="muted small">Whether investigators here may send case material to the AI analyst (Claude, made by Anthropic) for briefings, reports, dossiers and checks. Off, nothing is sent. Every request is still confirmed by the person asking${p.approval ? ", and needs a second administrator's approval (Two-person approval)" : ""}.${p.default ? ` Not chosen yet: the server's default (${p.server_default}) applies.` : ""}</p></div></div>
+    <form id="ai-policy-form" class="filters" style="align-items:flex-end;gap:14px;flex-wrap:wrap">
+      <label class="check small"><input type="checkbox" id="ai-enabled" ${p.enabled ? "checked" : ""}> Use the AI analyst in this workspace</label>
+      <label class="small" style="display:flex;flex-direction:column;gap:4px">Monthly budget (US$, empty for none)
+        <input id="ai-budget" class="input" type="number" min="0" step="0.01" value="${p.monthly_budget_usd ?? ""}" style="max-width:160px"></label>
+      <button class="btn sm" type="submit">Save</button>
+    </form>
+    <p class="small" style="margin-top:10px">${state} ${spent}</p>
   </div>`;
 }
 
@@ -1144,7 +1176,7 @@ function render() {
     ${apiCard()}
     ${brandingCard()}
     ${verifyCard()}
-    ${admin ? html`${platform ? usersCard() : ""}${platform ? scimCard() : ""}${platform ? integrityCard() : ""}${approvalsCard()}${accessCard()}${retentionCard()}${scoringCard()}${keysCard()}${auditCard()}${platform ? pluginsCard() : ""}`
+    ${admin ? html`${platform ? usersCard() : ""}${platform ? scimCard() : ""}${platform ? integrityCard() : ""}${approvalsCard()}${accessCard()}${retentionCard()}${scoringCard()}${aiCard()}${keysCard()}${auditCard()}${platform ? pluginsCard() : ""}`
       : html`<div class="card" style="margin-top:16px">${empty("shield", "Administration", "API keys and the audit log are available to this workspace's administrators.")}</div>`}
   </div>`);
   buildSettingsIndex(root);

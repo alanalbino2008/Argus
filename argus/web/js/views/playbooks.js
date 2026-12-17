@@ -28,7 +28,7 @@ export async function renderPlaybooks(target, caseObj) {
   [catalogue, runs, analystOn] = await Promise.all([
     api.get("/api/playbooks"),
     api.get(`/api/cases/${enc(caseObj.id)}/playbooks`),
-    api.get("/api/analyst").then((s) => s.available).catch(() => false),
+    api.get("/api/analyst").then((s) => s.available && s.enabled !== false).catch(() => false),
   ]);
   chosen ??= catalogue[0]?.id;
   draw();

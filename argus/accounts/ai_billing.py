@@ -5,6 +5,7 @@ for Argus, recorded with its real token use and cost, and refunded if it fails.
   when the server's own Claude key pays for it. The owner's workspaces, and Argus Personal (whose account
   service charges its own credits), are not charged here.
 * **Credits** come from the plan's monthly allowance first, then bought credits. Not enough: 402, nothing sent.
+* **Allowed** only in workspaces that use AI (1.229.0: opt-in per workspace) and within their monthly budget.
 * **Recorded** in ``ai_usage`` whatever the plan: model, tokens and the cost at list prices, for the owner
   console's *AI usage*, so the owner can see what AI costs against what customers pay.
 """
@@ -20,6 +21,31 @@ from argus.intel.analyst import AnalystError, price
 logger = logging.getLogger(__name__)
 OUT_OF_CREDITS = ("This workspace has used its credits for the month: they renew on the 1st, or change plan "
                   "under Settings → Plan and billing.")  # fmt: skip
+
+
+AI_OFF = ("The AI analyst is off in this workspace. Its administrators can turn it on under Settings → Workspace → "
+          "AI analyst.")  # fmt: skip
+
+
+async def policy(app: Any, workspace_id: str) -> dict[str, Any]:
+    """Whether this workspace uses AI, its monthly budget and what it has spent this month (1.229.0)."""
+    repo = getattr(app.state, "ai_policy", None)
+    found = await repo.get(workspace_id) if repo is not None else {"enabled": True, "monthly_budget_usd": None}
+    month = await app.state.ai_usage.month(workspace_id=workspace_id)
+    budget = found.get("monthly_budget_usd")
+    return {**found, "spent_usd": month["cost_usd"], "requests": month["requests"], "since": month["since"],
+            "budget_left_usd": None if budget is None else round(max(0.0, budget - month["cost_usd"]), 4)}  # fmt: skip
+
+
+async def allowed(app: Any, workspace_id: str) -> None:
+    """Raise unless this workspace may send another AI request now: AI on, and budget not used up."""
+    found = await policy(app, workspace_id)
+    if not found["enabled"]:
+        raise AnalystError(403, AI_OFF)
+    if found["monthly_budget_usd"] is not None and found["budget_left_usd"] <= 0:
+        raise AnalystError(429, f"This workspace's AI budget for the month (US${found['monthly_budget_usd']:.2f}) is "
+                                "used up. It renews on the 1st; its administrators can raise it under Settings → "
+                                "Workspace → AI analyst.")  # fmt: skip
 
 
 async def billed_account(app: Any, workspace_id: str) -> str | None:
@@ -46,6 +72,7 @@ async def run(
     """Run one AI task for a workspace: ``{"output", "model", "cut_off", "via", "credits", "usage"}``.
     ``credits`` is what this workspace was charged (``{"charged", "available"}``), or None. ``extra`` is text sent
     after the material (a draft to verify), priced with it."""
+    await allowed(app, workspace_id)
     account = await billed_account(app, workspace_id)
     charge = None
     if account is not None:

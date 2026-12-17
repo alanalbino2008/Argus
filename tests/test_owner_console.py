@@ -360,4 +360,4 @@ def test_the_owner_console_shows_ai_usage(console, clock):
     assert {v["plan"] for v in u["credit_values"]} >= {"Personal", "Professional", "Business"}
     fields = {f["name"] for f in c.get("/api/owner/console/config").json()["settings"] if f["section"] == "ai"}
     assert fields == {"anthropic_api_key", "analyst_model", "analyst_model_reading", "analyst_effort",
-                      "ai_credit_prices", "analyst_cache"}  # fmt: skip
+                      "ai_credit_prices", "analyst_cache", "ai_default"}  # fmt: skip

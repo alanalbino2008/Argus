@@ -1670,6 +1670,18 @@ class SearchCostRow(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {"local": {...}, "api": {...}, "paid": {...}}
 
 
+class WorkspaceAiRow(Base):
+    """Whether a workspace uses the AI analyst at all, and how much it may spend on it each month (1.229.0)."""
+
+    __tablename__ = "workspace_ai"
+
+    workspace_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    monthly_budget_usd: Mapped[float | None] = mapped_column(Float, nullable=True)  # None: no limit
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
 class ScoringCalibrationRow(Base):
     """A workspace's calibration of scoring v2 (1.226.0): multipliers on the default weights and a shift of the
     prior, fitted from its own decisions. Numbers only."""
