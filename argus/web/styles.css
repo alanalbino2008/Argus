@@ -1505,3 +1505,17 @@ a.why:hover { text-decoration: underline; }
 .case-table .break { overflow-wrap: anywhere; }
 .plain-list { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 4px; }
 @media (max-width: 700px) { .case-table-detail-cell { max-width: 30ch; } }
+
+/* ---------------------------------------------------------------- linked case views (1.234.0) */
+.case-linkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.case-linkbar .input { flex: 1 1 260px; min-width: 0; height: 32px; }
+.case-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 100%; }
+.case-selection .pill { text-transform: none; max-width: 100%; overflow-wrap: anywhere; }
+.case-selection-hint { flex: 1 1 100%; }
+.tl-entry.selected { box-shadow: inset 3px 0 0 var(--accent); padding-inline-start: 10px; }
+.tl-entry.selected .tl-title { text-decoration-color: currentColor; }
+.tl-title { font-weight: 600; color: var(--text); text-decoration-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.ent.is-selected, .evidence-card.is-selected { box-shadow: 0 0 0 2px var(--accent); border-radius: var(--radius); }
+.list-row.selected { background: var(--accent-soft); }
+.case-table td:nth-child(2) { min-width: 16ch; }
+#chart-side a { text-decoration: underline; text-underline-offset: 2px; }

@@ -5,7 +5,7 @@
 import { dmy, formatDate, timeAgo } from "@legacy/dom.js";
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { type Filters, type Ref, current, openCase, passes, select, setFilters, subscribe } from "./selection";
+import { type Filters, type Ref, current, openCase, passes, select, subscribe } from "./selection";
 import type { Capture, Case, CaseItem } from "./types";
 
 const ORIGIN = "table";
@@ -189,36 +189,29 @@ function Details({ row, c }: { row: Row; c: Case }) {
 /** The order chosen last, kept while the page is open, so coming back to the tab doesn't reset it. */
 let lastSort: Sort = { key: "when", desc: true };
 
+export { Icon };
+
 export function CaseTable({ c }: { c: Case }) {
   const [snap, setSnap] = useState(current());
   const [sort, setSortState] = useState<Sort>(lastSort);
   const setSort = (next: (s: Sort) => Sort): void => setSortState((s) => (lastSort = next(s)));
   const [shown, setShown] = useState(PAGE);
   useEffect(() => subscribe(setSnap), []);
+  useEffect(() => setShown(PAGE), [snap.filters]);
 
   const all = useMemo(() => rowsOf(c), [c]);
   const rows = useMemo(() => sortRows(filterRows(all, snap.filters), sort), [all, snap.filters, sort]);
   const selected = snap.selected ? all.find((r) => r.ref.type === snap.selected!.type && r.ref.id === snap.selected!.id) : undefined;
   const isSel = (r: Row): boolean => r.ref === selected?.ref;
   const onSort = (key: SortKey): void => setSort((s) => ({ key, desc: s.key === key ? !s.desc : key === "when" }));
-  const kind = snap.filters.kinds.length === 1 ? snap.filters.kinds[0]! : "";
 
   return (
     <div class="case-table">
-      <div class="case-table-tools" role="search" aria-label="Filter the table">
-        <label class="sr-only" for="case-table-filter">Filter rows</label>
-        <input id="case-table-filter" class="input" type="search" placeholder="Filter: a name, a word, an address…" value={snap.filters.text}
-          onInput={(e) => { setShown(PAGE); setFilters({ text: e.currentTarget.value }, ORIGIN); }} />
-        <label class="sr-only" for="case-table-kind">Show</label>
-        <select id="case-table-kind" class="select sm" value={kind}
-          onChange={(e) => { setShown(PAGE); setFilters({ kinds: e.currentTarget.value ? [e.currentTarget.value] : [] }, ORIGIN); }}>
-          <option value="">Everything</option>
-          {KINDS.map(([k, label]) => <option value={k}>{label}</option>)}
-        </select>
+      <div class="case-table-tools">
         <button type="button" class="btn sm" disabled={!rows.length} onClick={() => download(`${c.title || "case"} table.csv`, toCsv(rows))}>
           <Icon name="download" />Download CSV
         </button>
-        <span class="muted small" role="status" aria-live="polite">{rows.length === all.length ? `${all.length} rows` : `${rows.length} of ${all.length} rows`}</span>
+        <span class="muted small" role="status" aria-live="polite">{rows.length === all.length ? `${all.length} rows` : `${rows.length} of ${all.length} rows match the filter`}</span>
       </div>
       {rows.length ? (
         <div class="table-scroll card" role="region" tabIndex={0} aria-label="Case table">

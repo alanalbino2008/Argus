@@ -227,3 +227,4 @@ designed that way, and how it was tested. Newest last.
 | 226 | [Translating evidence: paragraph by paragraph, every number checked](226-translation.md) |
 | 227 | [Reading every document at once: Message Batches at half price](227-message-batches.md) |
 | 228 | [The typed interface and the case Table](228-typed-interface-and-case-table.md) |
+| 229 | [Linked case views: one selection and one filter](229-linked-case-views.md) |

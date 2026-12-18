@@ -549,6 +549,8 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Linked case views (1.234.0).** Nothing to set: an interface change only.
+
 **The typed interface (1.233.0).** Nothing to set, and nothing new to install: the TypeScript interface is built
 before release and ships inside the package (`argus/web/js/app/`). Only people changing `frontend/` need Node
 (`cd frontend && npm ci && npm run build`). A Content Security Policy written for earlier versions needs no change.

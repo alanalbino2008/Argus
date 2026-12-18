@@ -1,6 +1,6 @@
 // Accessibility audit: axe-core (WCAG 2.2 A + AA) over every page of a running Argus — desktop in light and
 // dark, a phone, the command palette, the New and account menus, the phone's "More" sheet, and a case's
-// Table tab with a row selected (1.233.0). Prints every violation and exits 1 if
+// linked views (Table, Link chart, Map, Timeline) with something selected (1.233.0, 1.234.0). Prints every violation and exits 1 if
 // there is any. Driven by tests/test_accessibility.py; CI runs it in the "Accessibility" job.
 //
 //   node tests/a11y/axe_audit.mjs <base-url> <api-key>
@@ -68,6 +68,18 @@ async function auditCaseTable(page, label, caseId) {
   results[`${label}:case-table`] = await audit(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `${label}:case-table is wider than the screen by ${overflow}px`);
+  // The other linked views (1.234.0), each with the shared filter bar and the selection.
+  for (const [tab, ready] of [["chart", "#chart-side h3"], ["map", "#case-map"], ["timeline", "[data-mode=timeline] .tl-entry"]]) {
+    await page.locator(`[data-case-tab="${tab}"]`).click();
+    await page.waitForSelector(ready);
+    await settle(page);
+    results[`${label}:case-${tab}`] = await audit(page);
+  }
+  const entry = page.locator(".tl-entry .tl-title", { hasText: "Board meeting" });
+  await entry.focus(); // by keyboard: the demo banner can sit over the last entry
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".tl-entry.selected");
+  results[`${label}:case-timeline-selected`] = await audit(page);
 }
 
 const results = {};

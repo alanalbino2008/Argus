@@ -5,6 +5,8 @@ import { api, download, enc, request } from "../api.js";
 import { initInspector, inspectable, openInspector } from "./inspector.js";
 import { initCaseViews, renderMap, renderTimeline, teardownMap } from "./casemap.js";
 import { renderTable, teardownTable } from "../app/casetable.js";
+import { mountLinkBar, teardownLinkBar } from "../app/linkbar.js";
+import { TAB_EVENT, current as selection, openCase as openSelectionCase, subscribe as onSelection } from "../app/selection.js";
 import { editDraft, initAnalyst, renderAnalyst } from "./analyst.js";
 import { initPlaybooks, renderPlaybooks } from "./playbooks.js";
 import { initSubjects, renderSubjects } from "./subjects.js";
@@ -85,7 +87,7 @@ function timeline() {
 
 function evidenceCard(c) {
   const shot = c.files.find((f) => f.name === "screenshot.png" || /\.(png|jpe?g|gif|webp)$/i.test(f.name));
-  return html`<div class="card card-pad evidence-card">
+  return html`<div class="card card-pad evidence-card" data-ref="capture:${c.id}">
     ${shot ? html`<img class="evidence-thumb" data-thumb="${c.id}" data-file="${shot.name}" alt="Screenshot of ${c.title || c.url || "evidence"}">` : html`<div class="evidence-thumb none">${ico("report")}<span>No screenshot</span></div>`}
     <div style="min-width:0">
       <b>${c.title || c.url || "Evidence"}</b>
@@ -115,7 +117,7 @@ function entities() {
     const attrs = Object.entries(p.data.attributes || {});
     const mine = links.filter((l) => l.data.from === p.id);
     const facts = attrs.filter(([k]) => k !== "subject");
-    return html`<div class="ent">
+    return html`<div class="ent" data-ref="item:${p.id}">
       <span class="ent-icon">${ico(ENTITY_ICON[p.data.type] || "generic")}</span>
       <div class="ent-main">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="min-width:0"><div class="ent-type">${p.data.type}${p.data.protected ? html` <span class="pill warn" title="Not named on the link chart, left out of suggestions and profiling, never sent to the AI analyst">${ico("shield")}Protected</span>` : ""}</div>
@@ -215,6 +217,17 @@ function caseMenu() {
 const TABS = [["overview", "Overview", "layout"], ["timeline", "Timeline", "history"], ["chart", "Link chart", "graph"], ["map", "Map", "location"], ["table", "Table", "table"],
   ["people", "People", "persona"], ["data", "Data", "download"], ["playbooks", "Playbooks", "paths"], ["analyst", "AI analyst", "sparkle"]];
 const STATUS_TONE = { open: "ok", closed: "", archived: "" };
+// Tabs that share the case's one filter and selection (1.234.0); the Overview marks the selection too.
+const LINKED_TABS = new Set(["timeline", "chart", "map", "table"]);
+
+/** In the Overview, mark the selected entity or piece of evidence, and bring it into view when asked. */
+function markSelected(scroll) {
+  if (!root || caseTab !== "overview") return;
+  const sel = selection().selected;
+  const key = sel ? `${sel.type}:${sel.id}` : "";
+  for (const el of root.querySelectorAll("[data-ref]")) el.classList.toggle("is-selected", el.dataset.ref === key);
+  if (scroll && key) root.querySelector(`[data-ref="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center" });
+}
 
 function caseHero(c) {
   const count = (kind) => c.items.filter((i) => i.kind === kind).length;
@@ -257,6 +270,7 @@ function renderCase() {
   setHTML(root, html`<div class="page">
     ${caseHero(c)}
     <div class="case-tabs" role="tablist" aria-label="Case views">${TABS.map(([k, label, icon]) => html`<button class="${caseTab === k ? "active" : ""}" role="tab" aria-selected="${caseTab === k}" data-case-tab="${k}">${ico(icon)}${label}</button>`)}</div>
+    ${LINKED_TABS.has(caseTab) ? html`<div id="case-linkbar"></div>` : ""}
     ${caseTab !== "overview" ? html`<div id="case-view"><p class="muted">Loading…</p></div>` : html`
     <div class="grid" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start" id="case-layout">
       <div>
@@ -278,8 +292,11 @@ function renderCase() {
   </div>`);
   const more = $("#case-more");
   if (more) attachMenu(more, caseMenu, { label: "More case actions" });
+  openSelectionCase(c.id);
   if (caseTab !== "table") teardownTable();
-  if (caseTab === "overview") { teardownMap(); loadThumbs(); return; }
+  if (LINKED_TABS.has(caseTab)) mountLinkBar($("#case-linkbar"), c, caseTab);
+  else teardownLinkBar();
+  if (caseTab === "overview") { teardownMap(); loadThumbs(); markSelected(true); return; }
   const view = $("#case-view");
   if (caseTab !== "map") teardownMap();
   const render = { timeline: renderTimeline, map: renderMap, table: renderTable, chart: renderChart, people: renderSubjects, data: renderImports, playbooks: renderPlaybooks, analyst: renderAnalyst }[caseTab];
@@ -675,6 +692,13 @@ export function initCases(el, actions) {
   initImports(root);
   initChart(root);
   on(root, "click", "[data-case-tab]", (_e, btn) => { caseTab = btn.dataset.caseTab; refresh(); });
+  // "Show in …" from the bar above the linked views, or from a view itself: switch tab, keeping the selection.
+  root.addEventListener(TAB_EVENT, (e) => {
+    if (!current || !TABS.some(([k]) => k === e.detail?.tab)) return;
+    caseTab = e.detail.tab;
+    refresh();
+  });
+  onSelection(() => markSelected(false));
   $("#capture-egress").addEventListener("change", syncCapture);
   $("#import-scan").addEventListener("change", () => loadImport().catch((err) => toast(err.message, "error")));
   $("#watch-platform").addEventListener("change", syncWatch);

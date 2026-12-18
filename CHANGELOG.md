@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.234.0] — Linked case views
+
+### Added
+- **One selection and one filter for the whole case**: the Timeline, Link chart, Map and Table share a bar with the
+  filter (words and kind) and what is selected, with **Show in …** for each view that can show it. Selecting in
+  any view selects everywhere: the link chart selects and centres the node (or a link and its ends), the map
+  centres and opens the place, the timeline marks the entry, the table highlights the row, and the Overview
+  outlines the entity or evidence.
+- The filter narrows every view: table rows, timeline entries (and the activity chart's counts), map places; on
+  the link chart, what doesn't match is faded.
+- Choosing a link on the link chart shows it, its ends and its dates beside the chart.
+- `selection.js`: `kindOf`, `refPasses`, `filtering` and `showIn` for views that follow the selection.
+
+### Changed
+- The Table's filter moved into the shared bar.
+- The accessibility check now also audits the Link chart, Map and Timeline (with an entry selected), in light,
+  dark and on a phone.
+
+### Fixed
+- The timeline's activity chart was announced as a picture although its bars are buttons (now a labelled group).
+- In dark mode, names in the link chart's side panel were not distinguishable enough from the text around them.
+
 ## [1.233.0] — The typed interface and the case Table
 
 ### Added

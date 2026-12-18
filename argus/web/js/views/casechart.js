@@ -8,6 +8,7 @@ import { $, dmy, html, on, setHTML, toast } from "../dom.js";
 import { nodeGlyph, typeInfo } from "../icons.js";
 import { state } from "../state.js";
 import { openProfile } from "./profile.js";
+import { current as selection, filtering, passes, select as selectRef, subscribe as onSelection } from "../app/selection.js";
 
 /* global cytoscape */
 
@@ -47,6 +48,55 @@ export async function renderChart(target, caseObj) {
   selected = null;
   routeResult = null;
   draw();
+  followCaseSelection();
+  following?.();
+  following = onSelection((snap) => {
+    if (!el?.isConnected || el.dataset.mode !== "chart") { following?.(); following = null; return; }
+    if (snap.origin !== "chart") followCaseSelection();
+  });
+}
+
+// ---------------------------------------------------------------------------- the case's one selection (1.234.0)
+let following = null;
+let selectedEdge = null; // a link of the case selected elsewhere: both ends and the line are highlighted
+
+/** Show the case's selection here: an entity is selected as its node, a link as its line and both ends. */
+function followCaseSelection() {
+  const sel = selection().selected;
+  const id = sel?.type === "item" ? sel.id : null;
+  selected = id && nodeById(id) ? id : null;
+  selectedEdge = id && !selected && net.edges.some((e) => e.id === id) ? id : null;
+  routeResult = null;
+  if (cy) {
+    cy.$(":selected").unselect();
+    if (selected) cy.getElementById(selected).select();
+    const focus = selected || selectedEdge;
+    if (focus && cy.getElementById(focus).nonempty()) cy.animate({ center: { eles: cy.getElementById(focus) }, duration: 250 });
+  }
+  drawSide();
+  highlight();
+}
+
+/** Choosing a person here selects them for the case's other views too. */
+function choose(id) {
+  selected = id;
+  selectedEdge = null;
+  selectRef(id ? { type: "item", id } : null, "chart");
+}
+
+/** Nodes and lines the case's filter doesn't match are faded (they stay, so the shape of the network is kept). */
+function filterFaded() {
+  const f = selection().filters;
+  if (!filtering(f)) return null;
+  const want = (kind) => !f.kinds.length || f.kinds.includes(kind);
+  const words = { text: f.text, kinds: [] };
+  const keep = new Set();
+  for (const n of net.nodes) if (want("entity") && passes(words, "", `${n.label} ${n.type}`)) keep.add(n.id);
+  for (const e of net.edges) {
+    const ends = `${nodeById(e.from)?.label || ""} ${nodeById(e.to)?.label || ""}`;
+    if (want("link") && passes(words, "", `${e.text} ${ends}`)) keep.add(e.id);
+  }
+  return keep;
 }
 
 const rank = { confirmed: 0, likely: 1, possible: 2 };
@@ -89,8 +139,9 @@ function mountGraph() {
     layout: { name: "cose", animate: false, padding: 30, nodeRepulsion: 9000, idealEdgeLength: 110 },
   });
   fadeIdle();
-  cy.on("tap", "node", (e) => { selected = e.target.id(); routeResult = null; drawSide(); highlight(); });
-  cy.on("tap", (e) => { if (e.target === cy) { selected = null; drawSide(); highlight(); } });
+  cy.on("tap", "node", (e) => { choose(e.target.id()); routeResult = null; drawSide(); highlight(); });
+  cy.on("tap", "edge", (e) => { selected = null; selectedEdge = e.target.id(); selectRef({ type: "item", id: selectedEdge }, "chart"); drawSide(); highlight(); });
+  cy.on("tap", (e) => { if (e.target === cy) { choose(null); selectedEdge = null; drawSide(); highlight(); } });
   cy.on("mouseover", "node", (e) => { if (!routeResult) e.target.connectedEdges().addClass("show"); });
   cy.on("mouseout", "node", () => { if (!routeResult) cy.edges().removeClass("show"); });
   highlight();
@@ -106,6 +157,14 @@ function highlight() {
     const hood = cy.getElementById(selected).closedNeighborhood();
     cy.elements().not(hood).addClass("faded");
     hood.edges().addClass("show");
+  } else if (selectedEdge && cy.getElementById(selectedEdge).nonempty()) {
+    const edge = cy.getElementById(selectedEdge);
+    const hood = edge.union(edge.connectedNodes());
+    cy.elements().not(hood).addClass("faded");
+    edge.addClass("show");
+  } else {
+    const keep = filterFaded();
+    if (keep) cy.elements().forEach((x) => { if (!keep.has(x.id())) x.addClass("faded"); });
   }
 }
 
@@ -141,6 +200,14 @@ function details(id) {
     <div style="display:flex;gap:6px"><select class="select" id="chart-route-to" aria-label="Connected to">${net.nodes.filter((x) => x.id !== id).map((x) => html`<option value="${x.id}">${x.label}</option>`)}</select>
       <button class="btn sm" data-chart="route">Trace</button></div>
     ${routeResult ? routeView() : ""}`;
+}
+
+function edgeDetails(id) {
+  const e = net.edges.find((x) => x.id === id);
+  if (!e) return overview();
+  return html`<h3>${personLink(e.from)} ${e.text} ${personLink(e.to)}</h3>
+    <p class="muted small"><span style="color:${GROUP_COLOR[e.group]}">●</span> ${GROUP_LABEL[e.group] || e.group} · ${e.confidence}${e.since ? ` · since ${dmy(e.since)}` : ""}${e.until ? ` · until ${dmy(e.until)}` : ""}</p>
+    ${e.why ? html`<p class="small">${e.why}</p>` : ""}`;
 }
 
 function routeView() {
@@ -194,7 +261,7 @@ function chartPng() {
 function drawSide() {
   const side = $("#chart-side");
   if (!side) return;
-  setHTML(side, html`${selected ? details(selected) : overview()}
+  setHTML(side, html`${selected ? details(selected) : selectedEdge ? edgeDetails(selectedEdge) : overview()}
     <h3 style="margin-top:16px">${ico("sparkle")}Suggested relationships</h3>${suggestionsView()}`);
 }
 
@@ -280,7 +347,7 @@ export function initChart(root) {
         return draw();
       }
       if (act === "profile") return openProfile(caseRef, selected);
-      if (act === "select") { selected = btn.dataset.id; routeResult = null; cy?.$(":selected").unselect(); cy?.getElementById(selected).select(); drawSide(); return highlight(); }
+      if (act === "select") { choose(btn.dataset.id); routeResult = null; cy?.$(":selected").unselect(); cy?.getElementById(selected).select(); drawSide(); return highlight(); }
       if (act === "route") {
         routeResult = await api.get(`/api/cases/${enc(caseRef.id)}/network/path?source=${enc(selected)}&target=${enc($("#chart-route-to").value)}`);
         drawSide();

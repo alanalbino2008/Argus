@@ -77,3 +77,28 @@ export function passes(filters: Filters, kind: string, text: string): boolean {
   const hay = text.toLowerCase();
   return words.every((w) => hay.includes(w));
 }
+
+/** A case's item kinds (entity, link, event, note, scan) and "capture" for evidence: what the kind filter matches. */
+export function kindOf(c: { items: readonly { id: string; kind: string }[] }, ref: { type: string; id: string } | null | undefined): string {
+  if (!ref) return "";
+  if (ref.type === "capture") return "capture";
+  if (ref.type !== "item") return "";
+  return c.items.find((i) => i.id === ref.id)?.kind ?? "";
+}
+
+/** Does something that refers to `ref` (a timeline entry, a map place, a chart node) pass the filters? Things
+ * that refer to nothing in the case (a linked scan's own findings, say) only pass while no kind is chosen. */
+export function refPasses(filters: Filters, c: Parameters<typeof kindOf>[0], ref: { type: string; id: string } | null | undefined, text: string): boolean {
+  const kind = kindOf(c, ref);
+  if (!kind && filters.kinds.length) return false;
+  return passes(kind ? filters : { ...filters, kinds: [] }, kind, text);
+}
+
+export const filtering = (f: Filters): boolean => Boolean(f.text.trim() || f.kinds.length);
+
+/** The case tab that should show the selection: the case page listens for this event and switches tab. */
+export const TAB_EVENT = "argus:case-tab";
+
+export function showIn(from: Element, tab: string): void {
+  from.dispatchEvent(new CustomEvent(TAB_EVENT, { bubbles: true, detail: { tab } }));
+}

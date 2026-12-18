@@ -1,5 +1,5 @@
 """Accessibility: every page passes axe-core's WCAG 2.2 A + AA checks, in light and dark, on a phone, with the
-command palette and the phone's "More" sheet open, and on a case's Table tab (1.233.0).
+command palette and the phone's "More" sheet open, and on a case's linked views (1.233.0, 1.234.0).
 
 Boots a real Argus with demonstration data and runs tests/a11y/axe_audit.mjs (Playwright + axe-core). Skipped
 where those are not installed; CI's "Accessibility" job installs them, so a regression — text that loses its
@@ -86,6 +86,6 @@ def test_every_page_meets_wcag_22_aa(argus_server):
         report = json.loads(result.stdout)
     except ValueError:
         pytest.fail(f"The audit did not run:\n{result.stdout[-3000:]}\n{result.stderr[-3000:]}")
-    assert report["scanned"] >= 48, report["scanned"]  # every page, three ways, plus the palette, sheet and case table
+    assert report["scanned"] >= 60, report["scanned"]  # every page, three ways, plus the palette, sheet and case views
     assert not report["errors"], report["errors"]
     assert report["failing"] == 0, json.dumps(report["violations"], indent=1)[:12000]

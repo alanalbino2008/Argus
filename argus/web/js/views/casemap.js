@@ -8,6 +8,7 @@ import { api, download, enc, request } from "../api.js";
 import { ico } from "../components.js";
 import { $, dmy, formatDate, html, on, setHTML, toast } from "../dom.js";
 import { state } from "../state.js";
+import { current as selection, isSelected, refPasses, select as selectRef, subscribe as onSelection } from "../app/selection.js";
 
 const TILE = 256;
 const KIND = {
@@ -26,6 +27,28 @@ export async function renderTimeline(el, caseObj) {
   tl = { entries: await api.get(`/api/cases/${enc(caseObj.id)}/timeline`), hidden: tl.hidden, bucket: null, caseObj };
   el.dataset.mode = "timeline";
   drawTimeline(el);
+  focusSelected(el);
+  follow(el, "timeline", () => { drawTimeline(el); focusSelected(el); });
+}
+
+// ---------------------------------------------------------------------------- the case's one selection (1.234.0)
+// The timeline and the map follow the case's selection and filter (app/selection.js): a change made in another
+// view redraws them; one made here doesn't (it already shows it).
+let following = null;
+
+function follow(el, origin, redraw) {
+  following?.();
+  following = onSelection((snap) => {
+    if (!document.body.contains(el) || el.dataset.mode !== origin) { following?.(); following = null; return; }
+    if (snap.origin !== origin) redraw();
+  });
+}
+
+const refKey = (ref) => (ref && (ref.type === "item" || ref.type === "capture") ? `${ref.type}:${ref.id}` : "");
+
+function focusSelected(el) {
+  const key = refKey(selection().selected);
+  if (key) el.querySelector(`[data-sel="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
 // Buckets cover the whole span, empty ones included, so the chart's spacing is true to time.
@@ -61,7 +84,8 @@ function drawTimeline(el) {
   const counts = Object.fromEntries(Object.keys(KIND).map((k) => [k, all.filter((e) => e.kind === k).length]));
   const span = (Date.parse(all.at(-1).at) - Date.parse(all[0].at)) / 86400000;
   const scale = scaleFor(span);
-  const shown = all.filter((e) => !tl.hidden.has(e.kind));
+  const filters = selection().filters;
+  const shown = all.filter((e) => !tl.hidden.has(e.kind) && refPasses(filters, tl.caseObj, e.ref, `${e.title} ${e.detail || ""} ${e.by || ""}`));
   const buckets = new Map();
   for (const e of shown) buckets.set(bucketOf(e.at, scale), (buckets.get(bucketOf(e.at, scale)) || 0) + 1);
   const keys = allBuckets(all[0].at, all.at(-1).at, scale);
@@ -74,17 +98,18 @@ function drawTimeline(el) {
     groups.get(day).push(e);
   }
   setHTML(el, html`<div class="card card-pad">
-    <div class="card-head wrap"><div><h2>Timeline</h2><p class="muted small">${all.length} dated entries, ${formatDate(all[0].at)} to ${formatDate(all.at(-1).at)}. Times are shown in your time zone.</p></div>
+    <div class="card-head wrap"><div><h2>Timeline</h2><p class="muted small">${all.length} dated entries, ${formatDate(all[0].at)} to ${formatDate(all.at(-1).at)}${shown.length < all.length ? html` (${shown.length} shown)` : ""}. Times are shown in your time zone.</p></div>
       <button class="btn sm" data-tl="csv">${ico("download")}Spreadsheet (CSV)</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${Object.entries(KIND).filter(([k]) => counts[k]).map(([k, [cls, label]]) => html`<button class="pill ${tl.hidden.has(k) ? "" : cls}" data-tl-kind="${k}" aria-pressed="${!tl.hidden.has(k)}" style="cursor:pointer;${tl.hidden.has(k) ? "opacity:.45;text-decoration:line-through" : ""}">${label} · ${counts[k]}</button>`)}</div>
-    <div class="tl-chart" role="img" aria-label="Activity over time">
+    <div class="tl-chart" role="group" aria-label="Activity over time: choose a bar to show only that period">
       ${keys.map((k) => { const n = buckets.get(k) || 0; return n ? html`<button class="tl-bar ${tl.bucket === k ? "on" : ""}" data-tl-bucket="${k}" title="${dmy(k)}: ${n} entr${n === 1 ? "y" : "ies"}" aria-label="${dmy(k)}: ${n} entries" style="height:${Math.max(4, Math.round((n / peak) * 70))}px"></button>` : html`<span class="tl-gap" title="${dmy(k)}: nothing"></span>`; })}
     </div>
     <div class="muted small" style="display:flex;justify-content:space-between;margin:4px 0 12px"><span>${dmy(keys[0])}</span>${tl.bucket ? html`<a href="#" data-tl="all">Showing ${dmy(tl.bucket)} only · show everything</a>` : html`<span>per ${scale}: click a bar to focus on it</span>`}<span>${dmy(keys.at(-1))}</span></div>
+    ${visible.length ? "" : html`<p class="muted">Nothing on the timeline matches the filter.</p>`}
     ${[...groups.entries()].map(([day, list]) => html`<div class="tl-day"><div class="section-title">${new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short" })} ${dmy(day)}</div>
-      ${list.map((e) => html`<div class="tl-entry"><span class="mono small muted">${PRECISION[e.precision] || `${e.approximate ? "~" : ""}${new Date(e.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`}</span>
+      ${list.map((e) => html`<div class="tl-entry ${refKey(e.ref) && isSelected(e.ref) ? "selected" : ""}" data-sel="${refKey(e.ref)}"><span class="mono small muted">${PRECISION[e.precision] || `${e.approximate ? "~" : ""}${new Date(e.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`}</span>
         <span class="pill ${KIND[e.kind]?.[0] || ""}">${KIND[e.kind]?.[1] || e.kind}</span>
-        <div style="min-width:0"><b>${e.title}</b>${e.detail ? html`<div class="muted small" style="white-space:pre-line">${e.detail.slice(0, 600)}</div>` : ""}
+        <div style="min-width:0">${refKey(e.ref) ? html`<button type="button" class="link-button tl-title" data-tl-select="${refKey(e.ref)}" aria-pressed="${isSelected(e.ref)}">${e.title}</button>` : html`<b>${e.title}</b>`}${e.detail ? html`<div class="muted small" style="white-space:pre-line">${e.detail.slice(0, 600)}</div>` : ""}
           <div class="muted small">${e.by ? `by ${e.by}` : ""}${e.approximate ? " · approximate: the camera's time zone is unknown" : ""}
             ${e.ref?.type === "entity" ? html`<a href="#" data-open-entity="${e.ref.entity_id}" data-inv="${e.ref.investigation_id}">Show on graph</a>` : ""}
             ${e.kind === "change" ? html`<a href="#" data-open-scan="${e.ref.id}">Open the scan</a>` : ""}</div></div></div>`)}</div>`)}
@@ -122,7 +147,34 @@ export async function renderMap(el, caseObj) {
         ${canEdit() && data.geocoding ? html`<button class="btn sm" data-map-geocode="${u.id}">${ico("search")}Find on map</button>` : ""}</div>`)}</div></div>` : ""}
   </div>`);
   wireMap();
+  filterPlaces();
   fit();
+  followSelectionOnMap();
+  follow(el, "map", () => { filterPlaces(); followSelectionOnMap(); draw(); });
+}
+
+/** Places the case's filter hides are left off the map and the list. */
+function filterPlaces() {
+  const f = selection().filters;
+  mp.visible = new Set(mp.data.places.map((p, i) => (refPasses(f, mp.caseObj, p.ref, `${p.label} ${p.type} ${p.detail || ""}`) ? i : -1)).filter((i) => i >= 0));
+  for (const row of mp.el.querySelectorAll("[data-map-place]")) row.hidden = !mp.visible.has(Number(row.dataset.mapPlace));
+  if (mp.selected != null && !mp.visible.has(mp.selected)) mp.selected = null;
+}
+
+/** The case's selection, if it has a place, is centred and opened on the map. */
+function followSelectionOnMap() {
+  const key = refKey(selection().selected);
+  const i = key ? mp.data.places.findIndex((p) => refKey(p.ref) === key) : -1;
+  if (i >= 0 && mp.visible.has(i)) select(i);
+  else mp.selected = null;
+  for (const row of mp.el.querySelectorAll("[data-map-place]")) row.classList.toggle("selected", Number(row.dataset.mapPlace) === mp.selected);
+}
+
+/** Choosing a place on the map selects what it belongs to (an entity, a photo) for the case's other views. */
+function choosePlace(i) {
+  const ref = mp.data.places[i]?.ref;
+  if (refKey(ref)) selectRef({ type: ref.type, id: ref.id }, "map");
+  for (const row of mp.el.querySelectorAll("[data-map-place]")) row.classList.toggle("selected", Number(row.dataset.mapPlace) === i);
 }
 
 function teardownMap() {
@@ -194,7 +246,8 @@ function draw() {
   }
   tilesEl.replaceChildren(frag);
   const marks = $("#case-map .map-marks");
-  marks.replaceChildren(...mp.data.places.map((p, i) => {
+  const placed = mp.data.places.map((p, i) => [p, i]).filter(([, i]) => !mp.visible || mp.visible.has(i));
+  marks.replaceChildren(...placed.map(([p, i]) => {
     const pt = project(p.lat, p.lon, mp.z);
     const m = document.createElement("button");
     m.className = `map-mark ${p.kind}${mp.selected === i ? " on" : ""}`;
@@ -283,6 +336,13 @@ export function initCaseViews(root) {
     tl.bucket = null;
     drawTimeline(btn.closest("[data-mode=timeline]"));
   });
+  on(root, "click", "[data-tl-select]", (_e, btn) => {
+    const [type, id] = btn.dataset.tlSelect.split(":");
+    selectRef(isSelected({ type, id }) ? null : { type, id }, "timeline");
+    const el = btn.closest("[data-mode=timeline]");
+    drawTimeline(el);
+    el.querySelector(`[data-tl-select="${CSS.escape(btn.dataset.tlSelect)}"]`)?.focus();
+  });
   on(root, "click", "[data-tl-bucket]", (_e, btn) => {
     tl.bucket = tl.bucket === btn.dataset.tlBucket ? null : btn.dataset.tlBucket;
     drawTimeline(btn.closest("[data-mode=timeline]"));
@@ -300,8 +360,8 @@ export function initCaseViews(root) {
     if (act === "fit") { mp.selected = null; fit(); }
     if (act === "kml") download(`/api/cases/${enc(mp.caseObj.id)}/places.kml`, `argus-${mp.caseObj.id}-places.kml`).catch((err) => toast(err.message, "error"));
   });
-  on(root, "click", "[data-map-mark]", (_e, btn) => { mp.selected = Number(btn.dataset.mapMark); draw(); });
-  on(root, "click", "[data-map-place]", (_e, row) => select(Number(row.dataset.mapPlace)));
+  on(root, "click", "[data-map-mark]", (_e, btn) => { mp.selected = Number(btn.dataset.mapMark); choosePlace(mp.selected); draw(); });
+  on(root, "click", "[data-map-place]", (_e, row) => { select(Number(row.dataset.mapPlace)); choosePlace(Number(row.dataset.mapPlace)); });
   on(root, "click", "[data-map-geocode]", async (_e, btn) => {
     btn.disabled = true;
     btn.textContent = "Looking up…";
