@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.231.0] — Translating evidence
+
+### Added
+- **Translate a document** (case → AI analyst; `POST /api/cases/{id}/evidence/{capture}/translation`): the AI
+  translates one document with readable text into one of 18 languages, paragraph by paragraph, shown beside the
+  original with notes on uncertain terms. Sending it is recorded in the document's chain of custody.
+- **Argus checks the translation** (`argus/intel/translation.py`): every paragraph must come back by number, and
+  every number in the original (dates, amounts, phone and reference numbers, whatever the separators) must be in its
+  translation; paragraphs missing or with numbers changed are flagged.
+- `.../translation/preview` (what would be sent and its price) and `.../translation/note` (save as a note marked as
+  the AI's and tied to its document).
+- `translate` in `ARGUS_AI_CREDIT_PRICES` (default 10 credits).
+
+### Changed
+- Grounded writing: a saved translation counts as grounded in its document while its text is unchanged (SHA-256
+  kept) and the document is in the case; edited, every sentence must cite the case like other AI text.
+
 ## [1.230.0] — The AI planner
 
 ### Added

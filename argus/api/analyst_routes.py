@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from argus.accounts import ai_billing, connect_client
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, ai_gate, audit, in_workspace
-from argus.intel import grounding, planner
+from argus.intel import grounding, planner, translation
 from argus.intel.analyst import AnalystError, Material, base_credits, build_material, check, document_text, price
 from argus.intel.relationships import redact_protected
 from argus.security.auth import Role
@@ -391,3 +391,112 @@ async def verify_draft(case_id: str, body: VerifyRequest, request: Request, ws: 
         details = {**details, "item": note["id"]}
     await audit(request, ws.principal, "case.analyst", case_id, details=details)
     return {**result, "note": note["id"] if note else None}
+
+
+# ---------------------------------------------------------------------------- translating evidence (1.231.0)
+Language = Literal[translation.LANGUAGES]  # type: ignore[valid-type]
+
+
+class TranslateRequest(BaseModel):
+    to: Language = "English"
+    acknowledged: bool = Field(
+        default=False, description="Confirms the investigator agrees to send this document to Anthropic"
+    )
+
+
+class SavedTranslation(BaseModel):
+    to: Language = "English"
+    language: str = Field(default="", max_length=60)
+    paragraphs: list[str] = Field(min_length=1, max_length=2000)
+    model: str | None = Field(default=None, max_length=100)
+    generated_at: str | None = Field(default=None, max_length=40)
+
+
+async def _document(request: Request, ws: WorkspaceContext, case_id: str,
+                    capture_id: str) -> tuple[dict[str, Any], dict[str, Any], list[str], bool]:  # fmt: skip
+    case = await _case(request, ws, case_id)
+    found = await case_documents(request.app, case_id, [capture_id])
+    if not found:
+        raise HTTPException(status_code=404, detail="No evidence with that id in this case")
+    if not (found[0]["text"] or "").strip():
+        raise HTTPException(
+            status_code=422, detail="This evidence has no text to translate (a photo, or an empty file)"
+        )
+    paras, shortened = translation.paragraphs(found[0]["text"])
+    return case, found[0], paras, shortened
+
+
+@router.get("/cases/{case_id}/evidence/{capture_id}/translation/preview")
+async def translation_preview(case_id: str, capture_id: str, request: Request, ws: WorkspaceContext = ANALYST):
+    """What translating this document would send, and what it costs."""
+    _, doc, paras, shortened = await _document(request, ws, case_id, capture_id)
+    status = await _status(request, ws.id)
+    chars = sum(map(len, paras))
+    left = await ai_billing.quote(request.app, ws.id, "translate", chars)
+    return {**status, "title": doc["title"], "characters": chars, "paragraphs": len(paras), "shortened": shortened,
+            "price": price("translate", chars) if status["charged"] else 0,
+            "credits_available": left["available"] if left else None}  # fmt: skip
+
+
+@router.post("/cases/{case_id}/evidence/{capture_id}/translation")
+async def translate_document(case_id: str, capture_id: str, body: TranslateRequest, request: Request,
+                             ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Translate one document, paragraph by paragraph. Argus checks that every paragraph came back and that its
+    numbers (dates, amounts, phone and reference numbers) are unchanged. The original stays the evidence."""
+    if not body.acknowledged:
+        raise HTTPException(status_code=428, detail="Confirm that this document may be sent to Anthropic (the company "
+                                                    "that makes Claude) to be translated")  # fmt: skip
+    if connect_client.ai_access() is None:
+        raise HTTPException(status_code=503, detail="The AI analyst needs a Claude API key: the owner adds it in the "
+                                                    "owner console (AI analyst) or sets ARGUS_ANTHROPIC_API_KEY")  # fmt: skip
+    if not await _limiter.allow(ws.principal.key_id):
+        raise HTTPException(status_code=429, detail="Too many analyst requests; wait a minute")
+    case, doc, paras, shortened = await _document(request, ws, case_id, capture_id)
+    await ai_gate(request, ws, f"{case_id}:translate:{capture_id}",
+                  f"Send {doc['title'][:80]} to the AI analyst to translate into {body.to}")  # fmt: skip
+    text = translation.material(doc["title"], paras)
+    details = {"task": "translate", "capture": capture_id, "characters": len(text), "to": body.to,
+               "via": connect_client.ai_access(), "anonymous_case": case["opsec_mode"] == "anonymous"}  # fmt: skip
+    await request.app.state.cases.log(capture_id, by=ws.principal.name, action="sent for AI translation",
+                                      detail=f"into {body.to}, to Anthropic (Claude)")  # fmt: skip
+    try:
+        answer = await ai_billing.run(request.app, ws.id, "translate", text, by=ws.principal.name,
+                                      extra=translation.instruction(body.to))  # fmt: skip
+    except AnalystError as exc:
+        await audit(request, ws.principal, "case.analyst", case_id, details={**details, "error": exc.detail[:200]})
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    result = translation.check(answer["output"], paras)
+    await audit(request, ws.principal, "case.analyst", case_id,
+                details={**details, "model": answer.get("model"), "language": result["language"],
+                         "paragraphs": len(paras), "missing": len(result["missing"]),
+                         "numbers_differ": len(result["numbers_differ"])})  # fmt: skip
+    return {**result, "capture": {"id": capture_id, "title": doc["title"]}, "to": body.to, "shortened": shortened,
+            "model": answer.get("model"), "credits": answer.get("credits"),
+            "generated_at": datetime.now(UTC).isoformat()}  # fmt: skip
+
+
+@router.post("/cases/{case_id}/evidence/{capture_id}/translation/note", status_code=201)
+async def save_translation(case_id: str, capture_id: str, body: SavedTranslation, request: Request,
+                           ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Save a translation as a note marked as the AI's and tied to its document. Unchanged, it counts as grounded in
+    that document; edited, every sentence must cite the case like any AI text."""
+    case = await _case(request, ws, case_id)
+    if case["status"] != "open":
+        raise HTTPException(status_code=409, detail="Reopen the case to change it")
+    capture = next((c for c in await request.app.state.cases.captures(case_id) if c["id"] == capture_id), None)
+    if capture is None:
+        raise HTTPException(status_code=404, detail="No evidence with that id in this case")
+    text = translation.body([p[:20000] for p in body.paragraphs])[:200_000]
+    if not text:
+        raise HTTPException(status_code=422, detail="The translation is empty")
+    language = body.language.strip() or "another language"
+    ai: dict[str, Any] = {"task": "translate", "model": body.model, "generated_at": body.generated_at,
+                          "sources": {"D1": {"kind": "document", "id": capture_id, "title": capture["title"][:300]}},
+                          "saved_by": ws.principal.name, "language": language, "to": body.to,
+                          "body_sha256": translation.digest(text)}  # fmt: skip
+    title = f"Translation of {capture['title'][:200]} from {language} into {body.to} (AI analyst)"
+    item = await request.app.state.cases.add_item(case_id, by=ws.principal.name, kind="note", title=title[:300],
+                                                  body=text, data={"ai": ai})  # fmt: skip
+    await audit(request, ws.principal, "case.analyst_note", case_id,
+                details={"item": item["id"], "task": "translate", "capture": capture_id, "to": body.to})  # fmt: skip
+    return item

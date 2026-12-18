@@ -845,6 +845,10 @@ the addresses published on a website) and it follows the money.
   every target is really in the case and marks those found only in collected web pages; nothing runs until an
   investigator runs it, confirming a search on a person is necessary
   ([`docs/explained/225-ai-planner.md`](docs/explained/225-ai-planner.md)).
+- **Translating evidence**: the AI analyst translates a document from the case into one of 18 languages, paragraph
+  by paragraph, shown beside the original. Argus checks that every paragraph came back and that every date, amount
+  and phone or reference number is unchanged; a saved translation stays tied to its document and counts as
+  grounded only while unedited ([`docs/explained/226-translation.md`](docs/explained/226-translation.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

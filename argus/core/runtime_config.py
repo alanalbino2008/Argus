@@ -304,9 +304,9 @@ FIELDS: list[Setting] = [
         "ai",
         "Credits per AI request",
         "Where they differ from the defaults (brief 10, extract 10, report 20, dossier 10, read an "
-        "account 5, verify a draft 10, plan next steps 10; larger cases cost 2 more per 50,000 characters). Compare with the real cost under "
+        "account 5, verify a draft 10, plan next steps 10, translate a document 10; larger cases cost 2 more per 50,000 characters). Compare with the real cost under "
         "AI usage. E.g. brief=15,report=30",
-        pattern=r"^(\s*(brief|extract|report|dossier|learn|verify|plan)\s*=\s*\d{1,4}\s*)?(,\s*(brief|extract|report|dossier|learn|verify|plan)\s*=\s*\d{1,4}\s*)*$",
+        pattern=r"^(\s*(brief|extract|report|dossier|learn|verify|plan|translate)\s*=\s*\d{1,4}\s*)?(,\s*(brief|extract|report|dossier|learn|verify|plan|translate)\s*=\s*\d{1,4}\s*)*$",
         placeholder="brief=15,report=30",
     ),
     Setting(

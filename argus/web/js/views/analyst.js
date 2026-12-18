@@ -23,6 +23,10 @@ let el = null;
 let busy = null; // the task running now
 let plans = []; // 1.230.0: the plans proposed for this case, newest first
 let goal = ""; // what the investigator typed for the next plan
+const translations = new Map(); // 1.231.0: case id -> the last translation, kept while Argus is open
+const LANGUAGES = ["English", "French", "German", "Spanish", "Portuguese", "Italian", "Dutch", "Polish", "Romanian",
+  "Russian", "Ukrainian", "Turkish", "Arabic", "Persian", "Hindi", "Chinese", "Japanese", "Korean"];
+let translateTo = "English";
 let onChanged = () => {};
 const size = (n) => (n < 1000 ? `${n} characters` : `${Math.round(n / 1000)}k characters`);
 
@@ -102,6 +106,74 @@ async function runStep(planId, n) {
   toast("Started: follow it in the Playbooks tab", "success", 6000);
   plans = await api.get(`/api/cases/${enc(caseRef.id)}/plans`);
   draw();
+  onChanged();
+}
+
+// 1.231.0: translate one document, paragraph by paragraph. Argus checks every paragraph came back and its numbers match.
+function translationView(t) {
+  const flagged = t.missing.length + t.numbers_differ.length;
+  return html`<div style="margin-top:14px" id="translation-result">
+    <p class="muted small">${t.capture.title} · from ${t.language || "?"} into ${t.to} · ${t.model || ""}${t.shortened ? " · only the start of the document was translated (it is long)" : ""}</p>
+    <p class="${flagged ? "error-text" : "muted"} small">${flagged ? `${t.missing.length ? `${t.missing.length} paragraph(s) not translated. ` : ""}${t.numbers_differ.length ? `${t.numbers_differ.length} paragraph(s) whose numbers differ from the original: check them.` : ""}` : "Every paragraph came back and its numbers match the original."} The original stays the evidence.</p>
+    ${t.notes.length ? html`<ul class="small">${t.notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}
+    <div class="table-scroll"><table class="table"><thead><tr><th>#</th><th>Original</th><th>${t.to}</th></tr></thead><tbody>
+      ${t.paragraphs.map((r) => html`<tr><td class="muted small">${r.n}</td><td class="small" style="white-space:pre-wrap">${r.original}</td>
+        <td class="small" style="white-space:pre-wrap">${r.missing ? html`<span class="pill critical">Not translated</span>` : r.text}${r.numbers_differ ? html`<div><span class="pill warn" title="In the original but not in the translation: ${r.lost_numbers.join(", ")}">Numbers differ</span> <span class="muted small">missing: ${r.lost_numbers.join(", ")}</span></div>` : ""}</td></tr>`)}
+    </tbody></table></div>
+    ${canEdit() && !t.saved ? html`<button class="btn sm" style="margin-top:8px" data-analyst="save-translation">Save as a note</button>` : ""}
+    ${t.saved ? html`<p class="muted small">Saved as a note. Unchanged, it counts as grounded in its document; edited, every sentence must cite the case.</p>` : ""}
+  </div>`;
+}
+
+function translateCard() {
+  const docs = (caseRef.captures || []).slice().reverse();
+  const t = translations.get(caseRef.id);
+  return html`<div class="card card-pad" style="margin-top:16px" id="analyst-translate">
+    <div class="card-head"><h2>${ico("location")}Translate a document</h2></div>
+    <p class="muted small">The AI translates one document from this case, paragraph by paragraph. Argus checks that every paragraph came back and that its numbers (dates, amounts, phone and reference numbers) are unchanged. The translation is a reading aid: the original stays the evidence.</p>
+    ${!docs.length ? html`<p class="muted small">No evidence in this case yet.</p>` : canEdit() ? html`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px">
+      <label class="small">Document<br><select id="translate-doc" class="input">${docs.map((c) => html`<option value="${c.id}" ${t?.capture.id === c.id ? "selected" : ""}>${(c.title || c.url || c.id).slice(0, 80)}</option>`)}</select></label>
+      <label class="small">Into<br><select id="translate-to" class="input">${LANGUAGES.map((l) => html`<option ${l === translateTo ? "selected" : ""}>${l}</option>`)}</select></label>
+      <button class="btn sm ${t ? "" : "primary"}" data-analyst="translate" ${busy ? "disabled" : ""}>${busy === "translate" ? "Translating… (this can take a few minutes)" : "Translate"}</button></div>` : html`<span class="muted small">Analysts can translate.</span>`}
+    ${t ? translationView(t) : ""}
+  </div>`;
+}
+
+async function translate() {
+  const capture = $("#translate-doc").value;
+  translateTo = $("#translate-to").value;
+  const base = `/api/cases/${enc(caseRef.id)}/evidence/${enc(capture)}/translation`;
+  const p = await api.get(`${base}/preview`);
+  const ok = await confirmDialog({
+    title: "Translate: send this document to the AI analyst?",
+    message: html`<p><b>${p.title}</b>: about <b>${size(p.characters)}</b> in ${p.paragraphs} paragraph${p.paragraphs === 1 ? "" : "s"} will be sent to <b>Anthropic</b>, the company that makes Claude, to be translated into <b>${translateTo}</b>.</p>
+      ${p.shortened ? html`<p class="small">The document is long: only its start is sent.</p>` : ""}
+      ${caseRef.opsec_mode === "anonymous" ? html`<p class="error-text">${ico("shield")} This is an anonymous case. The document will leave this computer. Only continue if that is safe.</p>` : ""}
+      <p>${p.charged ? html`Cost: <b>${p.price} credits</b>${p.credits_available != null ? ` of the ${p.credits_available} left` : ""} (refunded if it fails).` : "Billed to this server's Anthropic account."} Sending it is recorded in its chain of custody.</p>`,
+    confirm: p.charged ? `Send (${p.price} credits)` : "Send",
+    danger: caseRef.opsec_mode === "anonymous",
+  });
+  if (!ok) return;
+  busy = "translate";
+  draw();
+  try {
+    translations.set(caseRef.id, await api.post(base, { to: translateTo, acknowledged: true }));
+  } finally {
+    busy = null;
+    draw();
+  }
+  onChanged();
+}
+
+async function saveTranslation() {
+  const t = translations.get(caseRef.id);
+  await api.post(`/api/cases/${enc(caseRef.id)}/evidence/${enc(t.capture.id)}/translation/note`, {
+    to: t.to, language: t.language, model: t.model, generated_at: t.generated_at,
+    paragraphs: t.paragraphs.map((r) => r.text || `[Paragraph ${r.n} was not translated]`),
+  });
+  t.saved = true;
+  draw();
+  toast("Saved as a note, tied to its document", "success");
   onChanged();
 }
 
@@ -259,6 +331,7 @@ function draw() {
           ${canEdit() ? html`<button class="btn sm ${done[task] ? "" : "primary"}" data-analyst="run" data-task="${task}" ${busy ? "disabled" : ""}>${busy === task ? "Working… (this can take a few minutes)" : done[task] ? "Run again" : label}</button>` : html`<span class="muted small">Analysts can run this.</span>`}</div>`)}
       </div></div>
     ${planCard()}
+    ${translateCard()}
     ${Object.keys(VIEWS).filter((t) => done[t]).map((t) => html`<div class="card card-pad" style="margin-top:16px"><div class="card-head"><h2>${TASKS[t][0]}</h2></div>${VIEWS[t](done[t])}</div>`)}`);
 }
 
@@ -349,6 +422,8 @@ export function initAnalyst(root, changed) {
         }
         return;
       }
+      if (act === "translate") return await translate();
+      if (act === "save-translation") return await saveTranslation();
       if (act === "plan-run") return await runStep(btn.dataset.plan, Number(btn.dataset.n));
       if (act === "plan-dismiss") {
         await api.post(`/api/cases/${enc(caseRef.id)}/plans/${enc(btn.dataset.plan)}/steps/${Number(btn.dataset.n)}/dismiss`);

@@ -26,6 +26,8 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from argus.intel import translation
+
 REF = re.compile(r"\[([A-Z]\d{1,4})\]")
 _LEADING_REFS = re.compile(r"^(\s*\[[A-Z]\d{1,4}\])+[\s.,;:]*")
 # A sentence ends at . ! or ? (and any closing quote, bracket or citations) followed by a space and a capital,
@@ -181,6 +183,15 @@ def blocking(items: list[dict[str, Any]], captures: list[dict[str, Any]]) -> lis
     out = []
     for note in ai_notes(items):
         ai = note["data"]["ai"]
+        if translation.intact(ai, note.get("body") or ""):  # 1.231.0: a translation, unchanged, of one document
+            ids = {s.get("id") for s in (ai.get("sources") or {}).values()}
+            if ids and ids <= present:
+                continue
+            out.append({"note": note["id"], "title": note["title"],
+                        "counts": {**dict.fromkeys(STATUSES, 0), "removed": 1},
+                        "sentences": [{"text": "The document this translates was deleted from the case",
+                                       "status": "removed"}]})  # fmt: skip
+            continue
         found = set((ai.get("verification") or {}).get("contradicted") or [])
         result = check(note.get("body") or "", (ai.get("sources") or {}), present, found)
         if not result["exportable"]:

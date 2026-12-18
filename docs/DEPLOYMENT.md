@@ -549,6 +549,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Translating evidence (1.231.0).** Nothing to set. A translation is an AI request (10 credits by default,
+`translate=` in `ARGUS_AI_CREDIT_PRICES`), allowed only where AI is on, within the workspace's AI budget and approval
+rules. Up to 60,000 characters of a document are translated per request.
+
 **AI planner (1.230.0).** Migration 0067 adds the `case_plans` table. Nothing to set. Planning is an AI request (10
 credits by default, `plan=` in `ARGUS_AI_CREDIT_PRICES`). Each planned step runs as an ordinary playbook run when an
 investigator runs it. To require a second administrator for planned steps that search a person or use a paid
