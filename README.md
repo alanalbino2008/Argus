@@ -25,7 +25,7 @@ Argus bridges the gap between fragmented CLI tools and expensive enterprise inte
 * 👤 **One-box person investigation:** type one thing you know (a name, username, email, phone or profile link) and Argus opens a case, searches out from it across its sources, and scores every lead for you to confirm, without drawing conclusions for you.
 * 🕵️ **Breach, dark-web & ransomware intelligence:** daily checks for staff credentials in infostealer logs and breaches, watches for any term (brand, codename, email, card BIN) on dark-web sources, and a ransomware hub of recent leak-site posts, active and newly appeared groups.
 * 🗂️ **Cases & evidence:** hash-verified evidence with chain of custody, signed case reports anyone can verify, timelines, maps and an AI analyst that cites its sources.
-* 🏢 **Built for teams in production:** SSO and SCIM, isolated workspaces, a tamper-evident audit log, Kubernetes with high availability, a startup check that refuses unsafe settings in production, and an interface that meets WCAG 2.1 AA with a command palette (Ctrl K) to every page.
+* 🏢 **Built for teams in production:** SSO and SCIM, isolated workspaces, a tamper-evident audit log, Kubernetes with high availability, a startup check that refuses unsafe settings in production, and an interface that meets WCAG 2.2 AA with a command palette (Ctrl K) to every page.
 
 ---
 
@@ -853,6 +853,11 @@ the addresses published on a website) and it follows the money.
   one Message Batch at half the price and answered within 24 hours. Argus collects the answers, checks each against
   its own document, and gives back the credits of documents that fail
   ([`docs/explained/227-message-batches.md`](docs/explained/227-message-batches.md)).
+- **Case Table**: everything in a case (entities, links, events, notes, scans and evidence) in one table to sort,
+  filter and download as CSV. A selected row stays selected across the case's views. New interface code is written
+  in TypeScript with Preact, and the built files ship with Argus, so installing it never needs Node. The interface
+  is checked against WCAG 2.2 AA
+  ([`docs/explained/228-typed-interface-and-case-table.md`](docs/explained/228-typed-interface-and-case-table.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

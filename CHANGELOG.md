@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.233.0] — The typed interface and the case Table
+
+### Added
+- **Case → Table**: every entity, link, event, note, scan and piece of evidence in a case in one table. Sort by
+  kind, name, date or author; filter by words and kind; download the shown rows as CSV (cells that would run as
+  spreadsheet formulas are neutralised). Selecting a row shows its details (an entity's links, a capture's
+  fingerprint and warnings).
+- **One selection per case** (`argus/web/js/app/selection.js`): the selected item and the filters belong to the
+  case, survive switching tabs, and are cleared by opening another case. Typed and existing views share it.
+- **TypeScript + Preact** for new interface code: sources in `frontend/` (strict `tsc`), built with esbuild into
+  `argus/web/js/app/`, which is committed and packaged, so installing Argus never needs Node. Exact dependency
+  versions in `frontend/package-lock.json`; Preact's licence in `argus/web/vendor/preact-LICENSE`.
+- CI job **Interface (TypeScript)**: type check, unit tests (`npm test`), rebuild and byte-for-byte comparison
+  with the committed files, and `npm audit`. `tests/test_frontend.py` checks the built files' source fingerprint
+  without Node.
+
+### Changed
+- The accessibility check tests **WCAG 2.2 AA** (was 2.1 AA) and now also audits a case's Table tab, with a row
+  selected, in light, dark and on a phone.
+
 ## [1.232.0] — Reading every document at once
 
 ### Added

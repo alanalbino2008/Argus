@@ -1,0 +1,21 @@
+{
+  "name": "argus-interface",
+  "private": true,
+  "description": "The typed (TypeScript + Preact) parts of the Argus web interface. Built into argus/web/js/app/.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit -p .",
+    "build": "node build.mjs",
+    "verify": "node build.mjs --verify",
+    "test": "node test.mjs"
+  },
+  "dependencies": {
+    "preact": "11.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
+  }
+}

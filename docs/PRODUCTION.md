@@ -72,7 +72,7 @@ reading.
 Every commit runs these checks in CI, and any failure blocks it:
 
 - **Code:** lint, types, and the full test suite on Python 3.12 to 3.14 and on PostgreSQL 16.
-- **Accessibility:** WCAG 2.1 AA checked with axe.
+- **Accessibility:** WCAG 2.2 AA checked with axe.
 - **Kubernetes:** the Helm chart installed on a real cluster (kind), its tests run, and a rolling restart
   under traffic.
 - **Dependencies:** every Python package checked for known CVEs, in both the tooling and the exact

@@ -1,5 +1,6 @@
-// Accessibility audit: axe-core (WCAG 2.1 A + AA) over every page of a running Argus — desktop in light and
-// dark, a phone, the command palette, the New and account menus, and the phone's "More" sheet. Prints every violation and exits 1 if
+// Accessibility audit: axe-core (WCAG 2.2 A + AA) over every page of a running Argus — desktop in light and
+// dark, a phone, the command palette, the New and account menus, the phone's "More" sheet, and a case's
+// Table tab with a row selected (1.233.0). Prints every violation and exits 1 if
 // there is any. Driven by tests/test_accessibility.py; CI runs it in the "Accessibility" job.
 //
 //   node tests/a11y/axe_audit.mjs <base-url> <api-key>
@@ -25,7 +26,7 @@ async function audit(page) {
   await page.addScriptTag({ content: AXE });
   return page.evaluate(async () => {
     const r = await window.axe.run(document, {
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }, resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }, resultTypes: ["violations"],
     });
     return r.violations.map((v) => ({ rule: v.id, impact: v.impact, help: v.help, url: v.helpUrl,
       nodes: v.nodes.slice(0, 5).map((n) => ({ target: n.target.join(" "), why: (n.failureSummary || "").replace(/\s+/g, " ").slice(0, 240) })) }));
@@ -37,8 +38,41 @@ async function settle(page) {
   await page.waitForTimeout(600);
 }
 
+/** A small case to open: the case tabs written in TypeScript are audited with real rows in them. */
+async function seedCase() {
+  const call = async (path, body) => {
+    const res = await fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body),
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } });
+    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+    return res.json();
+  };
+  const c = await call("/api/cases", { title: "Accessibility case", purpose: "Checking every case view is accessible", confirmed: true });
+  const add = (body) => call(`/api/cases/${c.id}/items`, body);
+  const mara = await add({ kind: "entity", title: "Mara Quist", data: { type: "person", value: "Mara Quist", attributes: { born: "1980" } } });
+  const firm = await add({ kind: "entity", title: "Quist Shipping", data: { type: "organisation", value: "Quist Shipping" } });
+  await add({ kind: "entity", title: "A child", data: { type: "person", value: "A child", protected: true } });
+  await add({ kind: "link", data: { from: mara.id, to: firm.id, relation: "director", label: "since the merger", since: "2019" } });
+  await add({ kind: "event", title: "Board meeting", body: "Minutes mention the sale", occurred_at: "2019-05-04T10:00:00Z" });
+  await add({ kind: "note", title: "Lead", body: "Check the harbour register" });
+  return c;
+}
+
+async function auditCaseTable(page, label, caseId) {
+  await page.goto(`${base}/#/cases`);
+  await settle(page);
+  await page.locator(`[data-open-case="${caseId}"]`).click();
+  await page.locator('[data-case-tab="table"]').click();
+  await page.waitForSelector("#case-table tbody tr");
+  await page.getByRole("button", { name: "Mara Quist", exact: true }).click();
+  await page.waitForSelector("#case-table-detail");
+  results[`${label}:case-table`] = await audit(page);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `${label}:case-table is wider than the screen by ${overflow}px`);
+}
+
 const results = {};
 const errors = [];
+const seeded = await seedCase();
 const browser = await chromium.launch();
 try {
   for (const [label, options] of CONTEXTS) {
@@ -93,6 +127,7 @@ try {
       await page.waitForSelector('#view-settings.active');
       assert.equal(page.url(), previous);
     }
+    await auditCaseTable(page, label, seeded.id);
     await context.close();
   }
 } finally {

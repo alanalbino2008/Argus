@@ -24,8 +24,25 @@ pytest --cov=argus                          # tests; fails below 85 % coverage
 ARGUS_TEST_DATABASE_URL=postgresql+asyncpg://user:pw@localhost/argus_test pytest   # same suite on PostgreSQL
 ```
 
-CI also installs the Helm chart on a Kubernetes cluster, checks every page against WCAG 2.1 AA
+CI also installs the Helm chart on a Kubernetes cluster, checks every page against WCAG 2.2 AA
 (`tests/test_accessibility.py`), and builds and scans the container image.
+
+## Changing the interface
+
+Existing pages live in `argus/web/js/` (plain JavaScript modules, no build). New interface code is written in
+TypeScript with Preact in `frontend/src/` and built into `argus/web/js/app/`, which is committed so that
+installing Argus never needs Node:
+
+```
+cd frontend
+npm ci              # exact versions from package-lock.json
+npm run check       # tsc, strict
+npm test            # unit tests (node:test)
+npm run build       # writes argus/web/js/app/; commit the result with your change
+```
+
+CI rebuilds and fails if `argus/web/js/app/` differs from what the sources build to, and
+`tests/test_frontend.py` catches a stale build even without Node.
 
 ## Changing dependencies
 

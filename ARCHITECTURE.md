@@ -133,7 +133,7 @@ The full audit, including what was attacked and held up, is in
 - **Types and lint:** Pydantic v2 models, mypy across the package, ruff with bandit security rules.
 - **Tests:** 1,400+ tests, all offline (collectors are tested against recorded responses), on
   Python 3.10–3.13 and PostgreSQL 16, with a coverage gate of 85 %. The Helm chart is installed on
-  a real Kubernetes cluster in CI, and every page is checked against WCAG 2.1 AA.
+  a real Kubernetes cluster in CI, and every page is checked against WCAG 2.2 AA.
 - **Deployment:** one image runs Docker, Compose clusters and Kubernetes (Helm chart with HPA, PDB,
   network policies, read-only non-root pods). See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and
   the go-live checklist in [`docs/PRODUCTION.md`](docs/PRODUCTION.md).

@@ -4,6 +4,7 @@
 import { api, download, enc, request } from "../api.js";
 import { initInspector, inspectable, openInspector } from "./inspector.js";
 import { initCaseViews, renderMap, renderTimeline, teardownMap } from "./casemap.js";
+import { renderTable, teardownTable } from "../app/casetable.js";
 import { editDraft, initAnalyst, renderAnalyst } from "./analyst.js";
 import { initPlaybooks, renderPlaybooks } from "./playbooks.js";
 import { initSubjects, renderSubjects } from "./subjects.js";
@@ -211,7 +212,7 @@ function caseMenu() {
   ];
 }
 
-const TABS = [["overview", "Overview", "layout"], ["timeline", "Timeline", "history"], ["chart", "Link chart", "graph"], ["map", "Map", "location"],
+const TABS = [["overview", "Overview", "layout"], ["timeline", "Timeline", "history"], ["chart", "Link chart", "graph"], ["map", "Map", "location"], ["table", "Table", "table"],
   ["people", "People", "persona"], ["data", "Data", "download"], ["playbooks", "Playbooks", "paths"], ["analyst", "AI analyst", "sparkle"]];
 const STATUS_TONE = { open: "ok", closed: "", archived: "" };
 
@@ -277,10 +278,11 @@ function renderCase() {
   </div>`);
   const more = $("#case-more");
   if (more) attachMenu(more, caseMenu, { label: "More case actions" });
+  if (caseTab !== "table") teardownTable();
   if (caseTab === "overview") { teardownMap(); loadThumbs(); return; }
   const view = $("#case-view");
   if (caseTab !== "map") teardownMap();
-  const render = { timeline: renderTimeline, map: renderMap, chart: renderChart, people: renderSubjects, data: renderImports, playbooks: renderPlaybooks, analyst: renderAnalyst }[caseTab];
+  const render = { timeline: renderTimeline, map: renderMap, table: renderTable, chart: renderChart, people: renderSubjects, data: renderImports, playbooks: renderPlaybooks, analyst: renderAnalyst }[caseTab];
   render(view, c).catch((err) => setHTML(view, html`<p class="error-text">${err.message}</p>`));
 }
 

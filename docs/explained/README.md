@@ -226,3 +226,4 @@ designed that way, and how it was tested. Newest last.
 | 225 | [The AI planner: next steps proposed by the AI, checked by Argus, run by an investigator](225-ai-planner.md) |
 | 226 | [Translating evidence: paragraph by paragraph, every number checked](226-translation.md) |
 | 227 | [Reading every document at once: Message Batches at half price](227-message-batches.md) |
+| 228 | [The typed interface and the case Table](228-typed-interface-and-case-table.md) |

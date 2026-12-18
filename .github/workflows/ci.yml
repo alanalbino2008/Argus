@@ -32,6 +32,28 @@ jobs:
       - name: mypy
         run: mypy argus
 
+  interface:
+    name: Interface (TypeScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      # Node comes with the runner. npm ci installs exactly what package-lock.json records.
+      - run: npm ci --no-audit --no-fund
+      - name: Type check (tsc, strict)
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      # argus/web/js/app/ is committed so that installing Argus never needs Node: it must be exactly
+      # what these sources build to.
+      - name: Built files match the sources
+        run: npm run verify
+      - name: Known vulnerabilities in the interface's dependencies
+        run: npm audit --audit-level=high
+
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -343,7 +365,7 @@ jobs:
           [ "$(docker inspect -f '{{.State.Health.Status}}' argus)" = healthy ]
 
   accessibility:
-    name: Accessibility (axe, WCAG 2.1 AA)
+    name: Accessibility (axe, WCAG 2.2 AA)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -360,7 +382,7 @@ jobs:
           npx playwright install --with-deps chromium
       # Every page in light and dark, on a phone, and with the command palette and the "More" sheet open.
       # ARGUS_REQUIRE_A11Y turns a missing tool into a failure instead of a silently skipped test.
-      - name: Every page against WCAG 2.1 A + AA
+      - name: Every page against WCAG 2.2 A + AA
         env:
           ARGUS_REQUIRE_A11Y: "1"
         run: pytest -q tests/test_accessibility.py

@@ -549,6 +549,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**The typed interface (1.233.0).** Nothing to set, and nothing new to install: the TypeScript interface is built
+before release and ships inside the package (`argus/web/js/app/`). Only people changing `frontend/` need Node
+(`cd frontend && npm ci && npm run build`). A Content Security Policy written for earlier versions needs no change.
+
 **Reading every document (1.232.0).** Migration 0068 adds the `ai_batches` table. Nothing to set. Batches are
 collected by the scheduler (the `ai-batches` loop, in whichever process holds the scheduler lease); with no scheduler
 running, a batch is collected when someone opens it. Each document costs half its usual credits.
