@@ -57,4 +57,5 @@ argus.db-shm
 # npm packages the accessibility check installs (CI, or locally)
 node_modules/
 package-lock.json
+!frontend/package-lock.json
 benchmarks/results.json
