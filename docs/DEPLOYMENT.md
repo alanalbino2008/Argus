@@ -549,6 +549,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Reading every document (1.232.0).** Migration 0068 adds the `ai_batches` table. Nothing to set. Batches are
+collected by the scheduler (the `ai-batches` loop, in whichever process holds the scheduler lease); with no scheduler
+running, a batch is collected when someone opens it. Each document costs half its usual credits.
+
 **Translating evidence (1.231.0).** Nothing to set. A translation is an AI request (10 credits by default,
 `translate=` in `ARGUS_AI_CREDIT_PRICES`), allowed only where AI is on, within the workspace's AI budget and approval
 rules. Up to 60,000 characters of a document are translated per request.

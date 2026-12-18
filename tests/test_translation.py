@@ -157,3 +157,17 @@ def test_nothing_is_translated_where_ai_is_off(ai_client, claude):  # noqa: F811
     case, ev = _case_with_letter(c)
     r = c.post(f"/api/cases/{case['id']}/evidence/{ev['id']}/translation", json={"to": "English", "acknowledged": True})
     assert r.status_code == 403 and not claude.requests
+
+
+def test_protected_people_are_blanked_before_a_document_is_sent(analyst_client, claude):  # noqa: F811
+    c = analyst_client
+    claude.reply = lambda r: ("end_turn", json.dumps({"language": "French", "paragraphs": [], "notes": []}))
+    case = new_case(c).json()
+    c.post(f"/api/cases/{case['id']}/items",
+           json={"kind": "entity", "title": "Lily Roe", "data": {"type": "person", "value": "Lily Roe", "protected": True}})  # fmt: skip
+    ev = c.post(f"/api/cases/{case['id']}/uploads",
+                files={"file": ("note.txt", "Lily Roe était là le 3 mai.".encode(), "text/plain")}).json()  # fmt: skip
+    r = c.post(f"/api/cases/{case['id']}/evidence/{ev['id']}/translation", json={"to": "English", "acknowledged": True})
+    assert r.status_code == 200 and r.json()["missing"] == [1]
+    sent = claude.requests[-1]["messages"][0]["content"][0]["text"]
+    assert "Lily" not in sent and "[protected person] était là" in sent

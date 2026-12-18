@@ -70,6 +70,7 @@ from argus.api.approval_routes import router as approval_router
 from argus.api.audit_routes import router as audit_router
 from argus.api.auth_routes import router as auth_router
 from argus.api.backup_routes import router as backup_router
+from argus.api.batch_routes import router as batch_router
 from argus.api.billing_routes import router as billing_router
 from argus.api.brand_watch_routes import router as brand_watch_router
 from argus.api.business_routes import router as business_router
@@ -385,6 +386,9 @@ async def lifespan(app: FastAPI):
     paid_lookups.bind(app.state.paid_lookups)
     app.state.playbooks = PlaybookRepository(db)
     app.state.case_plans = CasePlanRepository(db)
+    from argus.storage.ai_batch_repo import AiBatchRepository
+
+    app.state.ai_batches = AiBatchRepository(db)  # 1.232.0: many documents read at once
     from argus.storage.subject_repo import SubjectRepository
 
     app.state.subjects = SubjectRepository(db)
@@ -451,6 +455,9 @@ async def lifespan(app: FastAPI):
     # 1.226.0: each workspace's calibration of scoring v2, held by every process that scores; fitted by the scheduler
     calibration_task = asyncio.create_task(scoring_calibration.run_forever(db), name="scoring-calibrations")
     start_loop(lambda: scoring_calibration.fit_forever(db), name="scoring-calibration-fit")
+    from argus.api import batch_routes
+
+    start_loop(lambda: batch_routes.poll_forever(app), name="ai-batches")  # 1.232.0: collect ended batches
     dns_task = None
     if settings.dns_history:
         resolver.install(app.state.dns_history)
@@ -853,6 +860,7 @@ app.include_router(owner_router)
 app.include_router(owner_gate_router)
 app.include_router(owner_console_router)
 app.include_router(analyst_router)
+app.include_router(batch_router)
 app.include_router(query_router)
 app.include_router(annotation_router)
 app.include_router(knowledge_router)

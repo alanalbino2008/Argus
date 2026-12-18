@@ -27,6 +27,8 @@ const translations = new Map(); // 1.231.0: case id -> the last translation, kep
 const LANGUAGES = ["English", "French", "German", "Spanish", "Portuguese", "Italian", "Dutch", "Polish", "Romanian",
   "Russian", "Ukrainian", "Turkish", "Arabic", "Persian", "Hindi", "Chinese", "Japanese", "Korean"];
 let translateTo = "English";
+let batchList = []; // 1.232.0: this case's batches, newest first
+let batchKind = "extract";
 let onChanged = () => {};
 const size = (n) => (n < 1000 ? `${n} characters` : `${Math.round(n / 1000)}k characters`);
 
@@ -36,6 +38,7 @@ export async function renderAnalyst(target, caseObj) {
   el.dataset.mode = "analyst";
   status = await api.get("/api/analyst");
   plans = status.available && status.enabled !== false ? await api.get(`/api/cases/${enc(caseObj.id)}/plans`).catch(() => []) : [];
+  batchList = status.available && status.enabled !== false ? await api.get(`/api/cases/${enc(caseObj.id)}/batches`).catch(() => []) : [];
   draw();
 }
 
@@ -175,6 +178,99 @@ async function saveTranslation() {
   draw();
   toast("Saved as a note, tied to its document", "success");
   onChanged();
+}
+
+// 1.232.0: every document at once, as one Message Batch: half the price, answered within 24 hours.
+const BATCH_STATUS = { submitted: ["", "Waiting"], collecting: ["", "Collecting"], ended: ["ok", "Done"], cancelled: ["", "Cancelled"], failed: ["critical", "Failed"] };
+function batchRow(b) {
+  const n = b.documents.length;
+  const answered = (b.counts.succeeded || 0) + (b.counts.errored || 0);
+  const [cls, label] = BATCH_STATUS[b.status] || ["", b.status];
+  const what = b.kind === "translate" ? `Translate into ${b.to}` : "Names & dates";
+  let actions = "";
+  if (b.status === "submitted" && canEdit()) {
+    actions = html`<button class="btn sm" data-analyst="batch-check" data-batch="${b.id}">Check now</button>
+      <button class="btn sm ghost" data-analyst="batch-cancel" data-batch="${b.id}">Cancel</button>`;
+  } else if (b.status === "ended") {
+    actions = html`<button class="btn sm primary" data-analyst="batch-open" data-batch="${b.id}">Review</button>`;
+  }
+  return html`<tr><td class="small">${formatDate(b.created_at)}<div class="muted">${b.created_by}</div></td><td class="small">${what}</td>
+    <td class="small">${n} document${n === 1 ? "" : "s"}${b.credits ? html`<div class="muted">${b.credits} credits</div>` : ""}</td>
+    <td class="small"><span class="pill ${cls}">${label}</span>${b.status === "submitted" ? html`<div class="muted">${answered} of ${n} answered</div>` : ""}${b.counts.refunded_credits ? html`<div class="muted">${b.counts.refunded_credits} credits given back</div>` : ""}${b.error && b.status === "submitted" ? html`<div class="muted">Last check: ${b.error}</div>` : ""}</td>
+    <td style="white-space:nowrap">${actions}</td></tr>`;
+}
+
+function batchResults(b) {
+  if (!b || b.kind !== "translate" || !b.results) return "";
+  return html`<div style="margin-top:12px" id="batch-results"><h3>Translating ${b.results.length} document${b.results.length === 1 ? "" : "s"} into ${b.to}</h3>
+    <div class="table-scroll"><table class="table"><thead><tr><th>Document</th><th>Check</th><th></th></tr></thead><tbody>
+    ${b.results.map((r, i) => html`<tr><td class="small">${r.title}</td>
+      <td class="small">${!r.ok ? html`<span class="pill critical">Not answered</span> <span class="muted">${r.error}</span>`
+        : r.result.missing.length || r.result.numbers_differ.length ? html`<span class="pill warn">${r.result.missing.length + r.result.numbers_differ.length} paragraph(s) to check</span>` : html`<span class="pill ok">Every paragraph, numbers match</span>`}</td>
+      <td>${r.ok ? html`<button class="btn sm" data-analyst="batch-view" data-batch="${b.id}" data-i="${i}">View</button>` : ""}</td></tr>`)}
+    </tbody></table></div></div>`;
+}
+
+let openBatch = null; // the batch whose translations are listed
+function batchCard() {
+  const docs = (caseRef.captures || []).length;
+  return html`<div class="card card-pad" style="margin-top:16px" id="analyst-batch">
+    <div class="card-head"><h2>${ico("layout")}Read every document</h2></div>
+    <p class="muted small">Sends every document of this case to the AI at once, each as its own request, at half the price. Anthropic answers within 24 hours (most within an hour); Argus collects the answers and checks each against its own document. Nothing is added to the case until you add it.</p>
+    ${!docs ? html`<p class="muted small">No evidence in this case yet.</p>` : canEdit() ? html`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px">
+      <label class="small">Do<br><select id="batch-kind" class="input"><option value="extract" ${batchKind === "extract" ? "selected" : ""}>Find names &amp; dates in each</option><option value="translate" ${batchKind === "translate" ? "selected" : ""}>Translate each</option></select></label>
+      <label class="small">Into (translations)<br><select id="batch-to" class="input">${LANGUAGES.map((l) => html`<option ${l === translateTo ? "selected" : ""}>${l}</option>`)}</select></label>
+      <button class="btn sm" data-analyst="batch-start" ${busy ? "disabled" : ""}>${busy === "batch" ? "Sending…" : "Send as a batch"}</button></div>` : ""}
+    ${batchList.length ? html`<div class="table-scroll" style="margin-top:12px"><table class="table"><thead><tr><th>Sent</th><th>What</th><th>Documents</th><th>Status</th><th></th></tr></thead><tbody>${batchList.map(batchRow)}</tbody></table></div>` : ""}
+    ${batchResults(openBatch)}
+  </div>`;
+}
+
+async function startBatch() {
+  batchKind = $("#batch-kind").value;
+  translateTo = $("#batch-to").value;
+  const p = await api.get(`/api/cases/${enc(caseRef.id)}/batches/preview?kind=${enc(batchKind)}`);
+  if (!p.documents.length) return toast("No document in this case has text to read", "error");
+  if (p.too_many) return toast(`A batch holds at most ${p.max_documents} documents`, "error", 6000);
+  const ok = await confirmDialog({
+    title: batchKind === "translate" ? `Translate ${p.documents.length} documents into ${translateTo}?` : `Find names & dates in ${p.documents.length} documents?`,
+    message: html`<p>About <b>${size(p.characters)}</b> from <b>${p.documents.length}</b> document${p.documents.length === 1 ? "" : "s"} will be sent to <b>Anthropic</b>, the company that makes Claude, as one batch. Answers come within 24 hours, most within an hour.</p>
+      ${p.documents.some((d) => d.shortened) ? html`<p class="small">Long documents are read from their start: ${p.documents.filter((d) => d.shortened).map((d) => d.title).join(", ")}.</p>` : ""}
+      ${p.unreadable.length ? html`<p class="muted small">Not readable as text, so not sent: ${p.unreadable.join(", ")}.</p>` : ""}
+      ${p.anonymous_case ? html`<p class="error-text">${ico("shield")} This is an anonymous case. Its documents will leave this computer. Only continue if that is safe.</p>` : ""}
+      <p>${p.charged ? html`Cost: <b>${p.price} credits</b>, half the usual price${p.credits_available != null ? ` (${p.credits_available} left)` : ""}; documents not answered are given back.` : "Billed to this server's Anthropic account, at half the usual price."} Each document sent is recorded in its chain of custody.</p>`,
+    confirm: p.charged ? `Send (${p.price} credits)` : "Send",
+    danger: p.anonymous_case,
+  });
+  if (!ok) return;
+  busy = "batch";
+  draw();
+  try {
+    await api.post(`/api/cases/${enc(caseRef.id)}/batches`, { kind: batchKind, to: translateTo, acknowledged: true });
+    toast("Sent. Argus collects the answers when they come: check back here", "success", 8000);
+    onChanged();
+  } finally {
+    busy = null;
+    batchList = await api.get(`/api/cases/${enc(caseRef.id)}/batches`);
+    draw();
+  }
+}
+
+async function openBatchResults(id) {
+  const b = await api.get(`/api/cases/${enc(caseRef.id)}/batches/${enc(id)}`);
+  if (b.kind === "extract") {
+    const sources = b.documents.length;
+    results.set(caseRef.id, { ...(results.get(caseRef.id) || {}), extract: {
+      result: b.merged, model: b.model, generated_at: b.ended_at, credits: null,
+      material: { characters: b.documents.reduce((n, d) => n + d.characters, 0), sources, shortened: b.documents.filter((d) => d.shortened).map((d) => d.title), left_out: [], unreadable: [] },
+    } });
+    openBatch = null;
+    draw();
+    document.querySelector("#analyst-extract")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  openBatch = b;
+  draw();
 }
 
 function sourceChips(sources) {
@@ -332,7 +428,8 @@ function draw() {
       </div></div>
     ${planCard()}
     ${translateCard()}
-    ${Object.keys(VIEWS).filter((t) => done[t]).map((t) => html`<div class="card card-pad" style="margin-top:16px"><div class="card-head"><h2>${TASKS[t][0]}</h2></div>${VIEWS[t](done[t])}</div>`)}`);
+    ${batchCard()}
+    ${Object.keys(VIEWS).filter((t) => done[t]).map((t) => html`<div class="card card-pad" style="margin-top:16px" id="analyst-${t}"><div class="card-head"><h2>${TASKS[t][0]}</h2></div>${VIEWS[t](done[t])}</div>`)}`);
 }
 
 async function confirmSend(task, extraChars = 0) {
@@ -423,6 +520,26 @@ export function initAnalyst(root, changed) {
         return;
       }
       if (act === "translate") return await translate();
+      if (act === "batch-start") return await startBatch();
+      if (act === "batch-open") return await openBatchResults(btn.dataset.batch);
+      if (act === "batch-check" || act === "batch-cancel") {
+        const path = `/api/cases/${enc(caseRef.id)}/batches/${enc(btn.dataset.batch)}`;
+        if (act === "batch-cancel") {
+          if (!(await confirmDialog({ title: "Cancel this batch?", message: "Documents not answered yet are given up, and their credits given back.", confirm: "Cancel the batch", danger: true }))) return;
+          await api.post(`${path}/cancel`);
+        }
+        const b = await api.get(path);
+        if (act === "batch-check") toast(b.status === "ended" ? "Done: the answers are in" : "Still waiting for Anthropic", b.status === "ended" ? "success" : "info");
+        batchList = await api.get(`/api/cases/${enc(caseRef.id)}/batches`);
+        return draw();
+      }
+      if (act === "batch-view") {
+        const r = openBatch.results[Number(btn.dataset.i)];
+        translations.set(caseRef.id, { ...r.result, capture: { id: r.capture, title: r.title }, to: openBatch.to, model: openBatch.model, generated_at: openBatch.ended_at, shortened: openBatch.documents.find((d) => d.capture === r.capture)?.shortened });
+        draw();
+        document.querySelector("#translation-result")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
       if (act === "save-translation") return await saveTranslation();
       if (act === "plan-run") return await runStep(btn.dataset.plan, Number(btn.dataset.n));
       if (act === "plan-dismiss") {

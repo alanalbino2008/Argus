@@ -418,6 +418,7 @@ async def _document(request: Request, ws: WorkspaceContext, case_id: str,
     found = await case_documents(request.app, case_id, [capture_id])
     if not found:
         raise HTTPException(status_code=404, detail="No evidence with that id in this case")
+    _items, found = redact_protected(await request.app.state.cases.items(case_id), found)  # protected people blanked
     if not (found[0]["text"] or "").strip():
         raise HTTPException(
             status_code=422, detail="This evidence has no text to translate (a photo, or an empty file)"

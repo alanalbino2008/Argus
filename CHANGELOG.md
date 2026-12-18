@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.232.0] — Reading every document at once
+
+### Added
+- **Read every document** (case → AI analyst; `POST /api/cases/{id}/batches`): names and dates found in each
+  document, or each translated, sent to Anthropic as one Message Batch (one request per document) at half the
+  price, answered within 24 hours. Up to 200 documents per batch.
+- **Answers collected and checked**: the scheduler checks waiting batches every minute (and opening one checks it);
+  each answer is checked against its own document as for a single request. Names and dates from every document are
+  reviewed as one list, each with its document.
+- Credits are taken when a batch is sent (half the usual price per document); those for documents that fail,
+  expire or are cancelled are given back. One AI usage entry per batch at half the list price.
+- `.../batches/preview`, `GET .../batches`, `GET .../batches/{id}` and `.../batches/{id}/cancel`.
+- Migration 0068: the `ai_batches` table (documents and answers encrypted).
+
+### Changed
+- The analyst's request building and answer reading are shared by single requests and batches
+  (`analyst.build_request`, `analyst.read_answer`).
+
+### Fixed
+- Translating a document (1.231.0) now blanks the case's protected people from it before it is sent, like every
+  other AI request.
+
 ## [1.231.0] — Translating evidence
 
 ### Added

@@ -552,28 +552,23 @@ async def _model(client: Any, settings: Settings, key: str, task: str = "brief")
     return _newest[key]
 
 
-async def run_task(task: str, material: str, *, key: str, settings: Settings, extra: str = "") -> dict[str, Any]:
-    """Ask Claude to do ``task`` over ``material``. Returns ``{"output", "model", "cut_off"}``.
-
-    ``output`` is the parsed answer (brief, extraction) or Markdown (report). ``extra`` goes after the material
-    (a draft to verify), so the material stays a prefix that the prompt cache can reuse (1.228.0).
-    """
-    import anthropic
-
+def build_request(
+    task: str, material: str, *, settings: Settings, extra: str = "", cache: bool = True
+) -> dict[str, Any]:
+    """The Messages API request for ``task`` over ``material``, without its model (shared with batches, 1.232.0)."""
     if task not in TASKS:
         raise AnalystError(404, f"Unknown analyst task {task!r}")
     if not material.strip():
         raise AnalystError(422, "This case has nothing for the analyst to read yet")
-    client = _client(key)
     ttl = str(getattr(settings, "analyst_cache", "5m") or "off")
     case_block: dict[str, Any] = {"type": "text", "text": f"<case_material>\n{material}\n</case_material>"}
-    if ttl in CACHE_WRITE:  # the case material is the large shared part: cache it, the task after it varies
+    if cache and ttl in CACHE_WRITE:  # the case material is the large shared part: cache it, the task after it varies
         case_block["cache_control"] = {"type": "ephemeral", **({"ttl": "1h"} if ttl == "1h" else {})}
     content = [case_block]
     if extra:
         content.append({"type": "text", "text": extra})
     content.append({"type": "text", "text": TASK_PROMPTS[task]})
-    request: dict[str, Any] = {
+    return {
         "max_tokens": MAX_TOKENS[task],
         "system": SYSTEM,
         "messages": [{"role": "user", "content": content}],
@@ -581,28 +576,30 @@ async def run_task(task: str, material: str, *, key: str, settings: Settings, ex
         "output_config": {"effort": settings.analyst_effort,
                           **({"format": {"type": "json_schema", "schema": SCHEMAS[task]}} if task in SCHEMAS else {})},
     }  # fmt: skip
-    try:
-        request["model"] = await _model(client, settings, key, task)
-        try:  # if the model declines on safety grounds, the API may hand the request to another model
-            async with client.beta.messages.stream(**request, betas=[FALLBACK_BETA], fallbacks="default") as stream:
-                message = await stream.get_final_message()
-        except anthropic.BadRequestError as exc:
-            if "fallback" not in str(exc).lower():
-                raise
-            async with client.messages.stream(**request) as stream:  # a model without fallbacks
-                message = await stream.get_final_message()
-    except anthropic.AuthenticationError as exc:
-        raise AnalystError(502, "Anthropic refused the API key") from exc
-    except anthropic.PermissionDeniedError as exc:
-        raise AnalystError(502, "This API key may not use the AI analyst's model") from exc
-    except anthropic.RateLimitError as exc:
-        raise AnalystError(503, "Anthropic is rate-limiting requests; try again shortly") from exc
-    except anthropic.BadRequestError as exc:
-        raise AnalystError(422, f"Anthropic could not accept the request: {getattr(exc, 'message', exc)}") from exc
-    except anthropic.APIStatusError as exc:
-        raise AnalystError(503 if exc.status_code >= 500 else 502, f"Anthropic answered {exc.status_code}") from exc
-    except anthropic.APIConnectionError as exc:
-        raise AnalystError(503, "Anthropic could not be reached") from exc
+
+
+def api_error(exc: Exception) -> AnalystError | None:
+    """An Anthropic SDK error as the AnalystError shown to the investigator (None if it isn't one)."""
+    import anthropic
+
+    if isinstance(exc, anthropic.AuthenticationError):
+        return AnalystError(502, "Anthropic refused the API key")
+    if isinstance(exc, anthropic.PermissionDeniedError):
+        return AnalystError(502, "This API key may not use the AI analyst's model")
+    if isinstance(exc, anthropic.RateLimitError):
+        return AnalystError(503, "Anthropic is rate-limiting requests; try again shortly")
+    if isinstance(exc, anthropic.BadRequestError):
+        return AnalystError(422, f"Anthropic could not accept the request: {getattr(exc, 'message', exc)}")
+    if isinstance(exc, anthropic.APIStatusError):
+        return AnalystError(503 if exc.status_code >= 500 else 502, f"Anthropic answered {exc.status_code}")
+    if isinstance(exc, anthropic.APIConnectionError):
+        return AnalystError(503, "Anthropic could not be reached")
+    return None
+
+
+def read_answer(task: str, message: Any, model: str, *, ttl: str = "off", discount: float = 1.0) -> dict[str, Any]:
+    """A finished message as ``{"output", "model", "cut_off", "usage"}``; ``discount`` is the share of list price
+    paid (0.5 in a batch). Raises AnalystError for a refusal, a cut-off answer or one that can't be read."""
     if message.stop_reason == "refusal":
         raise AnalystError(422, "The AI declined this request. Review the case material, or work on it by hand.")
     text = "".join(b.text for b in message.content if getattr(b, "type", "") == "text")
@@ -625,17 +622,45 @@ async def run_task(task: str, material: str, *, key: str, settings: Settings, ex
             raise AnalystError(502, "The analyst's answer could not be read; try again") from exc
     else:
         output = text
-    model = getattr(message, "model", request["model"])
+    model = getattr(message, "model", None) or model
     usage = getattr(message, "usage", None)
     uncached = int(getattr(usage, "input_tokens", 0) or 0)
     read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
     written = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
     tokens_out = int(getattr(usage, "output_tokens", 0) or 0)
+    cost = cost_usd(model, uncached, tokens_out, cache_read=read, cache_write=written, ttl=ttl)
     return {"output": output, "model": model, "cut_off": cut_off,
             "usage": {"input_tokens": uncached + read + written, "output_tokens": tokens_out,
                       "cache_read_tokens": read, "cache_write_tokens": written,
-                      "cost_usd": cost_usd(model, uncached, tokens_out, cache_read=read, cache_write=written,
-                                           ttl=ttl)}}  # fmt: skip
+                      "cost_usd": None if cost is None else round(cost * discount, 6)}}  # fmt: skip
+
+
+async def run_task(task: str, material: str, *, key: str, settings: Settings, extra: str = "") -> dict[str, Any]:
+    """Ask Claude to do ``task`` over ``material``. Returns ``{"output", "model", "cut_off", "usage"}``.
+
+    ``output`` is the parsed answer (brief, extraction) or Markdown (report). ``extra`` goes after the material
+    (a draft to verify), so the material stays a prefix that the prompt cache can reuse (1.228.0).
+    """
+    import anthropic
+
+    request = build_request(task, material, settings=settings, extra=extra)
+    client = _client(key)
+    try:
+        request["model"] = await _model(client, settings, key, task)
+        try:  # if the model declines on safety grounds, the API may hand the request to another model
+            async with client.beta.messages.stream(**request, betas=[FALLBACK_BETA], fallbacks="default") as stream:
+                message = await stream.get_final_message()
+        except anthropic.BadRequestError as exc:
+            if "fallback" not in str(exc).lower():
+                raise
+            async with client.messages.stream(**request) as stream:  # a model without fallbacks
+                message = await stream.get_final_message()
+    except anthropic.AnthropicError as exc:
+        mapped = api_error(exc)
+        if mapped is None:
+            raise
+        raise mapped from exc
+    return read_answer(task, message, request["model"], ttl=str(getattr(settings, "analyst_cache", "5m") or "off"))
 
 
 # ---------------------------------------------------------------------------- checking the answer

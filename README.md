@@ -849,6 +849,10 @@ the addresses published on a website) and it follows the money.
   by paragraph, shown beside the original. Argus checks that every paragraph came back and that every date, amount
   and phone or reference number is unchanged; a saved translation stays tied to its document and counts as
   grounded only while unedited ([`docs/explained/226-translation.md`](docs/explained/226-translation.md)).
+- **Read every document**: names and dates found in each document of a case, or each translated, sent to the AI as
+  one Message Batch at half the price and answered within 24 hours. Argus collects the answers, checks each against
+  its own document, and gives back the credits of documents that fail
+  ([`docs/explained/227-message-batches.md`](docs/explained/227-message-batches.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

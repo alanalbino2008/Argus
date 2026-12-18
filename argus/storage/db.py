@@ -950,6 +950,34 @@ class CasePlanRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AiBatchRow(Base):
+    """Many documents of a case read at once as one Message Batch (1.232.0): names and dates found in each, or each
+    translated. Anthropic answers within 24 hours; the scheduler collects and checks the answers."""
+
+    __tablename__ = "ai_batches"
+    __table_args__ = (Index("ix_ai_batches_case", "case_id", "created_at"), Index("ix_ai_batches_status", "status"))
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16))  # extract | translate
+    target: Mapped[str] = mapped_column(String(40), default="")  # the language translated into
+    status: Mapped[str] = mapped_column(String(16))  # submitted | collecting | ended | cancelled | failed
+    batch_ref: Mapped[str] = mapped_column(String(128))  # Anthropic's id for the batch
+    model: Mapped[str] = mapped_column(String(100), default="")
+    documents: Mapped[list[dict[str, Any]]] = mapped_column(EncryptedJSON(label="ai_batches.documents"))
+    results: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        EncryptedJSON(label="ai_batches.results"), nullable=True
+    )
+    counts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    charge: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # credits taken, to refund failures
+    error: Mapped[str] = mapped_column(String(500), default="")
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class PlaybookRunRow(Base):
     """One run of a playbook in a case: its steps as they ran, and what stood out."""
 
