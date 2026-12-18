@@ -692,7 +692,7 @@ function renderDetails() {
     <div class="entity-head">
       ${entityIcon(entity.type, "entity-icon")}
       <div style="min-width:0"><div class="muted small">${info.label}</div><div class="entity-value">${entity.value}</div></div>
-      ${["analyst", "admin"].includes(state.workspace?.role) ? html`<button class="btn sm ghost" data-to-case title="Add this to a case, with its details" style="margin-left:auto">${ico("plus")}Case</button>` : ""}
+      ${["analyst", "admin"].includes(state.workspace?.role) ? html`<button class="btn sm ghost" data-to-case title="Add this to a case, with its details" style="margin-inline-start:auto">${ico("plus")}Case</button>` : ""}
     </div>
     <dl class="kv">
       <dt>Confidence</dt><dd>${Math.round((entity.confidence ?? 1) * 100)}%</dd>

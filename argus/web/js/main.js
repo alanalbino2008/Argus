@@ -32,15 +32,16 @@ import { attachMenu } from "./menu.js";
 import { hideAccountSignIn, startAccountSignIn } from "./signin.js";
 import { needsOnboarding, runOnboarding } from "./onboarding.js";
 import { openDialog as openCaseDialog } from "./views/cases.js";
+import { t, translateTree } from "./app/i18n.js";
 
 const VIEWS = ["executive", "cases", "overview", "graph", "paths", "people", "monitoring", "suppliers", "exposure", "ransomware", "remediation", "compliance", "ratings", "history", "business", "settings"];
 let currentView = null;
 let pollTimer = null;
 const VIEW_TITLES = {
-  executive: "Executive overview", cases: "Cases", overview: "Overview", graph: "Graph", paths: "Attack paths",
-  people: "People", history: "History", monitoring: "Monitoring", exposure: "Exposure", ransomware: "Ransomware",
-  suppliers: "Supplier risk", remediation: "Fixes", compliance: "Compliance", ratings: "Security ratings",
-  business: "Business", settings: "Settings",
+  executive: t("Executive overview"), cases: t("Cases"), overview: t("Overview"), graph: t("Graph"), paths: t("Attack paths"),
+  people: t("People"), history: t("History"), monitoring: t("Monitoring"), exposure: t("Exposure"), ransomware: t("Ransomware"),
+  suppliers: t("Supplier risk"), remediation: t("Fixes"), compliance: t("Compliance"), ratings: t("Security ratings"),
+  business: t("Business"), settings: t("Settings"),
 };
 const INVESTIGATION_VIEWS = new Set(["overview", "graph", "paths", "people"]);
 const pageTitle = () => VIEW_TITLES[currentView] || "Argus";
@@ -164,9 +165,9 @@ function renderContext() {
     status.hidden = false;
     const cls = inv.status === "initializing" ? "running" : inv.status;
     status.className = `status ${cls}`;
-    status.lastElementChild.textContent = { initializing: "Starting", running: "Scanning", completed: "Complete", failed: "Failed", cancelled: "Stopped" }[inv.status] || inv.status;
-    $("#context-title").textContent = inv.target || "Loading…";
-    $("#context-meta").textContent = `${state.entities.size} assets · ${state.relations.size} connections`;
+    status.lastElementChild.textContent = { initializing: t("Starting"), running: t("Scanning"), completed: t("Complete"), failed: t("Failed"), cancelled: t("Stopped") }[inv.status] || inv.status;
+    $("#context-title").textContent = inv.target || t("Loading…");
+    $("#context-meta").textContent = t("{assets} assets · {links} connections", { assets: state.entities.size, links: state.relations.size });
   }
   updateTitle();
   const running = isRunning();
@@ -474,6 +475,7 @@ function setupAuth() {
 }
 
 async function boot() {
+  translateTree(document.body); // the page's fixed words, in the analyst's language (1.239.0)
   installSprite();
   setupModals();
   setupAuth();
@@ -482,7 +484,7 @@ async function boot() {
   setupNavSheet();
   $("#skip-navigation").addEventListener("click", () => $(".main").focus());
   $("#palette-shortcut").textContent = SHORTCUT;
-  $("[data-open-palette]").setAttribute("aria-label", `Search… ${SHORTCUT}. Search pages, investigations and cases`);
+  $("[data-open-palette]").setAttribute("aria-label", `${t("Search…")} ${SHORTCUT}. ${t("Search pages, investigations and cases")}`);
   initPalette({
     go, actions, titles: VIEW_TITLES, showCase,
     hints: { executive: "X", cases: "K", overview: "O", graph: "G", paths: "P", people: "U", monitoring: "M", suppliers: "S",

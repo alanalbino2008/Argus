@@ -52,7 +52,7 @@ function sourceBars(rows) {
   return html`<table class="table"><tbody>${rows.map((r) => html`<tr>
     <td style="width:40%">${r.label}</td>
     <td><div class="biz-bar"><span style="width:${Math.max(2, (r.credits / max) * 100)}%"></span></div></td>
-    <td class="mono" style="text-align:right;width:70px">${r.credits}</td></tr>`)}</tbody></table>`;
+    <td class="mono" style="text-align:end;width:70px">${r.credits}</td></tr>`)}</tbody></table>`;
 }
 
 function refundsLine(r) {
@@ -122,7 +122,7 @@ function detailCard() {
         <div class="section-title" style="margin-top:12px">Credit history</div>
         ${(c.ledger || []).length ? html`<table class="table"><tbody>${c.ledger.slice(0, 15).map((e) => html`<tr>
           <td class="muted small">${formatDate(e.at)}</td><td>${e.kind}</td><td class="small">${e.detail}</td>
-          <td class="mono" style="text-align:right">${e.delta > 0 ? "+" : ""}${e.delta}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No credit movements yet.</p>`}
+          <td class="mono" style="text-align:end">${e.delta > 0 ? "+" : ""}${e.delta}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No credit movements yet.</p>`}
       </div>
     </div>
   </div>`;
@@ -180,7 +180,7 @@ function render() {
       <div class="card card-pad">
         <div class="card-head"><div><h2>Credits used</h2><p class="muted small">Last ${d.period_days} days, by source: <b>${d.credits.used}</b> credits. Refunded requests (ones that failed) don't count.</p></div></div>
         ${d.credits.by_source.length ? sourceBars(d.credits.by_source) : empty("sparkle", "No credits used yet", "AI analyst requests will show here.")}
-        ${d.credits.top_accounts.length ? html`<div class="section-title" style="margin-top:12px">Using the most</div><table class="table"><tbody>${d.credits.top_accounts.map((t) => html`<tr class="clickable" data-open="${t.id}"><td>${t.email}</td><td class="mono" style="text-align:right">${t.credits}</td></tr>`)}</tbody></table>` : ""}
+        ${d.credits.top_accounts.length ? html`<div class="section-title" style="margin-top:12px">Using the most</div><table class="table"><tbody>${d.credits.top_accounts.map((t) => html`<tr class="clickable" data-open="${t.id}"><td>${t.email}</td><td class="mono" style="text-align:end">${t.credits}</td></tr>`)}</tbody></table>` : ""}
       </div>
       <div class="card card-pad">
         <div class="card-head"><div><h2>Refunds and disputes</h2><p class="muted small">Last ${d.period_days} days.</p></div></div>

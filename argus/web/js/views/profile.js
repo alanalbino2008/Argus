@@ -57,7 +57,7 @@ export async function openProfile(caseObj, itemId) {
     const p = await api.get(`/api/cases/${enc(caseObj.id)}/entities/${enc(itemId)}/profile`);
     setHTML($("#profile-title"), html`${ico(p.type === "organisation" ? "organization" : "person")} ${p.name}`);
     $("#profile-sub").textContent = p.protected ? "" : `${p.type}${p.added_by ? ` · added by ${p.added_by}` : ""}${p.from_scan ? " · from a scan" : ""}`;
-    setHTML($("#profile-body"), html`${p.protected ? "" : html`<div style="text-align:right;margin-bottom:8px"><button class="btn sm" id="profile-pdf">${ico("download")}Download PDF</button></div>`}${render(p)}`);
+    setHTML($("#profile-body"), html`${p.protected ? "" : html`<div style="text-align:end;margin-bottom:8px"><button class="btn sm" id="profile-pdf">${ico("download")}Download PDF</button></div>`}${render(p)}`);
     $("#profile-pdf")?.addEventListener("click", async (e) => {
       e.target.disabled = true;
       try {

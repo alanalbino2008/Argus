@@ -30,6 +30,8 @@ from html import escape
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
+from argus.i18n import translate
+
 BLOCK_TYPES = ("heading", "text", "finding")
 REF_TYPES = ("item", "capture", "question")
 MAX_BLOCKS = 300
@@ -71,13 +73,14 @@ class DraftError(ValueError):
     pass
 
 
-def from_template(name: str) -> list[dict[str, Any]]:
+def from_template(name: str, language: str = "en") -> list[dict[str, Any]]:
+    """The template's sections as blocks, their headings and hints in ``language`` (1.239.0)."""
     if name not in TEMPLATES:
         raise DraftError("Unknown template")
     blocks: list[dict[str, Any]] = []
     for n, (heading, hint) in enumerate(TEMPLATES[name][1], start=1):
-        blocks.append({"id": f"b{2 * n - 1}", "type": "heading", "text": heading})
-        blocks.append({"id": f"b{2 * n}", "type": "text", "text": "", "hint": hint, "cites": []})
+        blocks.append({"id": f"b{2 * n - 1}", "type": "heading", "text": translate(heading, language)})
+        blocks.append({"id": f"b{2 * n}", "type": "text", "text": "", "hint": translate(hint, language), "cites": []})
     return blocks
 
 
@@ -360,7 +363,7 @@ def to_html(doc: dict[str, Any], *, tags: str = "") -> str:
     """One self-contained page: no scripts, nothing loaded. ``tags`` are the signing tags for its head."""
     e = escape
     parts = [f"<p class='kicker'>CONFIDENTIAL{': REDACTED FOR SHARING' if doc['redacted'] else ': contains personal data'}</p>",
-             f"<h1>{e(doc['title'])}</h1>",
+             f"<h1 dir='auto'>{e(doc['title'])}</h1>",
              f"<p class='muted small'>Case: {e(doc['case_title'])} · {e(doc['generated_at'])}"
              f"{' · by ' + e(doc['by']) if doc['by'] else ''}</p>"]  # fmt: skip
     r = doc.get("readiness")
@@ -373,15 +376,15 @@ def to_html(doc: dict[str, Any], *, tags: str = "") -> str:
     for b in doc["blocks"]:
         marks = f" <span class='marks'>{_marks(b.get('marks') or [])}</span>" if b.get("marks") else ""
         if b["type"] == "heading":
-            parts.append(f"<h2>{e(b['text'])}</h2>")
+            parts.append(f"<h2 dir='auto'>{e(b['text'])}</h2>")  # Arabic or Hebrew text reads right to left
         elif b["type"] == "text":
-            parts.append(f"<p>{e(b['text'])}{marks}</p>")
+            parts.append(f"<p dir='auto'>{e(b['text'])}{marks}</p>")
         else:
             lines = "".join(f"<li>{e(x)}</li>" for x in b.get("lines") or [])
-            parts.append(f"<div class='finding'><h3>{e(b['title'])}{marks}</h3>"
+            parts.append(f"<div class='finding'><h3 dir='auto'>{e(b['title'])}{marks}</h3>"
                          + (f"<p class='small'>{e(b['detail'])}</p>" if b.get("detail") else "")
                          + (f"<ul class='small'>{lines}</ul>" if lines else "")
-                         + (f"<p>{e(b['comment'])}</p>" if b.get("comment") else "") + "</div>")  # fmt: skip
+                         + (f"<p dir='auto'>{e(b['comment'])}</p>" if b.get("comment") else "") + "</div>")  # fmt: skip
     if doc["sources"]:
         rows = []
         for s in doc["sources"]:

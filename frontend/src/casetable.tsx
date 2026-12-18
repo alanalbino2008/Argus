@@ -2,6 +2,7 @@
 // one sortable, filterable table. A row selected here is the case's selection (selection.ts), which
 // the other views of the case follow.
 
+import { number, t, tn } from "./i18n";
 import { dmy, formatDate, timeAgo } from "@legacy/dom.js";
 import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -13,7 +14,7 @@ const ORIGIN = "table";
 export const PAGE = 200;
 
 export const KINDS: readonly (readonly [string, string])[] = [
-  ["entity", "Entities"], ["link", "Links"], ["event", "Events"], ["note", "Notes"], ["scan", "Scans"], ["capture", "Evidence"],
+  ["entity", t("Entities")], ["link", t("Links")], ["event", t("Events")], ["note", t("Notes")], ["scan", t("Scans")], ["capture", t("Evidence")],
 ];
 
 
@@ -33,6 +34,12 @@ export interface Row {
 
 const str = (v: unknown): string => (typeof v === "string" ? v : v === null || v === undefined ? "" : String(v));
 const titleCase = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+/** The entity types a case records (argus/api/case_routes.py), named in the analyst's language. */
+const ENTITY_NAMES: Record<string, string> = {
+  person: t("Person"), organisation: t("Organisation"), username: t("Username"), account: t("Account"), email: t("Email"),
+  phone: t("Phone"), domain: t("Domain"), ip: t("IP address"), address: t("Address"), location: t("Location"),
+  vehicle: t("Vehicle"), document: t("Document"), wallet: t("Wallet"), other: t("Other"), entity: t("Entity"),
+};
 
 function itemRow(item: CaseItem, names: Map<string, string>): Row {
   const d = item.data;
@@ -41,27 +48,27 @@ function itemRow(item: CaseItem, names: Map<string, string>): Row {
     case "entity": {
       const attrs = Object.entries((d["attributes"] as Record<string, unknown> | undefined) ?? {})
         .map(([k, v]) => `${k}: ${str(v)}`).join(" · ");
-      return { ...base, label: titleCase(str(d["type"]) || "entity"), what: str(d["value"]) || item.title,
+      return { ...base, label: ENTITY_NAMES[str(d["type"]) || "entity"] ?? titleCase(str(d["type"])), what: str(d["value"]) || item.title,
         detail: [attrs, item.body].filter(Boolean).join(" — "), when: item.created_at, protected: d["protected"] === true };
     }
     case "link": {
-      const span = [str(d["since"]), str(d["until"])].some(Boolean) ? `${dmy(str(d["since"])) || "?"}–${dmy(str(d["until"])) || "now"}` : "";
+      const span = [str(d["since"]), str(d["until"])].some(Boolean) ? `${dmy(str(d["since"])) || "?"}–${dmy(str(d["until"])) || t("now")}` : "";
       const detail = [str(d["relation"]), str(d["confidence"]), str(d["label"]), span].filter(Boolean).join(" · ");
-      return { ...base, label: "Link", what: `${names.get(str(d["from"])) ?? "?"} → ${names.get(str(d["to"])) ?? "?"}`,
+      return { ...base, label: t("Link"), what: `${names.get(str(d["from"])) ?? "?"} → ${names.get(str(d["to"])) ?? "?"}`,
         detail, when: item.created_at };
     }
     case "event":
-      return { ...base, label: "Event", what: item.title, detail: item.body, when: item.occurred_at ?? item.created_at };
+      return { ...base, label: t("Event"), what: item.title, detail: item.body, when: item.occurred_at ?? item.created_at };
     case "scan":
-      return { ...base, label: "Scan", what: str(d["target"]) || item.title, detail: "Linked scan", when: item.created_at };
+      return { ...base, label: t("Scan"), what: str(d["target"]) || item.title, detail: t("Linked scan"), when: item.created_at };
     default:
-      return { ...base, label: "Note", what: item.title, detail: item.body, when: item.created_at, ai: Boolean(d["ai"]) };
+      return { ...base, label: t("Note"), what: item.title, detail: item.body, when: item.created_at, ai: Boolean(d["ai"]) };
   }
 }
 
 function captureRow(c: Capture): Row {
   const detail = [c.final_url && c.final_url !== c.url ? `${c.url} → ${c.final_url}` : c.url, c.digest ? `SHA-256 ${c.digest.slice(0, 16)}…` : ""];
-  return { ref: { type: "capture", id: c.id }, kind: "capture", label: "Evidence", what: c.title || c.url || c.id,
+  return { ref: { type: "capture", id: c.id }, kind: "capture", label: t("Evidence"), what: c.title || c.url || c.id,
     detail: detail.filter(Boolean).join(" · "), when: c.captured_at, by: c.captured_by, protected: false, ai: false };
 }
 
@@ -99,7 +106,7 @@ export function csvCell(value: string): string {
 }
 
 export function toCsv(rows: Row[]): string {
-  const lines = [["Kind", "What", "Details", "When", "By"], ...rows.map((r) => [r.label, r.what, r.detail, r.when ?? "", r.by])];
+  const lines = [[t("Kind"), t("What"), t("Details"), t("When"), t("By")], ...rows.map((r) => [r.label, r.what, r.detail, r.when ?? "", r.by])];
   return `${lines.map((cells) => cells.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }
 
@@ -120,7 +127,7 @@ function Icon({ name }: { name: string }) {
   );
 }
 
-const COLUMNS: readonly (readonly [SortKey | null, string])[] = [["kind", "Kind"], ["what", "What"], [null, "Details"], ["when", "When"], ["by", "By"]];
+const COLUMNS: readonly (readonly [SortKey | null, string])[] = [["kind", t("Kind")], ["what", t("What")], [null, t("Details")], ["when", t("When")], ["by", t("By")]];
 
 function Header({ sort, onSort }: { sort: Sort; onSort: (key: SortKey) => void }) {
   return (
@@ -150,19 +157,19 @@ function Details({ row, c }: { row: Row; c: Case }) {
     ? c.items.filter((i) => i.kind === "link" && (i.data["from"] === item.id || i.data["to"] === item.id))
     : [];
   return (
-    <section class="card card-pad case-table-detail" aria-label="Selected row" id="case-table-detail">
+    <section class="card card-pad case-table-detail" aria-label={t("Selected row")} id="case-table-detail">
       <div class="card-head">
         <h2><Icon name="info" />{row.label}: {row.what}</h2>
-        <button type="button" class="btn sm ghost" onClick={() => select(null, ORIGIN)}>Clear selection</button>
+        <button type="button" class="btn sm ghost" onClick={() => select(null, ORIGIN)}>{t("Clear selection")}</button>
       </div>
-      {row.protected && <p class="pill warn">Protected: not named on the link chart, never profiled or sent to the AI analyst</p>}
+      {row.protected && <p class="pill warn">{t("Protected: not named on the link chart, never profiled or sent to the AI analyst")}</p>}
       {item?.body && <p class="pre-wrap">{item.body}</p>}
       {capture && (
         <dl class="kv">
-          <dt>Address</dt><dd class="break">{capture.final_url || capture.url}</dd>
+          <dt>{t("Address")}</dt><dd class="break">{capture.final_url || capture.url}</dd>
           <dt>SHA-256</dt><dd class="mono break">{capture.digest}</dd>
-          <dt>Captured</dt><dd>{formatDate(capture.captured_at)} by {capture.captured_by}{capture.timestamped ? " · timestamped" : ""}</dd>
-          {capture.warnings.length > 0 && <><dt>Warnings</dt><dd>{capture.warnings.join("; ")}</dd></>}
+          <dt>{t("Captured")}</dt><dd>{t("{when} by {name}", { when: formatDate(capture.captured_at), name: capture.captured_by })}{capture.timestamped ? ` · ${t("timestamped")}` : ""}</dd>
+          {capture.warnings.length > 0 && <><dt>{t("Warnings")}</dt><dd>{capture.warnings.join("; ")}</dd></>}
         </dl>
       )}
       {links.length > 0 && (
@@ -208,24 +215,24 @@ export function CaseTable({ c }: { c: Case }) {
   return (
     <div class="case-table">
       <div class="case-table-tools">
-        <button type="button" class="btn sm" disabled={!rows.length} onClick={() => download(`${c.title || "case"} table.csv`, toCsv(rows))}>
-          <Icon name="download" />Download CSV
+        <button type="button" class="btn sm" disabled={!rows.length} onClick={() => download(`${c.title || t("case")} ${t("table")}.csv`, toCsv(rows))}>
+          <Icon name="download" />{t("Download CSV")}
         </button>
-        <span class="muted small" role="status" aria-live="polite">{rows.length === all.length ? `${all.length} rows` : `${rows.length} of ${all.length} rows match the filter`}</span>
+        <span class="muted small" role="status" aria-live="polite">{rows.length === all.length ? tn(all.length, "{n} row", "{n} rows") : tn(all.length, "{shown} of {n} row match the filter", "{shown} of {n} rows match the filter", { shown: number(rows.length) })}</span>
       </div>
       {rows.length ? (
-        <div class="table-scroll card" role="region" tabIndex={0} aria-label="Case table">
+        <div class="table-scroll card" role="region" tabIndex={0} aria-label={t("Case table")}>
           <table class="table" id="case-table">
-            <caption class="sr-only">Everything in the case. Choose a row's name to select it in every view of the case.</caption>
+            <caption class="sr-only">{t("Everything in the case. Choose a row’s name to select it in every view of the case.")}</caption>
             <Header sort={sort} onSort={onSort} />
             <tbody>
               {rows.slice(0, shown).map((r) => (
                 <tr key={`${r.ref.type}:${r.ref.id}`} class={isSel(r) ? "selected" : undefined} data-ref={`${r.ref.type}:${r.ref.id}`}>
                   <td class="nowrap">{r.label}</td>
                   <td>
-                    <button type="button" class="link-button" aria-pressed={isSel(r)} onClick={() => select(isSel(r) ? null : r.ref, ORIGIN)}>{r.what || "(untitled)"}</button>
-                    {r.protected && <span class="pill warn">Protected</span>}
-                    {r.ai && <span class="pill">AI draft</span>}
+                    <button type="button" class="link-button" aria-pressed={isSel(r)} onClick={() => select(isSel(r) ? null : r.ref, ORIGIN)}>{r.what || t("(untitled)")}</button>
+                    {r.protected && <span class="pill warn">{t("Protected")}</span>}
+                    {r.ai && <span class="pill">{t("AI draft")}</span>}
                   </td>
                   <td class="case-table-detail-cell">{r.detail}</td>
                   <td class="nowrap">{r.when ? (r.kind === "event" ? formatDate(r.when) : dmy(r.when)) : "—"}</td>
@@ -236,12 +243,12 @@ export function CaseTable({ c }: { c: Case }) {
           </table>
           {rows.length > shown && (
             <div class="card-pad">
-              <button type="button" class="btn sm" onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, rows.length - shown)} more</button>
+              <button type="button" class="btn sm" onClick={() => setShown((n) => n + PAGE)}>{t("Show {n} more", { n: number(Math.min(PAGE, rows.length - shown)) })}</button>
             </div>
           )}
         </div>
       ) : (
-        <div class="empty-hint"><Icon name="info" /><span>{all.length ? "No row matches the filter." : "Nothing in this case yet: add entities, events, notes or evidence."}</span></div>
+        <div class="empty-hint"><Icon name="info" /><span>{all.length ? t("No row matches the filter.") : t("Nothing in this case yet: add entities, events, notes or evidence.")}</span></div>
       )}
       {selected && <Details row={selected} c={c} />}
     </div>

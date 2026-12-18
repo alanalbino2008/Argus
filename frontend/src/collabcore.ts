@@ -1,6 +1,8 @@
 // Working together on a case (1.235.0): the shapes the collaboration API returns, and the pure logic the comments
 // panel, the presence strip and the activity feed share. No DOM here, so the unit tests can run it in Node.
 
+import { list, t } from "./i18n";
+
 import type { Ref } from "./selection";
 
 /** Something may have changed what is unread: the bell looks again. */
@@ -40,10 +42,22 @@ export interface Activity {
   at: string | null;
   who: string;
   name: string;
-  kind: "action" | "item" | "capture" | "comment" | "task";
+  kind: "action" | "item" | "capture" | "comment" | "task" | "question";
   text: string;
+  /** The sentence as fixed English words and values (1.239.0), so it can be said in the analyst's language. */
+  phrase?: Phrase;
   excerpt?: string;
   ref?: Target;
+}
+
+export interface Phrase { phrase: string; values?: Record<string, string | Phrase> }
+
+/** A phrase from the server in the analyst's language: its words translated, each value put in (a value that is
+ *  itself a phrase is said first). */
+export function say(p: Phrase): string {
+  const values: Record<string, string> = {};
+  for (const [k, v] of Object.entries(p.values ?? {})) values[k] = typeof v === "string" ? v : say(v);
+  return t(p.phrase, values);
 }
 
 export interface Notification {
@@ -94,7 +108,7 @@ export function countsByTarget(comments: readonly Comment[]): Map<string, number
 
 /** Open threads (unresolved, with something in them). */
 export const openThreads = (threads: readonly Thread[]): number =>
-  threads.filter((t) => !t.root.resolved_at && !(t.root.deleted && t.replies.every((r) => r.deleted))).length;
+  threads.filter((th) => !th.root.resolved_at && !(th.root.deleted && th.replies.every((r) => r.deleted))).length;
 
 /** The people still @mentioned in the text: those picked whose "@Name" is still there. */
 export function mentionsIn(text: string, picked: readonly string[], people: readonly Person[]): string[] {
@@ -112,18 +126,16 @@ export function insertMention(text: string, caret: number, name: string): { text
 }
 
 const TAB_NAMES: Record<string, string> = {
-  overview: "Overview", timeline: "Timeline", chart: "Link chart", map: "Map", table: "Table", board: "Board", report: "Report", activity: "Activity",
-  people: "People", data: "Data", playbooks: "Playbooks", analyst: "AI analyst",
+  overview: t("Overview"), timeline: t("Timeline"), chart: t("Link chart"), map: t("Map"), table: t("Table"), board: t("Board"),
+  report: t("Report"), activity: t("Activity"), people: t("People"), data: t("Data"), playbooks: t("Playbooks"), analyst: t("AI analyst"),
 };
 
-export const tabName = (tab: string): string => TAB_NAMES[tab] ?? "the case";
+export const tabName = (tab: string): string => TAB_NAMES[tab] ?? t("the case");
 
 /** "Also here: Ben Field (Map) and Ana Lyst (Table)", or "" when nobody else has the case open. */
 export function viewersText(viewers: readonly Viewer[]): string {
-  const others = viewers.filter((v) => !v.you).map((v) => `${v.name} (${tabName(v.tab)})`);
-  if (!others.length) return "";
-  const list = others.length === 1 ? others[0]! : `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]!}`;
-  return `Also here: ${list}`;
+  const others = viewers.filter((v) => !v.you).map((v) => t("{name} ({tab})", { name: v.name, tab: tabName(v.tab) }));
+  return others.length ? t("Also here: {people}", { people: list(others) }) : "";
 }
 
 /** Initials for an avatar: "Ana Lyst" → "AL", "ben@example.org" → "B". */
@@ -142,9 +154,9 @@ export function splitMentions(text: string, names: readonly string[]): Segment[]
   while (rest) {
     let at = -1;
     let tag = "";
-    for (const t of tags) {
-      const i = rest.indexOf(t);
-      if (i >= 0 && (at < 0 || i < at)) { at = i; tag = t; }
+    for (const candidate of tags) {
+      const i = rest.indexOf(candidate);
+      if (i >= 0 && (at < 0 || i < at)) { at = i; tag = candidate; }
     }
     if (at < 0) { out.push({ text: rest, mention: false }); break; }
     if (at > 0) out.push({ text: rest.slice(0, at), mention: false });

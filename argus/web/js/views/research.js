@@ -189,8 +189,8 @@ export function openDocumentReader(caseId, onSaved, { url = "", captureId = "", 
           ${dates ? html`<br><span class="muted">The document's own dates (when it was written, not when what it describes happened): ${dates}.</span>` : ""}</p>
         ${d.notes.map((n) => html`<p class="small error-text">${n}</p>`)}
         <p class="small"><b>${result.passages.length} passage${result.passages.length === 1 ? "" : "s"}</b> mention${result.passages.length === 1 ? "s" : ""} ${result.terms.join(", ")}.</p>
-        <ol class="small" style="display:grid;gap:10px;padding-left:20px">${result.passages.map((p, i) => html`<li>
-          <blockquote style="margin:0 0 4px;padding-left:10px;border-left:3px solid var(--border)">${p.quote}</blockquote>
+        <ol class="small" style="display:grid;gap:10px;padding-inline-start:20px">${result.passages.map((p, i) => html`<li>
+          <blockquote style="margin:0 0 4px;padding-inline-start:10px;border-inline-start:3px solid var(--border)">${p.quote}</blockquote>
           ${p.answer ? html`<div style="margin:2px 0 4px"><span class="pill ${ANSWER[p.answer.verdict] ?? ""}">${p.answer.summary}</span></div>` : ""}
           <span class="muted">${p.where}</span> · ${ext(p.link, "Open at the passage")}
           ${p.links.length ? html`<div class="muted">Cites: ${p.links.slice(0, 5).map((l, j) => html`${j ? ", " : ""}${ext(l.url, l.text || new URL(l.url).hostname)}`)}</div>` : ""}
@@ -252,7 +252,7 @@ export function traceView(t) {
   return html`<div class="small" style="margin-top:6px;padding:8px;border:1px solid var(--border);border-radius:8px">
     <p style="margin:0 0 4px"><span class="pill ${(TRACE_LABEL[t.verdict] || [""])[0]}">${(TRACE_LABEL[t.verdict] || ["", t.verdict])[1]}</span> ${t.verdict_text}</p>
     <p class="muted" style="margin:0 0 6px">Facts checked: ${t.facts.length ? t.facts.map((f) => f.text).join(", ") : "none (no names, dates or numbers in the passage)"}.</p>
-    ${t.steps.map((st) => html`<div style="margin-top:6px"><b>Step ${st.depth}</b><ul style="margin:4px 0;padding-left:18px">${st.checked.map((c) => {
+    ${t.steps.map((st) => html`<div style="margin-top:6px"><b>Step ${st.depth}</b><ul style="margin:4px 0;padding-inline-start:18px">${st.checked.map((c) => {
       const [tone, label] = c.support ? SUPPORT[c.support.level] || ["", c.support.level] : ["warn", "could not be read"];
       return html`<li>${ext(c.url, c.title || new URL(c.url).hostname)} <span class="muted">(${c.via}${c.original ? `, ${c.original}` : ""}${c.archived ? `, Internet Archive copy of ${dmy(c.archived.slice(0, 10))}` : ""})</span>
         <span class="pill ${tone}">${label}</span>
@@ -415,7 +415,7 @@ export function openCoverage(caseId, onSaved, { person = "", role = "", organisa
         <ul class="small">${r.findings.filter((f) => !r.gap || f !== r.gap.summary).map((f) => html`<li>${f}</li>`)}</ul>
         ${r.item_id ? html`<p><span class="pill ok">Kept as a case note</span></p>` : ""}
         <h3 class="small">Where to look next</h3>
-        <ol class="small" style="display:grid;gap:8px;padding-left:20px">${r.next.map((n, i) => html`<li><b>${n.title}</b><div class="muted">${n.why}</div>
+        <ol class="small" style="display:grid;gap:8px;padding-inline-start:20px">${r.next.map((n, i) => html`<li><b>${n.title}</b><div class="muted">${n.why}</div>
           <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${n.kind === "read" ? html`<button class="btn sm" data-cov-read="${i}">${ico("report")}Read it against the question</button>${ext(n.archive_url, "Open the archived copy")}`
             : n.kind === "archive" ? ext(n.url, "Browse the copies") : html`<button class="btn sm" data-cov-search="${i}">${ico("search")}Search ${n.news ? "the news" : "the web"}, ${dmy(n.since)} to ${dmy(n.until)}</button><span class="muted">${n.query}</span>`}</div></li>`)}</ol>
         <h3 class="small">What was searched</h3>
@@ -456,7 +456,7 @@ function checkView(c, i, record) {
   return html`<li><b>${c.title}</b> <span class="pill ${VALUE[c.value.level]}">${c.value.label}</span> <div class="muted">Cost: ${c.cost.label.charAt(0).toLowerCase() + c.cost.label.slice(1)}.</div>
     <div class="muted">${c.record}</div>
     <div>${c.value.explain}</div>
-    ${record ? html`<ul style="margin:4px 0;padding-left:18px">${c.outcomes.map((o, j) => html`<li>If ${o.if}: <b>${o.effect}</b>${o.supports ? html` <button class="btn sm ghost" data-hy-showed="${i}:${j}" aria-label="Record that it showed: ${o.if}">${ico("check")}It showed this</button>` : ""}</li>`)}</ul>` : ""}
+    ${record ? html`<ul style="margin:4px 0;padding-inline-start:18px">${c.outcomes.map((o, j) => html`<li>If ${o.if}: <b>${o.effect}</b>${o.supports ? html` <button class="btn sm ghost" data-hy-showed="${i}:${j}" aria-label="Record that it showed: ${o.if}">${ico("check")}It showed this</button>` : ""}</li>`)}</ul>` : ""}
     ${record && c.action ? html`<div style="margin-top:4px"><button class="btn sm" data-hy-act="${i}">${ico("search")}${ACTION[c.action.kind] || "Run it"}</button></div>` : ""}</li>`;
 }
 
@@ -478,7 +478,7 @@ export function openHypotheses(path, cand, onDone) {
       <div id="hy-out" style="margin-top:12px" aria-live="polite"></div>`);
   const out = $("#hy-out", root);
   let r = null;
-  const list = (sign, label, items) => (items.length ? html`<div class="small"><b>${label}</b><ul style="margin:2px 0 6px;padding-left:18px">${items.map((x) => html`<li><span aria-hidden="true">${sign} </span>${x}</li>`)}</ul></div>` : "");
+  const list = (sign, label, items) => (items.length ? html`<div class="small"><b>${label}</b><ul style="margin:2px 0 6px;padding-inline-start:18px">${items.map((x) => html`<li><span aria-hidden="true">${sign} </span>${x}</li>`)}</ul></div>` : "");
   const draw = () => {
     const [, label] = LEAD[r.leading];
     const mine = r.evidence.filter((e) => e.kind === "analyst");
@@ -489,7 +489,7 @@ export function openHypotheses(path, cand, onDone) {
         ${!h.for.length && !h.fits.length && !h.against.length ? html`<p class="muted small">Nothing yet.</p>` : ""}</section>`; })}</div>
       ${r.checks?.length ? html`<h3 class="small">Next checks, by what they could resolve</h3>
         <p class="muted small">Nothing is fetched until you choose. When you have done a check, record what it showed: it is added to the evidence.</p>
-        <ol class="small" style="display:grid;gap:10px;padding-left:20px">${r.checks.map((c, i) => checkView(c, i, true))}</ol>` : ""}
+        <ol class="small" style="display:grid;gap:10px;padding-inline-start:20px">${r.checks.map((c, i) => checkView(c, i, true))}</ol>` : ""}
       <h3 class="small">Your evidence</h3>
       ${mine.length ? html`<ul class="small" style="display:grid;gap:6px">${mine.map((e) => html`<li><span class="pill">${e.supports[0] === "same" ? "Same person" : e.supports[0] === "namesake" ? "Namesake" : "Unresolved"}, ${e.strength}${e.reliability ? `, source ${e.reliability}` : ""}</span> ${e.what}
         ${e.source && safe(e.source) ? html` · ${ext(e.source, "source")}` : e.source ? html` · <span class="muted">${e.source}</span>` : ""} <span class="muted">(${e.from})</span>
@@ -573,12 +573,12 @@ export async function openNextChecks(path, candidates, onDone) {
   try {
     const r = await api.get(`${path}/next-checks`);
     setHTML(out, r.questions.length ? html`<p class="small">${r.open} finding${r.open === 1 ? "" : "s"} still in question${r.open > r.questions.length ? `, the first ${r.questions.length} shown` : ""}.</p>
-      ${r.best.length ? html`<h3 class="small">The best checks overall</h3><ol class="small" style="display:grid;gap:8px;padding-left:20px">${r.best.slice(0, 5).map((c) => html`<li><b>${c.title}</b> <span class="muted">for ${c.label}</span> <span class="pill ${VALUE[c.value.level]}">${c.value.label}</span> <div class="muted">Cost: ${c.cost.label.charAt(0).toLowerCase() + c.cost.label.slice(1)}.</div><div>${c.value.explain}</div></li>`)}</ol>` : ""}
+      ${r.best.length ? html`<h3 class="small">The best checks overall</h3><ol class="small" style="display:grid;gap:8px;padding-inline-start:20px">${r.best.slice(0, 5).map((c) => html`<li><b>${c.title}</b> <span class="muted">for ${c.label}</span> <span class="pill ${VALUE[c.value.level]}">${c.value.label}</span> <div class="muted">Cost: ${c.cost.label.charAt(0).toLowerCase() + c.cost.label.slice(1)}.</div><div>${c.value.explain}</div></li>`)}</ol>` : ""}
       <h3 class="small">By finding</h3>
       <ul class="small" style="display:grid;gap:12px;list-style:none;padding:0">${r.questions.map((q) => { const [tone, label] = LEAD[q.leading]; return html`<li class="card" style="padding:10px">
         <div><b style="word-break:break-all">${q.question}</b> <span class="pill ${tone}">${label}</span> <span class="muted">(${q.status === "confirmed" ? "marked theirs" : "to review"})</span></div>
         <div class="muted">${q.why}</div>
-        <ol style="display:grid;gap:6px;padding-left:20px;margin:6px 0">${q.checks.slice(0, 3).map((c, i) => checkView(c, i, false))}</ol>
+        <ol style="display:grid;gap:6px;padding-inline-start:20px;margin:6px 0">${q.checks.slice(0, 3).map((c, i) => checkView(c, i, false))}</ol>
         <button class="btn sm" data-nc-open="${q.candidate}">${ico("compare")}Weigh it and record checks</button></li>`; })}</ul>` : html`<p class="muted small">No finding is in question: every one is marked not theirs, or shown to be theirs.</p>`);
   } catch (err) {
     setHTML(out, html`<p class="error-text">${err.message}</p>`);
@@ -649,14 +649,14 @@ export function reviewPill(r) {
   return html`<span class="pill ${tone}" title="${(r.reasons || []).map((x) => x.why || x).join(" ")}">${label}</span>`;
 }
 
-const verdictsView = (r, verdicts) => html`<ul class="small" style="display:grid;gap:6px;padding-left:18px">${r.reviews.map((v) => html`<li><b>${v.by}</b> (${v.round} analyst, ${dmy(v.at)}): <b>${verdicts[v.verdict]}</b>. ${v.reasons}</li>`)}</ul>`;
+const verdictsView = (r, verdicts) => html`<ul class="small" style="display:grid;gap:6px;padding-inline-start:18px">${r.reviews.map((v) => html`<li><b>${v.by}</b> (${v.round} analyst, ${dmy(v.at)}): <b>${verdicts[v.verdict]}</b>. ${v.reasons}</li>`)}</ul>`;
 
 export function openReview(path, cand, onDone) {
   const rpath = `${path}/candidates/${enc(cand.id)}/review`;
   const root = modal("Second review", "A finding one analyst marked theirs, reviewed by another before the case relies on it. Give your own verdict from the evidence first: the first analyst's reasons are shown after.",
     html`<div id="rv-out" aria-live="polite"><p class="muted small">Loading…</p></div>`);
   const out = $("#rv-out", root);
-  const list = (label, items) => (items?.length ? html`<div class="small"><b>${label}</b><ul style="margin:2px 0 6px;padding-left:18px">${items.map((x) => html`<li>${x}</li>`)}</ul></div>` : "");
+  const list = (label, items) => (items?.length ? html`<div class="small"><b>${label}</b><ul style="margin:2px 0 6px;padding-inline-start:18px">${items.map((x) => html`<li>${x}</li>`)}</ul></div>` : "");
   const draw = (p) => {
     const [tone, label] = LEAD[p.hypotheses.leading];
     const facts = Object.entries(p.facts || {});
@@ -745,8 +745,8 @@ export async function openReadiness(caseId, { closing = false, onClosed, onCaptu
       const warn = issues.map((x, i) => [x, i]).filter(([x]) => x.severity === "warning");
       setHTML(out, html`<div class="callout ${r.ready ? "safe" : "warn"}" role="note"><div><b>${r.summary}</b> ${r.relied_on} finding${r.relied_on === 1 ? "" : "s"} marked theirs ${r.relied_on === 1 ? "is" : "are"} relied on.</div></div>
         ${r.closed_before_ready && !r.ready ? html`<p class="small">Closed before it was ready by <b>${r.closed_before_ready.by}</b>, ${dmy(r.closed_before_ready.at)}: ${r.closed_before_ready.reason}</p>` : ""}
-        ${block.length ? html`<h3 class="small">Must be cleared (${block.length})</h3><ul class="small" style="display:grid;gap:8px;padding-left:18px">${block.map(([x, i]) => item(x, i))}</ul>` : ""}
-        ${warn.length ? html`<h3 class="small">A reader should know (${warn.length})</h3><ul class="small" style="display:grid;gap:8px;padding-left:18px">${warn.map(([x, i]) => item(x, i))}</ul>` : ""}
+        ${block.length ? html`<h3 class="small">Must be cleared (${block.length})</h3><ul class="small" style="display:grid;gap:8px;padding-inline-start:18px">${block.map(([x, i]) => item(x, i))}</ul>` : ""}
+        ${warn.length ? html`<h3 class="small">A reader should know (${warn.length})</h3><ul class="small" style="display:grid;gap:8px;padding-inline-start:18px">${warn.map(([x, i]) => item(x, i))}</ul>` : ""}
         ${closing && !r.ready ? html`<form id="rd-close" style="display:grid;gap:8px;margin-top:10px">
             <label>Why close it anyway <span class="muted small">(kept as a case note, and stated in the report)</span><textarea class="input" id="rd-reason" rows="2" maxlength="1000" minlength="10" required placeholder="The client withdrew the instruction; no report goes out."></textarea></label>
             <div><button class="btn" type="submit">Close it anyway</button></div></form>`
@@ -788,14 +788,14 @@ export function openLeads(path, canEditLeads, onDone) {
     html`<div id="ld-out" aria-live="polite"><p class="muted small">Loading…</p></div>`);
   const out = $("#ld-out", root);
   let view = null;
-  const chain = (p, c, r) => html`<ol class="small" style="margin:6px 0;padding-left:18px;display:grid;gap:2px">
+  const chain = (p, c, r) => html`<ol class="small" style="margin:6px 0;padding-inline-start:18px;display:grid;gap:2px">
       <li>Profile: <span style="word-break:break-all">${p.label}</span></li>
       <li>Clue (${c.field}${c.where ? `, ${c.where}` : ""}): <q>${c.quote}</q></li>
       ${r.record?.query ? html`<li>Searched: <span class="mono">${r.record.query}</span></li>` : ""}
       <li>Record: ${r.record?.url && safe(r.record.url) ? ext(r.record.url, r.record.source || r.record.url) : r.record?.source || "-"}${r.record?.title ? html` — ${r.record.title}` : ""}</li>
       <li>${r.detail}</li></ol>
     <div class="small"><span class="pill ${r.independent ? "ok" : ""}">${r.independent ? "Independent" : "Self-reported"}</span> <span class="pill">Source ${r.reliability}</span> <span class="muted">${r.independence}</span></div>
-    ${r.passage ? html`<blockquote class="small" style="margin:6px 0;padding-left:10px;border-left:3px solid var(--border, #ccc);word-break:break-word">${r.passage.quote}<div class="muted">${r.passage.where} · read ${dmy(r.at)}</div></blockquote>` : ""}`;
+    ${r.passage ? html`<blockquote class="small" style="margin:6px 0;padding-inline-start:10px;border-inline-start:3px solid var(--border, #ccc);word-break:break-word">${r.passage.quote}<div class="muted">${r.passage.where} · read ${dmy(r.at)}</div></blockquote>` : ""}`;
   const clueView = (p, c) => {
     const r = c.result;
     const tone = r ? (r.supported ? "ok" : r.outcome === "unreadable" ? "warn" : "") : "";
@@ -955,7 +955,7 @@ export function openExports(path, subject, canEditExports, onDone) {
         <p class="small muted" style="margin:0">Only upload an export of an account that is theirs and that you are allowed to use. Argus keeps a record of the file (name, size, SHA-256, files read) and the details it found, not the file itself.</p>
         <div><button class="btn sm primary" type="submit">${ico("plus")}Read the export</button></div></form>
         <details><summary class="small">How to download each platform's export</summary>
-          <ul class="small" style="padding-left:18px;display:grid;gap:4px">${EXPORT_HOWTO.map(([p, how]) => html`<li><b>${p}</b>: ${how}</li>`)}</ul></details>` : ""}
+          <ul class="small" style="padding-inline-start:18px;display:grid;gap:4px">${EXPORT_HOWTO.map(([p, how]) => html`<li><b>${p}</b>: ${how}</li>`)}</ul></details>` : ""}
       <h3 class="small" style="margin-top:12px">Exports imported (${list.length})</h3>
       ${list.length ? html`<ul style="list-style:none;padding:0;display:grid;gap:10px">${[...list].reverse().map((x) => html`<li style="border-top:1px solid var(--border, #ddd);padding-top:8px">${summary(x)}
         ${canEditExports ? html`<button class="btn sm ghost" data-ex-remove="${x.id}" style="margin-top:4px">Remove it and its suggestions</button>` : ""}</li>`)}</ul>`
@@ -1021,7 +1021,7 @@ export function openClientEvidence(path, subject, canEditEvidence, onDone) {
       <div class="muted">From: <q>${x.source}</q> · added by ${x.by}, ${dmy(x.at)} · kept as case evidence, SHA-256 <span class="mono">${x.sha256.slice(0, 16)}…</span></div>
       ${facts(x) ? html`<div class="muted">${facts(x)}</div>` : ""}
       ${x.warnings.map((w) => html`<div class="callout warn" role="note"><div class="small">${w}</div></div>`)}
-      ${x.indicators.length ? html`<table class="table small" style="width:100%"><caption class="muted" style="text-align:left">Also in it</caption><thead><tr><th scope="col">What</th><th scope="col">Value</th><th scope="col">Where</th></tr></thead>
+      ${x.indicators.length ? html`<table class="table small" style="width:100%"><caption class="muted" style="text-align:start">Also in it</caption><thead><tr><th scope="col">What</th><th scope="col">Value</th><th scope="col">Where</th></tr></thead>
         <tbody>${x.indicators.map((i) => html`<tr><td>${EV_KIND[i.kind] || i.kind}</td><td class="mono" style="word-break:break-all">${i.value}</td><td>${i.where}${i.note ? html`<div class="muted">${i.note}</div>` : ""}</td></tr>`)}</tbody></table>` : ""}
       ${x.facts?.hours?.some((n) => n) ? html`<div class="muted">Their messages by hour: ${x.facts.hours.map((n, h) => (n ? `${String(h).padStart(2, "0")}h ${n}` : "")).filter(Boolean).join(" · ")}</div>` : ""}
     </div>`;

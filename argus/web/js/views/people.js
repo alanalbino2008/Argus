@@ -138,7 +138,7 @@ function personaCard(p) {
       ${p.locations[0] ? html`<span>${ico("location")}${p.locations[0]}</span>` : ""}
       ${p.organisations[0] ? html`<span>${ico("organization")}${p.organisations[0]}</span>` : ""}
     </div>
-    <div class="persona-foot">${strengthPill(p)}${p.exposures.length ? riskPill(p.risk) : ""}<span class="muted small" style="margin-left:auto">${facts.join(" · ")}</span></div>
+    <div class="persona-foot">${strengthPill(p)}${p.exposures.length ? riskPill(p.risk) : ""}<span class="muted small" style="margin-inline-start:auto">${facts.join(" · ")}</span></div>
   </button>`;
 }
 

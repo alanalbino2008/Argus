@@ -141,7 +141,7 @@ function assetBreakdown() {
   return html`<div class="bar-list">${rows.map(([type, n]) => html`
     <div class="bar-row"><span>${typeInfo(type).label}</span>
       <div class="bar-track"><div class="bar-fill" style="width:${Math.round((n / max) * 100)}%;background:${typeInfo(type).color}"></div></div>
-      <b style="text-align:right">${n}</b></div>`)}</div>`;
+      <b style="text-align:end">${n}</b></div>`)}</div>`;
 }
 
 const VERDICT = {

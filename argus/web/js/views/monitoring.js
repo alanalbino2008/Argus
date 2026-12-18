@@ -264,7 +264,7 @@ function brandCard() {
 /** Off, direct, or one of the configured egress routes. */
 function webSelect(id, value, watchId = "") {
   const options = [["off", "Don't visit"], ["direct", "Visit directly"], ...routes.map((r) => [r.name, `Through ${r.name}`])];
-  return html`<select class="select" style="width:auto;margin-left:6px" ${id ? html`id="${id}"` : ""} ${watchId ? html`data-act-change="brand-web" data-id="${watchId}"` : ""}>
+  return html`<select class="select" style="width:auto;margin-inline-start:6px" ${id ? html`id="${id}"` : ""} ${watchId ? html`data-act-change="brand-web" data-id="${watchId}"` : ""}>
     ${options.map(([v, label]) => html`<option value="${v}" ${v === value ? "selected" : ""}>${label}</option>`)}</select>`;
 }
 
@@ -438,13 +438,13 @@ async function openAlert(alertId) {
       <label class="small">Status<select id="alert-status" class="select">${Object.entries(STATUS).map(([k, [, label]]) => html`<option value="${k}" ${k === alert.status ? "selected" : ""}>${label}</option>`)}</select></label>
       <label class="small">Assigned to<select id="alert-assignee" class="select"><option value="">Unassigned</option>${assignees.assignees.map((n) => html`<option value="${n}" ${n === alert.assignee ? "selected" : ""}>${n}${n === assignees.me ? " (me)" : ""}</option>`)}</select></label></div>
       <textarea id="alert-note" class="textarea" rows="2" style="width:100%;margin-top:8px" placeholder="Why (optional): kept with the change"></textarea>
-      <div style="margin-top:6px;text-align:right"><button class="btn sm primary" data-alert="save">Save</button></div>` : html`<p class="small">Status: <b>${STATUS[alert.status]?.[1]}</b> · ${alert.assignee || "unassigned"}</p>`}
+      <div style="margin-top:6px;text-align:end"><button class="btn sm primary" data-alert="save">Save</button></div>` : html`<p class="small">Status: <b>${STATUS[alert.status]?.[1]}</b> · ${alert.assignee || "unassigned"}</p>`}
     <div class="section-title" style="margin-top:14px">Activity</div>
     ${(alert.activity || []).length ? html`<div class="list">${[...alert.activity].reverse().map((e) => html`<div class="list-row" style="align-items:flex-start">
       <div class="list-main"><div class="small" style="white-space:pre-wrap">${describe(e)}</div><div class="list-sub">${e.by} · ${timeAgo(e.at)}</div></div></div>`)}</div>`
       : html`<p class="muted small">Nothing yet.</p>`}
     ${canEdit ? html`<textarea id="alert-comment" class="textarea" rows="3" style="width:100%;margin-top:10px" placeholder="Add a comment for the team"></textarea>
-      <div style="margin-top:6px;text-align:right"><button class="btn sm" data-alert="comment">Comment</button></div>` : ""}`);
+      <div style="margin-top:6px;text-align:end"><button class="btn sm" data-alert="comment">Comment</button></div>` : ""}`);
   $("#alert-body").onclick = async (e) => {
     const action = e.target.closest("[data-alert]")?.dataset.alert;
     if (!action) return;

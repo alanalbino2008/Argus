@@ -161,7 +161,7 @@ export function initSuppliers(el, appActions) {
       const r = await api.post("/api/suppliers/import", { csv: $("#sup-csv").value, basis: $("#sup-import-basis").value.trim(), authorized: true });
       setHTML($("#sup-import-result"), html`<div class="guide-warning ${r.errors.length ? "warning" : "info"}">${ico(r.errors.length ? "alert" : "check")}<div>
         <b>${r.created.length} supplier${r.created.length === 1 ? "" : "s"} added</b>${r.skipped.length ? html`, ${r.skipped.length} already in the register` : ""}.
-        ${r.errors.length ? html`<ul style="margin:6px 0 0;padding-left:18px">${r.errors.slice(0, 8).map((x) => html`<li>${x.line ? `Line ${x.line}: ` : ""}${x.error}</li>`)}</ul>` : ""}</div></div>`);
+        ${r.errors.length ? html`<ul style="margin:6px 0 0;padding-inline-start:18px">${r.errors.slice(0, 8).map((x) => html`<li>${x.line ? `Line ${x.line}: ` : ""}${x.error}</li>`)}</ul>` : ""}</div></div>`);
       await refresh();
     } catch (err) {
       error.textContent = err.message;

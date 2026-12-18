@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from argus.api.case_report_routes import _slug, readiness_of, report_signer
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, audit, in_workspace
+from argus.i18n import translate
 from argus.intel import ach, grounding
 from argus.reports import studio
 from argus.security.auth import Role
@@ -33,6 +34,7 @@ FORMATS = {
 class DraftIn(BaseModel):
     title: str = Field("", max_length=300)
     template: Literal["summary", "due_diligence", "brief", "blank"] = "summary"
+    language: str = Field("en", max_length=8)  # the template's headings and hints come in it (1.239.0)
 
 
 class DraftEdit(BaseModel):
@@ -70,8 +72,8 @@ async def _check_refs(
         raise HTTPException(status_code=404, detail="Something the report points at is not in this case")
 
 
-def _title(value: str, template: str) -> str:
-    return " ".join(value.split()) or studio.TEMPLATES[template][0]
+def _title(value: str, template: str, language: str = "en") -> str:
+    return " ".join(value.split()) or translate(studio.TEMPLATES[template][0], language)
 
 
 async def _document(request: Request, ws: WorkspaceContext, case: dict[str, Any], draft: dict[str, Any], *,
@@ -83,8 +85,9 @@ async def _document(request: Request, ws: WorkspaceContext, case: dict[str, Any]
 
 
 @router.get("/report-templates")
-async def studio_report_templates(ws: WorkspaceContext = VIEWER):
-    return {"templates": [{"id": key, "title": title, "sections": [h for h, _ in sections]}
+async def studio_report_templates(language: str = Query("en", max_length=8), ws: WorkspaceContext = VIEWER):
+    return {"templates": [{"id": key, "title": translate(title, language),
+                           "sections": [translate(h, language) for h, _ in sections]}
                           for key, (title, sections) in studio.TEMPLATES.items()]}  # fmt: skip
 
 
@@ -101,8 +104,9 @@ async def studio_add_draft(case_id: str, body: DraftIn, request: Request, ws: Wo
     await _case(request, ws, case_id)
     try:
         draft = await _studio(request).create(workspace_id=ws.id, case_id=case_id, by=ws.principal.name,
-                                              title=_title(body.title, body.template), template=body.template,
-                                              blocks=studio.from_template(body.template))  # fmt: skip
+                                              title=_title(body.title, body.template, body.language),
+                                              template=body.template,
+                                              blocks=studio.from_template(body.template, body.language))  # fmt: skip
     except DraftLimit as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     await audit(request, ws.principal, "case.report_draft_add", case_id,

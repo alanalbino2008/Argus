@@ -232,3 +232,4 @@ designed that way, and how it was tested. Newest last.
 | 231 | [The case board: leads and tasks as cards](231-the-case-board.md) |
 | 232 | [Competing hypotheses: weighing the possible answers to a question](232-competing-hypotheses.md) |
 | 233 | [The report studio: writing a report from a case](233-the-report-studio.md) |
+| 234 | [Languages and right to left](234-languages-and-right-to-left.md) |

@@ -432,7 +432,7 @@ function incidentCard(i) {
   return html`<article class="card card-pad" style="margin-top:12px">
     <div class="card-head wrap"><div><h3>${i.title}</h3><p class="muted small">${i.impact === "maintenance" ? "Planned maintenance" : `${i.impact} incident`} · ${STAGE_LABELS[i.status]} · opened ${formatDate(i.created_at)}</p></div>
       <button class="btn sm ghost danger" data-act="incident-delete" data-id="${i.id}">Delete</button></div>
-    <ol class="small" style="margin:0;padding-left:18px">${[...i.updates].reverse().map((u) => html`<li><b>${STAGE_LABELS[u.status]}</b> <span class="muted">${formatDate(u.at)}</span><br>${u.message}</li>`)}</ol>
+    <ol class="small" style="margin:0;padding-inline-start:18px">${[...i.updates].reverse().map((u) => html`<li><b>${STAGE_LABELS[u.status]}</b> <span class="muted">${formatDate(u.at)}</span><br>${u.message}</li>`)}</ol>
     ${open ? html`<form class="incident-update" data-id="${i.id}" style="margin-top:10px">
       <div class="field-row"><div class="field"><label class="label" for="iu-status-${i.id}">Now</label>
         <select class="select" id="iu-status-${i.id}" name="status">${["investigating", "identified", "monitoring", "resolved"].map((s) => html`<option value="${s}" ${s === i.status ? "selected" : ""}>${STAGE_LABELS[s]}</option>`)}</select></div>

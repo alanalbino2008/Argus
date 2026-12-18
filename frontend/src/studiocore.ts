@@ -1,6 +1,8 @@
 // The report studio (1.238.0): the draft shape the API returns, and the pure logic the editor uses. No DOM here.
 // The server composes the document (citations, sources, redaction), so the preview is what the export will hold.
 
+import { t } from "./i18n";
+
 export type RefType = "item" | "capture" | "question";
 export interface StudioRef { type: RefType; id: string }
 
@@ -50,7 +52,7 @@ export interface Template { id: string; title: string; sections: string[] }
 
 export const MAX_BLOCKS = 300;
 export const FORMATS: readonly (readonly ["html" | "pdf" | "docx", string])[] = [
-  ["html", "HTML, signed"], ["pdf", "PDF"], ["docx", "Word"],
+  ["html", t("HTML, signed")], ["pdf", "PDF"], ["docx", "Word"],
 ];
 
 export const refKey = (r: StudioRef): string => `${r.type}:${r.id}`;

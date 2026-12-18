@@ -329,7 +329,7 @@ function coveragePanel(v) {
     ${v.missing.length ? html`<h4 class="small" style="margin:12px 0 4px">Not known yet</h4><div class="list">${v.missing.map((x) => html`<div class="list-row"><div class="list-main">
       <div class="list-title">${x.label}</div><div class="list-sub">Would add ${x.sources} source${x.sources === 1 ? "" : "s"}: ${x.adds}</div></div></div>`)}</div>` : ""}
     <h4 class="small" style="margin:12px 0 4px">Background</h4>
-    <ul class="small" style="padding-left:18px;margin:0">${v.background.map((b) => html`<li><b>${b.label}</b>: ${b.known ? b.values.join(", ") : html`<span class="muted">not known</span>`} <span class="muted">· ${b.use}</span></li>`)}</ul>
+    <ul class="small" style="padding-inline-start:18px;margin:0">${v.background.map((b) => html`<li><b>${b.label}</b>: ${b.known ? b.values.join(", ") : html`<span class="muted">not known</span>`} <span class="muted">· ${b.use}</span></li>`)}</ul>
     ${v.unavailable.length ? html`<p class="muted small">Not set up here, so not searched: ${v.unavailable.join(", ")}. An administrator can add their keys in Settings.</p>` : ""}
     ${canEdit() && v.prompts.length ? html`<form id="sj-prompts" style="margin-top:12px;display:grid;gap:8px">
       <h4 class="small" style="margin:0">Details people forget they have</h4>
@@ -353,7 +353,7 @@ function walletsPanel(v) {
           <p class="small" style="margin:4px 0">Balance ${amount(w.balance, w.asset)} · received ${amount(w.total_received, w.asset)} · sent ${amount(w.total_sent, w.asset)} · ${w.transactions ?? "?"} transactions${w.first_seen ? ` · ${dmy(w.first_seen)} to ${dmy(w.last_seen)}` : ""} · checked ${dmy(w.at)}${w.service ? " · an exchange or service (many people's money: counterparties not followed)" : ""}</p>
           ${w.explorer_url && safeUrl(w.explorer_url) ? html`<a class="small" href="${w.explorer_url}" target="_blank" rel="noopener noreferrer">${ico("external")}Open in a block explorer</a>` : ""}
           ${w.same_wallet?.length ? html`<p class="small" style="margin:6px 0 2px"><b>Spent together with it</b> (most likely the same owner; suggested as theirs): <span class="mono" style="word-break:break-all">${w.same_wallet.join(", ")}</span></p>` : ""}
-          ${w.counterparties?.length ? html`<table class="table small" style="width:100%"><caption class="muted" style="text-align:left">Largest counterparties</caption><thead><tr><th scope="col">Address</th><th scope="col">They sent it</th><th scope="col">It sent them</th></tr></thead>
+          ${w.counterparties?.length ? html`<table class="table small" style="width:100%"><caption class="muted" style="text-align:start">Largest counterparties</caption><thead><tr><th scope="col">Address</th><th scope="col">They sent it</th><th scope="col">It sent them</th></tr></thead>
             <tbody>${w.counterparties.map((c) => html`<tr><td class="mono" style="word-break:break-all">${c.label ? html`<b>${c.label}</b> ` : ""}${c.address}${c.service ? " (service)" : ""}${c.sanctions?.length ? html` <span class="pill warn">sanctioned</span>` : ""}</td><td>${amount(c.sent, w.asset)}</td><td>${amount(c.received, w.asset)}</td></tr>`)}</tbody></table>` : ""}`}
     </section>`)}`;
 }

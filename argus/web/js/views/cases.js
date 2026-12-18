@@ -1,6 +1,7 @@
 // Cases: an investigation as a body of work. Notes, people and links, a timeline, linked scans,
 // and evidence preserved with fingerprints and a chain of custody.
 
+import { list, t, tn } from "../app/i18n.js";
 import { api, download, enc, request } from "../api.js";
 import { initInspector, inspectable, openInspector } from "./inspector.js";
 import { initCaseViews, renderMap, renderTimeline, teardownMap } from "./casemap.js";
@@ -44,10 +45,11 @@ const FROM_GRAPH = { person: "person", email: "email", username: "username", pho
 const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
 const short = (digest) => `${digest.slice(0, 12)}…`;
 const anonymous = (c) => c.opsec_mode === "anonymous";
+const CASE_STATUS = { open: () => t("Open"), closed: () => t("Closed"), archived: () => t("Archived") };
 
 function safetyPills(c) {
-  return html`${anonymous(c) ? html`<span class="pill ok" title="Nothing in this case touches its subjects directly">${ico("shield")}Anonymous</span>` : ""}
-    <span class="pill ${c.egress ? "" : "high"}" title="How captures and scans reach the internet">${c.egress ? `via ${c.egress}` : "Direct"}</span>`;
+  return html`${anonymous(c) ? html`<span class="pill ok" title="${t("Nothing in this case touches its subjects directly")}">${ico("shield")}${t("Anonymous")}</span>` : ""}
+    <span class="pill ${c.egress ? "" : "high"}" title="${t("How captures and scans reach the internet")}">${c.egress ? t("via {route}", { route: c.egress }) : t("Direct")}</span>`;
 }
 
 function showWarning(id, text) {
@@ -63,21 +65,21 @@ function renderList() {
   teardownComments();
   setHTML(root, html`<div class="page">
     <div class="page-head">
-      <div><h1>Cases</h1><p>Review evidence, notes and the timeline for each investigation.</p></div>
-      <div class="page-actions"><button class="btn" data-act="verify-report" title="Check that a case report is genuine and unaltered">${ico("check")}Verify a report</button>
-        ${cases.length && canEdit() ? html`<button class="btn primary" data-act="new-case">${ico("plus")}New case</button>` : ""}
+      <div><h1>${t("Cases")}</h1><p>${t("Review evidence, notes and the timeline for each investigation.")}</p></div>
+      <div class="page-actions"><button class="btn" data-act="verify-report" title="${t("Check that a case report is genuine and unaltered")}">${ico("check")}${t("Verify a report")}</button>
+        ${cases.length && canEdit() ? html`<button class="btn primary" data-act="new-case">${ico("plus")}${t("New case")}</button>` : ""}
       </div>
     </div>
-    ${cases.some((c) => c.review_due) ? html`<div class="callout warn" style="margin-bottom:12px">${ico("history")}<span><b>${cases.filter((c) => c.review_due).length} case(s) haven't been touched in a long time.</b> Data protection law expects you to keep personal information only while you need it: close, export or delete the ones you've finished with.</span></div>` : ""}
+    ${cases.some((c) => c.review_due) ? html`<div class="callout warn" style="margin-bottom:12px">${ico("history")}<span><b>${tn(cases.filter((c) => c.review_due).length, "{n} case hasn't been touched in a long time.", "{n} cases haven't been touched in a long time.")}</b> ${t("Data protection law expects you to keep personal information only while you need it: close, export or delete the ones you've finished with.")}</span></div>` : ""}
     ${idx.on ? indexCard() : ""}
-    ${!cases.length ? html`<div class="card">${empty("report", "No cases yet", canEdit() ? "Create a case to start an evidence record." : "Cases shared with you will appear here.",
-        canEdit() ? html`<button class="btn primary" data-act="new-case">${ico("plus")}New case</button><button class="btn" data-act="investigate">${ico("person")}Investigate a person</button>` : "")}</div>`
+    ${!cases.length ? html`<div class="card">${empty("report", t("No cases yet"), canEdit() ? t("Create a case to start an evidence record.") : t("Cases shared with you will appear here."),
+        canEdit() ? html`<button class="btn primary" data-act="new-case">${ico("plus")}${t("New case")}</button><button class="btn" data-act="investigate">${ico("person")}${t("Investigate a person")}</button>` : "")}</div>`
       : html`<div class="case-grid">${cases.map((c) => html`<div class="case-tile"><button class="card card-pad case-card" data-open-case="${c.id}">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${c.title}</b>
-          <span>${c.restricted ? html`<span class="pill" title="Only the owner and members can open it">${ico("shield")}Restricted</span>` : ""} ${anonymous(c) ? html`<span class="pill ok">Anonymous</span>` : ""} ${c.review_due ? html`<span class="pill warn" title="Untouched for a long time: keep it only if you still need it">Review</span>` : ""} <span class="pill ${c.status === "open" ? "accent" : ""}">${c.status}</span></span></div>
+          <span>${c.restricted ? html`<span class="pill" title="${t("Only the owner and members can open it")}">${ico("shield")}${t("Restricted")}</span>` : ""} ${anonymous(c) ? html`<span class="pill ok">${t("Anonymous")}</span>` : ""} ${c.review_due ? html`<span class="pill warn" title="${t("Untouched for a long time: keep it only if you still need it")}">${t("Review")}</span>` : ""} <span class="pill ${c.status === "open" ? "accent" : ""}">${CASE_STATUS[c.status]?.() ?? c.status}</span></span></div>
         <p class="muted small" style="margin:6px 0">${c.purpose}</p>
-        <div class="muted small">${c.counts.entity || 0} people & entities · ${c.counts.evidence || 0} evidence · ${c.counts.note || 0} notes · updated ${timeAgo(c.updated_at)}</div>
-      </button>${canEdit() && !c.legal_hold ? html`<button class="btn sm ghost icon case-del" data-del-case="${c.id}" aria-label="Delete case ${c.title}" title="Delete case">${ico("trash")}</button>` : ""}</div>`)}</div>`}
+        <div class="muted small">${tn(c.counts.entity || 0, "{n} person or entity", "{n} people & entities")} · ${tn(c.counts.evidence || 0, "{n} piece of evidence", "{n} pieces of evidence")} · ${tn(c.counts.note || 0, "{n} note", "{n} notes")} · ${t("updated {when}", { when: timeAgo(c.updated_at) })}</div>
+      </button>${canEdit() && !c.legal_hold ? html`<button class="btn sm ghost icon case-del" data-del-case="${c.id}" aria-label="${t("Delete case {title}", { title: c.title })}" title="${t("Delete case")}">${ico("trash")}</button>` : ""}</div>`)}</div>`}
   </div>`);
 }
 
@@ -220,8 +222,8 @@ function caseMenu() {
   ];
 }
 
-const TABS = [["overview", "Overview", "layout"], ["timeline", "Timeline", "history"], ["chart", "Link chart", "graph"], ["map", "Map", "location"], ["table", "Table", "table"],
-  ["board", "Board", "check"], ["report", "Report", "report"], ["activity", "Activity", "bell"], ["people", "People", "persona"], ["data", "Data", "download"], ["playbooks", "Playbooks", "paths"], ["analyst", "AI analyst", "sparkle"]];
+const TABS = [["overview", t("Overview"), "layout"], ["timeline", t("Timeline"), "history"], ["chart", t("Link chart"), "graph"], ["map", t("Map"), "location"], ["table", t("Table"), "table"],
+  ["board", t("Board"), "check"], ["report", t("Report"), "report"], ["activity", t("Activity"), "bell"], ["people", t("People"), "persona"], ["data", t("Data"), "download"], ["playbooks", t("Playbooks"), "paths"], ["analyst", t("AI analyst"), "sparkle"]];
 const STATUS_TONE = { open: "ok", closed: "", archived: "" };
 // Tabs that share the case's one filter and selection (1.234.0); the Overview marks the selection too.
 const LINKED_TABS = new Set(["timeline", "chart", "map", "table"]);
@@ -239,30 +241,31 @@ function markSelected(scroll) {
 
 function caseHero(c) {
   const count = (kind) => c.items.filter((i) => i.kind === kind).length;
-  const stats = [["eye", c.captures.length, "Evidence"], ["persona", count("entity"), "Entities"], ["report", count("note"), "Notes"],
-    ["search", count("scan"), "Scans"], ["bell", watches.length, "Watched"]];
-  return html`<section class="case-hero" aria-label="Case">
-    <a href="#" data-act="back" class="back">← All cases</a>
+  const stats = [["eye", c.captures.length, t("Evidence")], ["persona", count("entity"), t("Entities")], ["report", count("note"), t("Notes")],
+    ["search", count("scan"), t("Scans")], ["bell", watches.length, t("Watched")]];
+  const back = document.documentElement.dir === "rtl" ? "→" : "←";
+  return html`<section class="case-hero" aria-label="${t("Case")}">
+    <a href="#" data-act="back" class="back">${back} ${t("All cases")}</a>
     <div class="case-hero-top">
       <div class="case-id"><span class="case-mark">${ico("report")}</span>
         <div style="min-width:0"><h1>${c.title}</h1>
-          <div class="case-chips"><span class="pill ${STATUS_TONE[c.status] || ""}">${c.status}</span>${safetyPills(c)}
-            ${c.restricted ? html`<span class="pill" title="Only the owner and members can open it">${ico("shield")}Restricted</span>` : ""}
-            ${c.legal_hold ? html`<span class="pill high" title="${c.legal_hold_note || "On legal hold"}${c.legal_hold_by ? ` (by ${c.legal_hold_by})` : ""}">Legal hold</span>` : ""}
+          <div class="case-chips"><span class="pill ${STATUS_TONE[c.status] || ""}">${CASE_STATUS[c.status]?.() ?? c.status}</span>${safetyPills(c)}
+            ${c.restricted ? html`<span class="pill" title="${t("Only the owner and members can open it")}">${ico("shield")}${t("Restricted")}</span>` : ""}
+            ${c.legal_hold ? html`<span class="pill high" title="${c.legal_hold_note || "On legal hold"}${c.legal_hold_by ? ` (by ${c.legal_hold_by})` : ""}">${t("Legal hold")}</span>` : ""}
             ${c.tags.map((t) => html`<span class="pill accent" style="text-transform:none">#${t}</span>`)}</div></div></div>
       ${canEdit() ? html`<div class="case-actions">
-        <button class="btn sm primary" data-act="capture">${ico("eye")}Capture a page</button>
-        <button class="btn sm" data-act="upload">${ico("plus")}Add evidence file</button>
-        <button class="btn sm" data-act="case-report" title="The whole case in one HTML file that opens offline in any browser">${ico("report")}Case report</button>
-        <button class="btn sm" id="case-more" type="button">More${ico("chevron")}</button>
-        ${c.legal_hold ? "" : html`<button class="btn sm danger" data-act="delete-case" title="Delete this case for good">${ico("trash")}Delete</button>`}
-        <select class="select" data-act-select="status" aria-label="Case status">${["open", "closed", "archived"].map((s) => html`<option value="${s}" ${c.status === s ? "selected" : ""}>${s[0].toUpperCase() + s.slice(1)}</option>`)}</select>
+        <button class="btn sm primary" data-act="capture">${ico("eye")}${t("Capture a page")}</button>
+        <button class="btn sm" data-act="upload">${ico("plus")}${t("Add evidence file")}</button>
+        <button class="btn sm" data-act="case-report" title="${t("The whole case in one HTML file that opens offline in any browser")}">${ico("report")}${t("Case report")}</button>
+        <button class="btn sm" id="case-more" type="button">${t("More")}${ico("chevron")}</button>
+        ${c.legal_hold ? "" : html`<button class="btn sm danger" data-act="delete-case" title="${t("Delete this case for good")}">${ico("trash")}${t("Delete")}</button>`}
+        <select class="select" data-act-select="status" aria-label="${t("Case status")}">${["open", "closed", "archived"].map((s) => html`<option value="${s}" ${c.status === s ? "selected" : ""}>${CASE_STATUS[s]()}</option>`)}</select>
       </div>` : ""}
     </div>
     <p class="case-purpose">${c.purpose}</p>
-    <div class="case-meta">${c.authorization ? html`<span>${ico("shield")}Authorisation: ${c.authorization}</span>` : ""}
-      <span>${ico("person")}Opened by ${c.created_by}</span><span>${ico("history")}${timeAgo(c.created_at)}</span>
-      ${c.restricted ? html`<span>${ico("eye")}Visible to ${[c.created_by, ...c.members].join(", ")}</span>` : ""}</div>
+    <div class="case-meta">${c.authorization ? html`<span>${ico("shield")}${t("Authorisation: {text}", { text: c.authorization })}</span>` : ""}
+      <span>${ico("person")}${t("Opened by {name}", { name: c.created_by })}</span><span>${ico("history")}${timeAgo(c.created_at)}</span>
+      ${c.restricted ? html`<span>${ico("eye")}${t("Visible to {names}", { names: list([c.created_by, ...c.members]) })}</span>` : ""}</div>
     <div id="case-live" class="case-live-slot"></div>
     <div class="case-stats">${stats.map(([icon, n, label]) => html`<div class="case-stat">${ico(icon)}<div><b>${n}</b><span>${label}</span></div></div>`)}</div>
   </section>`;
@@ -278,7 +281,7 @@ function renderCase() {
   const head = (icon, title, n, actions = "") => html`<div class="card-head"><h2>${ico(icon)}${title}${n ? html` <span class="count">${n}</span>` : ""}</h2>${actions}</div>`;
   setHTML(root, html`<div class="page">
     ${caseHero(c)}
-    <div class="case-tabs" role="tablist" aria-label="Case views">${TABS.map(([k, label, icon]) => html`<button class="${caseTab === k ? "active" : ""}" role="tab" aria-selected="${caseTab === k}" data-case-tab="${k}">${ico(icon)}${label}</button>`)}</div>
+    <div class="case-tabs" role="tablist" aria-label="${t("Case views")}">${TABS.map(([k, label, icon]) => html`<button class="${caseTab === k ? "active" : ""}" role="tab" aria-selected="${caseTab === k}" data-case-tab="${k}">${ico(icon)}${label}</button>`)}</div>
     ${LINKED_TABS.has(caseTab) ? html`<div id="case-linkbar"></div>` : ""}
     ${COMMENT_TABS.has(caseTab) ? html`<div id="case-comments"></div>` : ""}
     ${caseTab !== "overview" ? html`<div id="case-view"><p class="muted">Loading…</p></div>` : html`

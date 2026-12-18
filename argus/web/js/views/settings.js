@@ -1,5 +1,6 @@
 // Settings: appearance, account and (for admins) API keys, audit log and plugins.
 
+import { LANGUAGES, choose, language, t } from "../app/i18n.js";
 import { api, download, enc, request } from "../api.js";
 import { buildSettingsIndex } from "../settings-index.js";
 import { empty, ico } from "../components.js";
@@ -69,6 +70,7 @@ export function initSettings(el) {
   on(root, "click", "[data-copy]", (_e, btn) => copyText(btn.dataset.copy));
   on(root, "click", "[data-goto]", (e, el2) => { e.preventDefault(); document.querySelector(`.nav-item[data-view="${el2.dataset.goto}"]`)?.click(); });
   on(root, "click", "[data-theme-choice]", (_e, btn) => { window.argusTheme.set(btn.dataset.themeChoice); render(); });
+  root.addEventListener("change", (e) => { if (e.target.id === "settings-language" && e.target.value !== language()) choose(e.target.value); });
   on(root, "click", "[data-act]", async (_e, btn) => {
     const { act, id } = btn.dataset;
     try {
@@ -932,7 +934,7 @@ function brandingCard() {
           <label class="btn sm">${ico("plus")}Choose image<input type="file" id="brand-logo-file" accept="image/png,image/jpeg" hidden></label>
           ${b.has_logo ? html`<button type="button" class="btn sm ghost danger" data-act="brand-logo-remove">Remove</button>` : ""}</div></div>
       <div><button class="btn primary" type="submit">Save branding</button>
-        ${b.updated_by ? html`<span class="muted small" style="margin-left:8px">Last changed by ${b.updated_by} ${timeAgo(b.updated_at)}</span>` : ""}</div>
+        ${b.updated_by ? html`<span class="muted small" style="margin-inline-start:8px">Last changed by ${b.updated_by} ${timeAgo(b.updated_at)}</span>` : ""}</div>
     </form>
   </div>`;
 }
@@ -1157,6 +1159,11 @@ function render() {
       <div class="card card-pad"><div class="card-head"><h2>Appearance</h2></div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>Theme</span>${themeChooser()}</div>
         <p class="muted small" style="margin-top:10px">“System” follows your device's light / dark setting. Shortcut: <span class="kbd">T</span></p>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px">
+          <label for="settings-language">${t("Language")}</label>
+          <select id="settings-language" class="select sm" style="width:auto">${LANGUAGES.map((l) => html`<option value="${l.code}" lang="${l.code}" ${l.code === language() ? "selected" : ""}>${l.name}</option>`)}</select>
+        </div>
+        <p class="muted small" style="margin-top:6px">${t("For you, in this browser. Some pages are still in English only.")}</p>
       </div>
       <div class="card card-pad"><div class="card-head"><h2>Your access</h2></div>
         <dl class="kv"><dt>Signed in as</dt><dd>${state.me?.name || "—"}</dd><dt>Role here</dt><dd>${{ admin: "Administrator", analyst: "Analyst", viewer: "Viewer" }[state.workspace?.role] || state.me?.role || "—"}</dd>

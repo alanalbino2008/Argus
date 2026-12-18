@@ -3,6 +3,8 @@
 // displays comes from targets (DNS records, profile names, banners...) and must be
 // treated as hostile; this makes forgetting to escape the hard thing to do.
 
+import { t } from "./app/i18n.js";
+
 class SafeHTML {
   constructor(value) { this.value = value; }
   toString() { return this.value; }
@@ -70,15 +72,15 @@ export function on(root, event, selector, handler) {
 
 // ------------------------------------------------------------------ formatting
 export function timeAgo(iso) {
-  if (!iso) return "never";
+  if (!iso) return t("never");
   const secs = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
-  if (secs < 45) return "just now";
+  if (secs < 45) return t("just now");
   const mins = Math.round(secs / 60);
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return t("{n} min ago", { n: mins });
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return t("{n} h ago", { n: hours });
   const days = Math.round(hours / 24);
-  return days < 30 ? `${days} d ago` : dmy(iso);
+  return days < 30 ? t("{n} d ago", { n: days }) : dmy(iso);
 }
 
 // Dates are shown DD/MM/YYYY (a month MM/YYYY, a moment DD/MM/YYYY HH:MM in the browser's time zone).
@@ -181,7 +183,7 @@ export function setupModals() {
 }
 
 /** Promise-based confirmation dialog (replaces window.confirm). */
-export function confirmDialog({ title, message, confirm = "Confirm", danger = false }) {
+export function confirmDialog({ title, message, confirm = t("Confirm"), danger = false }) {
   return new Promise((resolve) => {
     setHTML($("#confirm-title"), html`${title}`);
     setHTML($("#confirm-message"), html`${message}`);

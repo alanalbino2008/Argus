@@ -288,28 +288,32 @@ async def case_activity(case_id: str, request: Request, ws: WorkspaceContext = V
     repo, collab = request.app.state.cases, _collab(request)
     names = _names(await _people(request, ws, case))
     feed: list[dict[str, Any]] = await collab.audit_activity(ws.id, case_id, limit=limit)
+    for entry in feed:
+        entry["phrase"] = {"phrase": entry["text"], "values": {}}
     items = {i["id"]: i for i in await repo.items(case_id)}
-    feed.extend({"id": f"item:{item['id']}", "at": item["created_at"], "who": item["created_by"], "kind": "item",
-                 "text": f"added {_item_words(item, items)}", "ref": {"type": "item", "id": item["id"]}}
+    feed.extend(_said({"id": f"item:{item['id']}", "at": item["created_at"], "who": item["created_by"], "kind": "item",
+                       "ref": {"type": "item", "id": item["id"]}}, _say("added {what}", what=_item_words(item, items)))
                 for item in items.values())  # fmt: skip
-    feed.extend({"id": f"capture:{cap['id']}", "at": cap["captured_at"], "who": cap["captured_by"], "kind": "capture",
-                 "text": "captured evidence: " + (cap.get("title") or cap.get("url") or "a file")[:120],
-                 "ref": {"type": "capture", "id": cap["id"]}}
+    feed.extend(_said({"id": f"capture:{cap['id']}", "at": cap["captured_at"], "who": cap["captured_by"],
+                       "kind": "capture", "ref": {"type": "capture", "id": cap["id"]}},
+                      _say("captured evidence: {title}", title=(cap.get("title") or cap.get("url") or "")[:120])
+                      if (cap.get("title") or cap.get("url")) else _say("captured a file as evidence"))
                 for cap in await repo.captures(case_id))  # fmt: skip
-    feed.extend({"id": f"question:{q['id']}", "at": q["created_at"], "who": q["created_by"], "kind": "question",
-                 "text": f"asked a question to weigh: “{q['question'][:120]}”"}
+    feed.extend(_said({"id": f"question:{q['id']}", "at": q["created_at"], "who": q["created_by"], "kind": "question"},
+                      _say("asked a question to weigh: “{question}”", question=q["question"][:120]))
                 for q in await request.app.state.board.questions(case_id))  # fmt: skip
-    feed.extend({"id": f"task:{t['id']}", "at": t["created_at"], "who": t["created_by"], "kind": "task",
-                 "text": f"added a {t['kind']} to the board: “{t['title'][:120]}”"}
+    feed.extend(_said({"id": f"task:{t['id']}", "at": t["created_at"], "who": t["created_by"], "kind": "task"},
+                      _say("added a lead to the board: “{title}”", title=t["title"][:120]) if t["kind"] == "lead"
+                      else _say("added a task to the board: “{title}”", title=t["title"][:120]))
                 for t in await request.app.state.board.tasks(case_id))  # fmt: skip
     for c in await collab.comments(case_id):
         target = c["target"]
-        on = "the case" if target["type"] == "case" else (
+        on = _say("the case") if target["type"] == "case" else (
             _item_words(items[target["id"]], items) if target["type"] == "item" and target["id"] in items else
-            "evidence" if target["type"] == "capture" else "an item that was removed")  # fmt: skip
-        verb = "replied about" if c["parent_id"] else "commented on"
-        entry = {"id": f"comment:{c['id']}", "at": c["created_at"], "who": c["created_by"], "kind": "comment",
-                 "text": f"{verb} {on}", "excerpt": "" if c["deleted"] else c["body"][:200]}  # fmt: skip
+            _say("evidence") if target["type"] == "capture" else _say("an item that was removed"))  # fmt: skip
+        said = _say("replied about {what}", what=on) if c["parent_id"] else _say("commented on {what}", what=on)
+        entry = _said({"id": f"comment:{c['id']}", "at": c["created_at"], "who": c["created_by"], "kind": "comment",
+                       "excerpt": "" if c["deleted"] else c["body"][:200]}, said)  # fmt: skip
         if target["type"] != "case":
             entry["ref"] = dict(target)
         feed.append(entry)
@@ -319,25 +323,49 @@ async def case_activity(case_id: str, request: Request, ws: WorkspaceContext = V
     return {"activity": feed[:limit]}
 
 
-def _short_name(item: dict[str, Any] | None) -> str:
+# A sentence of the activity feed: fixed English words with {places} for the values put in, so the browser can say
+# it in the analyst's language (1.239.0). A value is the analyst's own text, or another such phrase. "text" keeps the
+# English sentence, for API clients that don't translate.
+Phrase = dict[str, Any]
+
+
+def _say(phrase: str, **values: str | Phrase) -> Phrase:
+    return {"phrase": phrase, "values": values}
+
+
+def _words(said: Phrase) -> str:
+    return re.sub(r"\{(\w+)\}", lambda m: (v if isinstance(v := said["values"].get(m.group(1), m.group(0)), str)
+                                         else _words(v)), said["phrase"])  # fmt: skip
+
+
+def _said(entry: dict[str, Any], said: Phrase) -> dict[str, Any]:
+    return {**entry, "text": _words(said), "phrase": said}
+
+
+def _short_name(item: dict[str, Any] | None) -> Phrase:
     if item is None:
-        return "something removed"
+        return _say("something removed")
     if (item.get("data") or {}).get("protected"):
-        return "a protected person"  # never named
-    return f"“{str(item.get('title') or '').strip()[:60] or 'untitled'}”"
+        return _say("a protected person")  # never named
+    title = str(item.get("title") or "").strip()[:60]
+    return _say("“{title}”", title=title) if title else _say("an untitled item")
 
 
-def _item_words(item: dict[str, Any], items: dict[str, dict[str, Any]] | None = None) -> str:
+_KIND_PHRASES = {"entity": ("an entity", "an entity “{title}”"), "event": ("an event", "an event “{title}”"),
+                 "note": ("a note", "a note “{title}”"), "scan": ("a scan", "a scan “{title}”")}  # fmt: skip
+
+
+def _item_words(item: dict[str, Any], items: dict[str, dict[str, Any]] | None = None) -> Phrase:
     """A few fixed words for an item: its kind and title, a link by its two ends, a protected person unnamed."""
     data = item.get("data") or {}
     if item["kind"] == "entity" and data.get("protected"):
-        return "a protected person"
+        return _say("a protected person")
     if item["kind"] == "link":
         ends = [(items or {}).get(str(data.get(end) or "")) for end in ("from", "to")]
-        return f"a link between {_short_name(ends[0])} and {_short_name(ends[1])}"
+        return _say("a link between {a} and {b}", a=_short_name(ends[0]), b=_short_name(ends[1]))
     title = str(item.get("title") or "").strip()[:120]
-    kind = {"entity": "entity", "event": "event", "note": "note", "scan": "scan"}.get(item["kind"], "item")
-    return f"{'an' if kind[0] in 'aeiou' else 'a'} {kind}" + (f" “{title}”" if title else "")
+    bare, titled = _KIND_PHRASES.get(item["kind"], ("an item", "an item “{title}”"))
+    return _say(titled, title=title) if title else _say(bare)
 
 
 @router.get("/inbox")

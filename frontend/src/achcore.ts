@@ -1,6 +1,8 @@
 // Competing hypotheses (1.237.0): the question shape the API returns, and the pure logic the matrix uses. No DOM.
 // The scoring itself is done by the server (argus/intel/ach.py), so every reader sees the same ranking.
 
+import { list, t } from "./i18n";
+
 export type Rating = "CC" | "C" | "N" | "I" | "II" | "NA";
 export type Level = "high" | "medium" | "low";
 
@@ -39,15 +41,15 @@ export interface Question {
 }
 
 export const RATINGS: readonly (readonly [Rating, string, string])[] = [
-  ["NA", "–", "Not rated"],
-  ["CC", "CC", "Very consistent"],
-  ["C", "C", "Consistent"],
-  ["N", "N", "Neutral or not applicable"],
-  ["I", "I", "Inconsistent"],
-  ["II", "II", "Very inconsistent"],
+  ["NA", "–", t("Not rated")],
+  ["CC", "CC", t("Very consistent")],
+  ["C", "C", t("Consistent")],
+  ["N", "N", t("Neutral or not applicable")],
+  ["I", "I", t("Inconsistent")],
+  ["II", "II", t("Very inconsistent")],
 ];
 export const RATING_NAMES: Record<Rating, string> = Object.fromEntries(RATINGS.map(([r, , name]) => [r, name])) as Record<Rating, string>;
-export const LEVELS: readonly (readonly [Level, string])[] = [["high", "High"], ["medium", "Medium"], ["low", "Low"]];
+export const LEVELS: readonly (readonly [Level, string])[] = [["high", t("High")], ["medium", t("Medium")], ["low", t("Low")]];
 export const MAX_HYPOTHESES = 12;
 export const MAX_EVIDENCE = 200;
 
@@ -74,10 +76,10 @@ export function scoreOf(q: Pick<Question, "analysis">, hypothesis: string): { in
 export function standing(q: Pick<Question, "hypotheses" | "analysis" | "status">): string {
   const name = (id: string): string => q.hypotheses.find((h) => h.id === id)?.text ?? id;
   const lead = q.analysis.leading;
-  if (q.hypotheses.length < 2) return "Add at least two possible answers.";
-  if (!lead.length) return "Not rated yet.";
-  if (lead.length === 1) return `Least evidence against: “${name(lead[0]!)}”.`;
-  return `Tied, with the same evidence against: ${lead.map((id) => `“${name(id)}”`).join(" and ")}.`;
+  if (q.hypotheses.length < 2) return t("Add at least two possible answers.");
+  if (!lead.length) return t("Not rated yet.");
+  if (lead.length === 1) return t("Least evidence against: “{answer}”.", { answer: name(lead[0]!) });
+  return t("Tied, with the same evidence against: {answers}.", { answers: list(lead.map((id) => `“${name(id)}”`)) });
 }
 
 /** Whether a row tells nothing apart: rated, but the same way for every answer it was rated for. */

@@ -38,6 +38,12 @@ async function settle(page) {
   await page.waitForTimeout(600);
 }
 
+// Open a case from the list and wait for its tabs.
+async function openCase(page, caseId) {
+  await page.locator(`[data-open-case="${caseId}"]`).click();
+  await page.waitForSelector("[data-case-tab]");
+}
+
 /** A small case to open: the case tabs written in TypeScript are audited with real rows in them. */
 async function seedCase() {
   const call = async (path, body, method = "POST") => {
@@ -87,7 +93,7 @@ async function seedCase() {
 async function auditCaseTable(page, label, caseId) {
   await page.goto(`${base}/#/cases`);
   await settle(page);
-  await page.locator(`[data-open-case="${caseId}"]`).click();
+  await openCase(page, caseId);
   await page.locator('[data-case-tab="table"]').click();
   await page.waitForSelector("#case-table tbody tr");
   await page.getByRole("button", { name: "Mara Quist", exact: true }).click();
@@ -203,6 +209,46 @@ try {
       assert.equal(page.url(), previous);
     }
     await auditCaseTable(page, label, seeded.id);
+    await context.close();
+  }
+  // Right to left (1.239.0): the interface in Arabic, on a desktop and on a phone. The page must say lang="ar"
+  // dir="rtl", mirror without spilling sideways, and still meet WCAG 2.2 AA.
+  for (const [label, options] of [["desktop-ar", CONTEXTS[0][1]], ["phone-ar", CONTEXTS[2][1]]]) {
+    const context = await browser.newContext({ ...options, bypassCSP: true });
+    const page = await context.newPage();
+    page.on("pageerror", (e) => errors.push(`${label}: ${e.message}`));
+    await page.addInitScript((k) => { sessionStorage.setItem("argus_api_key", k); localStorage.setItem("argus_lang", "ar"); }, key);
+    await page.goto(`${base}/#/overview`);
+    await settle(page);
+    await page.keyboard.press("Escape");
+    const check = async (name) => {
+      results[`${label}:${name}`] = await audit(page);
+      const state = await page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir,
+        overflow: document.documentElement.scrollWidth - innerWidth }));
+      assert.deepEqual([state.lang, state.dir], ["ar", "rtl"], `${label}:${name} is not right to left`);
+      assert.ok(state.overflow <= 0, `${label}:${name} is wider than the screen by ${state.overflow}px`);
+    };
+    for (const view of ["overview", "cases", "settings"]) {
+      await page.goto(`${base}/#/${view}`);
+      await settle(page);
+      await check(view);
+    }
+    assert.equal(await page.locator("#settings-language").inputValue(), "ar");
+    await page.goto(`${base}/#/cases`);
+    await settle(page);
+    await openCase(page, seeded.id);
+    for (const [tab, ready] of [["table", "#case-table tbody tr"], ["board", ".board-columns .board-card"],
+      ["report", ".studio-blocks .studio-finding"], ["activity", ".activity-entry"]]) {
+      await page.locator(`[data-case-tab="${tab}"]`).click();
+      await page.waitForSelector(ready);
+      if (tab === "board") {
+        await page.locator(".ach-question summary").first().click();
+        await page.waitForSelector(".ach-matrix");
+      }
+      await settle(page);
+      await check(`case-${tab}`);
+    }
+    assert.equal((await page.locator('[data-case-tab="board"]').innerText()).trim(), "اللوحة");
     await context.close();
   }
 } finally {

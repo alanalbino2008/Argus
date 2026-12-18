@@ -74,5 +74,5 @@ def test_built_files_ship_in_the_package_and_only_import_argus_modules():
 def test_the_case_page_uses_the_table_and_preact_is_credited():
     cases = (ROOT / "argus" / "web" / "js" / "views" / "cases.js").read_text()
     assert 'from "../app/casetable.js"' in cases
-    assert '["table", "Table", "table"]' in cases
+    assert '["table", t("Table"), "table"]' in cases
     assert "MIT" in (ROOT / "argus" / "web" / "vendor" / "preact-LICENSE").read_text()

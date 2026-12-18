@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.239.0] — Languages and right to left
+
+### Added
+- **Language** in Settings → Appearance: English, العربية (Arabic, right to left), Español or Français, per analyst
+  and per browser. Argus stays in English until someone chooses, and sets the language before the page first draws.
+- Translated: the frame (navigation, top bar, search), the list of cases and each case's header, and the case
+  workspace: tab names, linked views, Table, Board, questions to weigh, Report studio, comments and @mentions, the
+  inbox, the Activity feed and who has the case open; times ("5 min ago"), counts with each language's plural forms
+  (six in Arabic), and lists of names. Other pages, the owner console, emails and exported files' fixed words stay in
+  English for now.
+- **Right to left**: in Arabic the page is `dir="rtl"` and mirrors; the styles now use logical sides (start/end)
+  throughout. User text is laid out by its own direction, and names put into translated sentences are isolated so
+  they can't reorder them. The signed HTML report marks its text `dir="auto"`.
+- Report templates in the report's language: `GET /api/report-templates?language=`, and `language` when starting a
+  report (`POST /api/cases/{id}/reports`).
+- Activity entries add `phrase` (the English sentence and its values) beside `text`, so the feed is said in the
+  reader's language.
+- Translations live in `argus/web/locales/<code>.json`, keyed by the English sentence; `tests/test_translations.py`
+  fails on a missing or stale sentence, a changed `{place}` or a missing plural form.
+- The accessibility check covers the interface in Arabic on a desktop and a phone (94 views, WCAG 2.2 AA), and checks
+  that the page is right to left and never wider than the screen.
+
 ## [1.238.0] — The report studio
 
 ### Added

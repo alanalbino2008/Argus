@@ -93,7 +93,7 @@ function render() {
       <div class="table-scroll"><table class="table"><thead><tr><th>Organisation</th><th>Grade</th><th>Score</th><th>Trend</th><th>Weakest area</th><th>Benchmark</th><th>Assessed</th></tr></thead><tbody>
       ${orgs.map((o) => html`<tr>
         <td><button class="btn ghost sm" data-open="${o.investigation_id}" style="font-weight:600">${o.target}</button>
-          ${o.critical_issues ? html`<div class="small" style="color:var(--sev-critical-text);padding-left:10px">${o.critical_issues} critical issue${o.critical_issues === 1 ? "" : "s"}</div>` : ""}</td>
+          ${o.critical_issues ? html`<div class="small" style="color:var(--sev-critical-text);padding-inline-start:10px">${o.critical_issues} critical issue${o.critical_issues === 1 ? "" : "s"}</div>` : ""}</td>
         <td>${gradeBadge(o.grade)}${o.provisional ? html` <span class="pill warn">provisional</span>` : ""}</td>
         <td><b>${Math.round(o.score)}</b> ${change(o.change)}</td>
         <td>${sparkline(o.trend)}</td>

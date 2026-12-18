@@ -5,6 +5,7 @@
 // changes; a change to the case shows a "Refresh" banner, a change to the comments reloads the comments panel and
 // the activity feed, which only ever add to what is on screen.
 
+import { number, t, tn } from "./i18n";
 import { api, enc } from "@legacy/api.js";
 import { confirmDialog, timeAgo, toast } from "@legacy/dom.js";
 import { render } from "preact";
@@ -12,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, rowsOf } from "./casetable";
 import {
   type Activity, type Comment, type LiveState, type Notification, type Person, type Target, type Thread, type Viewer,
-  INBOX_EVENT, initials, insertMention, mentionsIn, openThreads, splitMentions, targetOf, threadsFor, viewersText,
+  INBOX_EVENT, initials, insertMention, mentionsIn, openThreads, say, splitMentions, targetOf, threadsFor, viewersText,
 } from "./collabcore";
 import { BOARD_EVENT } from "./boardcore";
 import { current, select, showIn, subscribe } from "./selection";
@@ -55,8 +56,8 @@ function LiveStrip({ viewers, stale, onRefresh }: { viewers: Viewer[]; stale: bo
       <div role="status" class="case-stale-wrap">
         {stale && (
           <div class="case-stale">
-            <Icon name="info" /><span>Someone changed this case since you opened it.</span>
-            <button type="button" class="btn sm" onClick={onRefresh}>Refresh</button>
+            <Icon name="info" /><span>{t("Someone changed this case since you opened it.")}</span>
+            <button type="button" class="btn sm" onClick={onRefresh}>{t("Refresh")}</button>
           </div>
         )}
       </div>
@@ -162,7 +163,7 @@ interface CommentsReply {
 let panelOpen = false; // kept while the page is open, across tabs
 
 function Body({ comment, names }: { comment: Comment; names: Record<string, string> }) {
-  if (comment.deleted) return <p class="comment-body muted">This comment was deleted.</p>;
+  if (comment.deleted) return <p class="comment-body muted">{t("This comment was deleted.")}</p>;
   const tagged = comment.mentions.map((m) => names[m] ?? m);
   return (
     <p class="comment-body">
@@ -224,17 +225,17 @@ function Composer({ label, people, initial = "", picked = [], submit, onSubmit, 
       <div class="comment-form-row">
         {people.length > 0 && (
           <>
-            <label class="sr-only" for={`${id}-mention`}>Mention someone</label>
+            <label class="sr-only" for={`${id}-mention`}>{t("Mention someone")}</label>
             <select id={`${id}-mention`} class="select sm" value=""
               onChange={(e) => { mention(e.currentTarget.value); e.currentTarget.value = ""; }}>
-              <option value="">@ Mention…</option>
+              <option value="">{t("@ Mention…")}</option>
               {people.map((p) => <option value={p.id} key={p.id}>{p.name}</option>)}
             </select>
           </>
         )}
         <span class="spacer" />
-        {onCancel && <button type="button" class="btn sm ghost" onClick={onCancel}>Cancel</button>}
-        <button type="submit" class="btn sm primary" disabled={busy || !text.trim()}>{busy ? "Sending…" : submit}</button>
+        {onCancel && <button type="button" class="btn sm ghost" onClick={onCancel}>{t("Cancel")}</button>}
+        <button type="submit" class="btn sm primary" disabled={busy || !text.trim()}>{busy ? t("Sending…") : submit}</button>
       </div>
     </form>
   );
@@ -254,29 +255,29 @@ function CommentView({ comment, data, people, caseId, reload, actions }: Omit<Th
   const name = data.names[comment.created_by] ?? comment.created_by;
   const url = caseUrl(caseId, `comments/${enc(comment.id)}`);
   const remove = async (): Promise<void> => {
-    const ok = await confirmDialog({ title: "Delete this comment?", message: "Its text goes for good; replies stay.", confirm: "Delete", danger: true });
+    const ok = await confirmDialog({ title: t("Delete this comment?"), message: t("Its text goes for good; replies stay."), confirm: t("Delete"), danger: true });
     if (!ok) return;
     try { await api.del(url); await reload(); } catch (err) { toast((err as Error).message, "error"); }
   };
   if (editing) {
     return (
-      <Composer id={`edit-${comment.id}`} label="Edit your comment" people={people} initial={comment.body} picked={comment.mentions}
-        submit="Save" autoFocus onCancel={() => setEditing(false)}
+      <Composer id={`edit-${comment.id}`} label={t("Edit your comment")} people={people} initial={comment.body} picked={comment.mentions}
+        submit={t("Save")} autoFocus onCancel={() => setEditing(false)}
         onSubmit={async (body, mentions) => { await api.patch(url, { body, mentions }); setEditing(false); await reload(); }} />
     );
   }
   return (
-    <article class="comment" aria-label={`Comment by ${name}`}>
+    <article class="comment" aria-label={t("Comment by {name}", { name })}>
       <header class="comment-head">
         <span class="avatar sm" aria-hidden="true">{initials(name)}</span>
         <b>{name}</b>
-        <span class="muted small">{timeAgo(comment.created_at)}{comment.edited_at && !comment.deleted ? " · edited" : ""}</span>
+        <span class="muted small">{timeAgo(comment.created_at)}{comment.edited_at && !comment.deleted ? ` · ${t("edited")}` : ""}</span>
       </header>
       <Body comment={comment} names={data.names} />
       <div class="comment-actions">
         {actions}
-        {data.can_write && mine && !comment.deleted && <button type="button" class="btn sm ghost" onClick={() => setEditing(true)}>Edit</button>}
-        {data.can_write && (mine || data.is_admin) && !comment.deleted && <button type="button" class="btn sm ghost" onClick={remove}>Delete</button>}
+        {data.can_write && mine && !comment.deleted && <button type="button" class="btn sm ghost" onClick={() => setEditing(true)}>{t("Edit")}</button>}
+        {data.can_write && (mine || data.is_admin) && !comment.deleted && <button type="button" class="btn sm ghost" onClick={remove}>{t("Delete")}</button>}
       </div>
     </article>
   );
@@ -293,11 +294,11 @@ function ThreadView({ thread, data, people, caseId, reload }: ThreadProps) {
   const resolvedBy = root.resolved_by ? data.names[root.resolved_by] ?? root.resolved_by : "";
   return (
     <li class={`comment-thread${resolved ? " resolved" : ""}`}>
-      {resolved && <p class="small"><span class="pill"><Icon name="check" />Resolved{resolvedBy ? ` by ${resolvedBy}` : ""}</span></p>}
+      {resolved && <p class="small"><span class="pill"><Icon name="check" />{resolvedBy ? t("Resolved by {name}", { name: resolvedBy }) : t("Resolved")}</span></p>}
       <CommentView comment={root} data={data} people={people} caseId={caseId} reload={reload}
         actions={data.can_write && <>
-          <button type="button" class="btn sm ghost" onClick={() => setReplying(true)}>Reply</button>
-          {!root.parent_id && <button type="button" class="btn sm ghost" onClick={toggle}>{resolved ? "Reopen" : "Resolve"}</button>}
+          <button type="button" class="btn sm ghost" onClick={() => setReplying(true)}>{t("Reply")}</button>
+          {!root.parent_id && <button type="button" class="btn sm ghost" onClick={toggle}>{resolved ? t("Reopen") : t("Resolve")}</button>}
         </>} />
       {thread.replies.length > 0 && (
         <ol class="comment-replies">
@@ -305,7 +306,7 @@ function ThreadView({ thread, data, people, caseId, reload }: ThreadProps) {
         </ol>
       )}
       {replying && (
-        <Composer id={`reply-${root.id}`} label="Your reply" people={people} submit="Reply" autoFocus onCancel={() => setReplying(false)}
+        <Composer id={`reply-${root.id}`} label={t("Your reply")} people={people} submit={t("Reply")} autoFocus onCancel={() => setReplying(false)}
           onSubmit={async (body, mentions) => {
             await api.post(caseUrl(caseId, "comments"), { parent_id: root.id, body, mentions });
             setReplying(false);
@@ -346,7 +347,7 @@ export function CommentsPanel({ c }: { c: Case }) {
 
   const target: Target = targetOf(c.id, snap.selected);
   const row = snap.selected ? rows.find((r) => r.ref.type === snap.selected!.type && r.ref.id === snap.selected!.id) : undefined;
-  const about = row ? `${row.label}: ${row.what || "(untitled)"}` : "the case";
+  const about = row ? `${row.label}: ${row.what || t("(untitled)")}` : t("the case");
   const threads = data ? threadsFor(data.comments, target) : [];
   const count = openThreads(threads);
   const flip = (): void => {
@@ -356,24 +357,24 @@ export function CommentsPanel({ c }: { c: Case }) {
   };
 
   return (
-    <section class="case-comments card" aria-label="Comments">
+    <section class="case-comments card" aria-label={t("Comments")}>
       <button type="button" class="case-comments-toggle" aria-expanded={open} aria-controls="case-comments-body" onClick={flip}>
         <Icon name="report" />
-        <span>Comments on {about}</span>
-        <span class="count">{count ? `${count} open` : threads.length ? `${threads.length}` : "none yet"}</span>
+        <span>{t("Comments on {what}", { what: about })}</span>
+        <span class="count">{count ? tn(count, "{n} open", "{n} open") : threads.length ? number(threads.length) : t("none yet")}</span>
         <Icon name="chevron" />
       </button>
       {open && (
         <div id="case-comments-body" class="case-comments-body">
           {error && <p class="error-text">{error}</p>}
-          {!data && !error && <p class="muted small">Loading…</p>}
+          {!data && !error && <p class="muted small">{t("Loading…")}</p>}
           {data && (threads.length ? (
             <ol class="comment-threads">
-              {threads.map((t) => <ThreadView key={t.root.id} thread={t} data={data} people={people} caseId={c.id} reload={reload} />)}
+              {threads.map((th) => <ThreadView key={th.root.id} thread={th} data={data} people={people} caseId={c.id} reload={reload} />)}
             </ol>
-          ) : <p class="muted small">No comments on {about} yet.{snap.selected ? "" : " Select something in any view to comment on it."}</p>)}
+          ) : <p class="muted small">{t("No comments on {what} yet.", { what: about })}{snap.selected ? "" : ` ${t("Select something in any view to comment on it.")}`}</p>)}
           {data?.can_write && (
-            <Composer id="comment-new" label={`Comment on ${about}`} people={people} submit="Comment"
+            <Composer id="comment-new" label={t("Comment on {what}", { what: about })} people={people} submit={t("Comment")}
               onSubmit={async (body, mentions) => {
                 await api.post(caseUrl(c.id, "comments"), { target_type: target.type, target_id: target.id, body, mentions });
                 await reload();
@@ -401,7 +402,7 @@ export function teardownComments(): void {
 }
 
 // ------------------------------------------------------------------------------------------------ activity
-const ACTIVITY_ICON: Record<Activity["kind"], string> = { action: "history", item: "plus", capture: "eye", comment: "report", task: "check" };
+const ACTIVITY_ICON: Record<Activity["kind"], string> = { action: "history", item: "plus", capture: "eye", comment: "report", task: "check", question: "compare" };
 
 export function ActivityFeed({ c }: { c: Case }) {
   const [feed, setFeed] = useState<Activity[] | null>(null);
@@ -423,28 +424,28 @@ export function ActivityFeed({ c }: { c: Case }) {
     showIn(el, "table");
   };
   if (error) return <p class="error-text">{error}</p>;
-  if (!feed) return <p class="muted">Loading…</p>;
+  if (!feed) return <p class="muted">{t("Loading…")}</p>;
   return (
     <div class="card card-pad">
-      <div class="card-head"><h2><Icon name="history" />Activity <span class="count">{feed.length}</span></h2>
-        <button type="button" class="btn sm ghost" onClick={() => void load()}>Reload</button></div>
+      <div class="card-head"><h2><Icon name="history" />{t("Activity")} <span class="count">{feed.length}</span></h2>
+        <button type="button" class="btn sm ghost" onClick={() => void load()}>{t("Reload")}</button></div>
       {feed.length ? (
         <ol class="activity-feed">
           {feed.map((e) => (
             <li key={e.id} class="activity-entry">
               <span class="ent-icon"><Icon name={ACTIVITY_ICON[e.kind]} /></span>
               <div class="list-main">
-                <div><b>{e.name}</b> {e.text}</div>
+                <div><b>{e.name}</b> {e.phrase ? say(e.phrase) : e.text}</div>
                 {e.excerpt && <div class="activity-excerpt">“{e.excerpt}”</div>}
                 <div class="muted small">{timeAgo(e.at)}</div>
               </div>
               {e.ref && e.ref.type !== "case" && (
-                <button type="button" class="btn sm ghost" onClick={(ev) => show(ev.currentTarget, e.ref!)}>Show</button>
+                <button type="button" class="btn sm ghost" onClick={(ev) => show(ev.currentTarget, e.ref!)}>{t("Show")}</button>
               )}
             </li>
           ))}
         </ol>
-      ) : <div class="empty-hint"><Icon name="info" /><span>Nothing has happened in this case yet.</span></div>}
+      ) : <div class="empty-hint"><Icon name="info" /><span>{t("Nothing has happened in this case yet.")}</span></div>}
     </div>
   );
 }
@@ -470,22 +471,22 @@ function InboxList({ box, onOpen, onAllRead }: { box: InboxReply; onOpen: (n: No
   return (
     <div class="inbox">
       <div class="inbox-head">
-        <h2 id="inbox-title">Notifications</h2>
-        {box.unread > 0 && <button type="button" class="btn sm ghost" onClick={onAllRead}>Mark all read</button>}
+        <h2 id="inbox-title">{t("Notifications")}</h2>
+        {box.unread > 0 && <button type="button" class="btn sm ghost" onClick={onAllRead}>{t("Mark all read")}</button>}
       </div>
       {box.notifications.length ? (
         <ul class="inbox-list">
           {box.notifications.map((n) => (
             <li key={n.id}>
               <button type="button" class={`inbox-item${n.read ? "" : " unread"}`} onClick={() => onOpen(n)}>
-                <span class="small"><b>{n.actor_name ?? n.actor}</b> {n.kind === "mention" ? "mentioned you" : n.kind === "assigned" ? "gave you a card" : "replied"} in <b>{n.case_title}</b>{n.read ? "" : <span class="sr-only"> (unread)</span>}</span>
+                <span class="small"><b>{n.actor_name ?? n.actor}</b> {n.kind === "mention" ? t("mentioned you in") : n.kind === "assigned" ? t("gave you a card in") : t("replied in")} <b>{n.case_title}</b>{n.read ? "" : <span class="sr-only"> {t("(unread)")}</span>}</span>
                 <span class="inbox-excerpt">{n.excerpt}</span>
                 <span class="muted small">{timeAgo(n.created_at)}</span>
               </button>
             </li>
           ))}
         </ul>
-      ) : <p class="muted small">Nothing yet. When someone @mentions you in a case, or replies to you, it shows here.</p>}
+      ) : <p class="muted small">{t("Nothing yet. When someone @mentions you in a case, or replies to you, it shows here.")}</p>}
     </div>
   );
 }
@@ -498,7 +499,7 @@ async function refreshInbox(): Promise<InboxReply | null> {
     const box = await api.get<InboxReply>("/api/inbox?limit=20");
     inbox.badge.textContent = box.unread > 99 ? "99+" : String(box.unread);
     inbox.badge.hidden = box.unread === 0;
-    inbox.button.setAttribute("aria-label", box.unread ? `Notifications, ${box.unread} unread` : "Notifications");
+    inbox.button.setAttribute("aria-label", box.unread ? t("Notifications, {n} unread", { n: number(box.unread) }) : t("Notifications"));
     return box;
   } catch {
     return null;
