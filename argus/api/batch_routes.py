@@ -33,6 +33,7 @@ _limiter = SlidingWindowLimiter(limit=6, window=60, name="analyst-batch")
 Kind = Literal["extract", "translate"]
 RECHECK = timedelta(seconds=20)  # how often opening a batch asks Anthropic where it is
 POLL_SECONDS = 60
+GIVE_UP = timedelta(days=29)  # Anthropic keeps a batch's answers 29 days: after that they can't be collected
 
 
 class BatchRequest(BaseModel):
@@ -183,6 +184,9 @@ def _due(row: dict[str, Any]) -> bool:
 
 async def refresh_batch(app: Any, row: dict[str, Any]) -> None:
     """Ask Anthropic where a batch is; once it has ended, collect and check its answers."""
+    if datetime.fromisoformat(row["created_at"]) < datetime.now(UTC) - GIVE_UP:
+        await _give_up(app, row)
+        return
     key = connect_client.anthropic_key()
     found = await batches.state(row["batch_ref"], key=key)
     if found["status"] != "ended":
@@ -242,6 +246,17 @@ async def _collect(app: Any, row: dict[str, Any], counts: dict[str, Any], key: s
     cancelled = not any(r["ok"] for r in results) and all(r.get("error") == "Cancelled" for r in results)
     await app.state.ai_batches.finish(row["id"], status="cancelled" if cancelled else "ended", results=results,
                                       counts={**counts, "refunded_credits": refunded})  # fmt: skip
+
+
+async def _give_up(app: Any, row: dict[str, Any]) -> None:
+    """A batch whose answers could not be collected while Anthropic kept them: failed, and its credits given back."""
+    if not await app.state.ai_batches.claim(row["id"]):
+        return
+    charge = await app.state.ai_batches.charge_of(row["id"])
+    if charge and int(charge.get("charged") or 0):
+        await app.state.credits.refund(charge["account"], charge, f"ai/batch {row['kind']}: answers never collected")
+    await app.state.ai_batches.finish(row["id"], status="failed", results=None, counts=row.get("counts") or {},
+                                      error="The answers could not be collected while Anthropic kept them (29 days)")  # fmt: skip
 
 
 async def poll_forever(app: Any) -> None:

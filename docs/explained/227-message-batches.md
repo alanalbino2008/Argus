@@ -28,7 +28,8 @@ Two things can be done to every document:
    For translations, each document is listed with what to check, and opens beside its original.
 
 Nothing is added to the case until an investigator adds it. **Cancel** stops a batch: documents not answered yet are
-given up.
+given up. Anthropic keeps a batch's answers for 29 days; a batch whose answers could not be collected by then (the
+Claude key was removed, say) is marked failed and its credits are given back.
 
 ## Cost and controls
 

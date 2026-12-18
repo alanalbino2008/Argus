@@ -124,11 +124,8 @@ def test_a_batch_costs_half_and_repeats_are_shown_once():
 
 
 # ---------------------------------------------------------------------------- the API
-def test_every_document_is_read_in_one_batch_and_each_answer_checked_against_it(
-    analyst_client,
-    claude,
-    anthropic_batches,  # noqa: F811
-):
+def test_every_document_is_read_in_one_batch_and_each_answer_checked_against_it(analyst_client, claude,  # noqa: F811
+                                                                                anthropic_batches):  # fmt: skip
     c = analyst_client
     case, docs = _case_with_documents(c)
     base = f"/api/cases/{case['id']}/batches"
@@ -232,11 +229,7 @@ def test_no_batch_where_ai_is_off(ai_client, claude, anthropic_batches):  # noqa
     assert r.status_code == 403 and not anthropic_batches.created
 
 
-def test_a_batch_takes_half_the_credits_and_gives_back_those_of_failed_documents(
-    server,
-    clock,
-    monkeypatch,  # noqa: F811
-):
+def test_a_batch_takes_half_the_credits_and_gives_back_those_of_failed_documents(server, clock, monkeypatch):  # noqa: F811
     charging(server)
     fake = FakeBatches(
         lambda params: None if "Tom Roe" in _material(params) else json.dumps(_extraction(_material(params)))
@@ -264,3 +257,17 @@ def test_a_batch_takes_half_the_credits_and_gives_back_those_of_failed_documents
     month = server.portal.call(server.app.state.ai_usage.month)
     assert month["requests"] == 1 and month["credits"] == 5
     assert month["by_task"]["extract"]["cost_usd"] == pytest.approx(2.0)  # 1M input tokens at half of US$4
+
+
+def test_a_batch_never_collected_is_given_up_after_29_days(analyst_client, claude, anthropic_batches):  # noqa: F811
+    from datetime import UTC, datetime, timedelta
+
+    from argus.api import batch_routes
+
+    c = analyst_client
+    case, _docs = _case_with_documents(c)
+    row = c.post(f"/api/cases/{case['id']}/batches", json={"kind": "extract", "acknowledged": True}).json()
+    old = {**row, "created_at": (datetime.now(UTC) - timedelta(days=30)).isoformat()}
+    c.portal.call(batch_routes.refresh_batch, c.app, old)
+    done = c.get(f"/api/cases/{case['id']}/batches/{row['id']}").json()
+    assert done["status"] == "failed" and "29 days" in done["error"] and done["results"] is None
