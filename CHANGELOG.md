@@ -21,6 +21,7 @@
 ### Fixed
 
 - A key-expiry test could fail on a slow machine: the server's own hourly expiry loop sometimes ran after the test had made its keys and sent the warning first. The test now runs with that loop switched off.
+- CI's test jobs may now run for 45 minutes rather than 30: a slow runner stopped the PostgreSQL job after every test had passed.
 
 ## [1.239.0] — Languages and right to left
 
