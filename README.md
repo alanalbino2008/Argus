@@ -862,6 +862,7 @@ the addresses published on a website) and it follows the money.
 - **Working together on a case**: see who else has a case open, comment on anything in it, @mention the people who can open it (they get a notification), and follow the case's activity feed.
 - **Case board**: leads and tasks as cards in To do, In progress and Done, each with who has it, a due date and what in the case it is about; drag or move them, and the board updates for everyone.
 - **Competing hypotheses**: weigh the possible answers to a question in a matrix of answers against evidence; Argus ranks them by the evidence against each, flags evidence that tells nothing apart, and names the evidence the leading answer rests on.
+- **Report studio**: write the report from the case with templates; drag findings in and every statement carries numbered citations to its evidence; redact names for sharing; export signed HTML, PDF or Word.
   Select someone on the link chart and **Show in Map** centres them; filter by a word and every view narrows to it
   ([`docs/explained/229-linked-case-views.md`](docs/explained/229-linked-case-views.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only

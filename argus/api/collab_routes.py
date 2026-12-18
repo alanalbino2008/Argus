@@ -35,7 +35,20 @@ VIEWER = Depends(in_workspace(Role.VIEWER))
 ANALYST = Depends(in_workspace(Role.ANALYST))
 
 LIVE_WAIT = 25.0
-TABS = {"overview", "timeline", "chart", "map", "table", "board", "activity", "people", "data", "playbooks", "analyst"}
+TABS = {
+    "overview",
+    "timeline",
+    "chart",
+    "map",
+    "table",
+    "board",
+    "report",
+    "activity",
+    "people",
+    "data",
+    "playbooks",
+    "analyst",
+}
 _comment_limiter = SlidingWindowLimiter(limit=30, window=60, name="case_comments")  # per person per minute
 
 

@@ -136,6 +136,7 @@ from argus.api.security_routes import router as security_router
 from argus.api.session_routes import router as session_router
 from argus.api.social_routes import router as sign_in_buttons_router
 from argus.api.status_routes import router as status_router
+from argus.api.studio_routes import router as studio_router
 from argus.api.subject_routes import router as subject_router
 from argus.api.supplier_routes import router as supplier_router
 from argus.api.taxii_routes import router as taxii_router
@@ -394,8 +395,10 @@ async def lifespan(app: FastAPI):
 
     app.state.collab = CollaborationRepository(db)  # 1.235.0: comments, mentions, presence
     from argus.storage.board_repo import BoardRepository
+    from argus.storage.studio_repo import StudioRepository
 
     app.state.board = BoardRepository(db)  # 1.236.0: leads and tasks as cards
+    app.state.studio = StudioRepository(db)  # 1.238.0: reports written from a case
     from argus.storage.subject_repo import SubjectRepository
 
     app.state.subjects = SubjectRepository(db)
@@ -871,6 +874,7 @@ app.include_router(batch_router)
 app.include_router(query_router)
 app.include_router(annotation_router)
 app.include_router(collab_router)
+app.include_router(studio_router)
 app.include_router(knowledge_router)
 app.include_router(fingerprint_watch_router)
 app.include_router(brand_watch_router)

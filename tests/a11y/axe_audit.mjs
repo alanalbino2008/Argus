@@ -74,6 +74,12 @@ async function seedCase() {
     evidence: [{ id: "e1", text: "She signs every filing", credibility: "high", ref: { type: "item", id: mara.id } },
       { id: "e2", text: "The registered office is a formation agent", relevance: "low" }],
   });
+  // The report studio (1.238.0): a draft with a finding, a cited text and a redaction
+  const rep = await call(`/api/cases/${c.id}/reports`, { template: "brief", title: "Mara Quist: brief" });
+  await call(`/api/cases/${c.id}/reports/${rep.id}`, { version: 1, redactions: ["Mara Quist"], blocks: [
+    ...rep.blocks.slice(0, 2).map((b) => ({ ...b, text: b.type === "text" ? "Mara Quist controls the company, probably." : b.text, cites: b.type === "text" ? [{ type: "item", id: mara.id }] : undefined })),
+    { id: "f1", type: "finding", ref: { type: "item", id: mara.id }, text: "Signs every filing." },
+    { id: "f2", type: "finding", ref: { type: "question", id: q.id } }, ...rep.blocks.slice(2)] }, "PATCH");
   await call(`/api/cases/${c.id}/questions/${q.id}`, { cells: { "e1:h1": "CC", "e1:h2": "C", "e1:h3": "II", "e2:h1": "N", "e2:h2": "N", "e2:h3": "N" } }, "PATCH");
   return c;
 }
@@ -121,6 +127,14 @@ async function auditCaseTable(page, label, caseId) {
   results[`${label}:case-board`] = await audit(page);
   const boardWide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(boardWide <= 0, `${label}:case-board is wider than the screen by ${boardWide}px`);
+  // The report studio (1.238.0), previewed as shared
+  await page.locator('[data-case-tab="report"]').click();
+  await page.waitForSelector(".studio-blocks .studio-finding");
+  await page.locator(".studio-share .studio-check input").check();
+  await page.waitForSelector(".studio-kicker");
+  results[`${label}:case-report`] = await audit(page);
+  const reportWide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(reportWide <= 0, `${label}:case-report is wider than the screen by ${reportWide}px`);
   // The activity feed and the inbox (1.235.0)
   await page.locator('[data-case-tab="activity"]').click();
   await page.waitForSelector(".activity-entry");

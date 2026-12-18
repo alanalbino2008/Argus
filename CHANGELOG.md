@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.238.0] — The report studio
+
+### Added
+- **Report** tab in every case: write a report from the case, starting from a template (Investigation summary, Due
+  diligence, Brief, or Blank), in headings, your own text, and findings from the case (entities, links, events,
+  notes, evidence, and questions weighed on the board), each shown as the case has it now.
+- Findings are dragged in from the case, or added with the keyboard; text cites the case; the preview numbers every
+  citation and lists each source once, with evidence's address, preservation date and SHA-256, and what AI-written
+  notes and weighed questions rest on in turn.
+- **Redaction for sharing**: words to replace with "[redacted]" everywhere, sources included, with email addresses
+  and phone numbers in the text suggested; the shared version also leaves out who recorded what. **Preview as
+  shared** shows it.
+- Export as **signed HTML**, **PDF** or **Word** (.docx), redacted or not; each export's SHA-256 is in the audit log.
+  A report citing an AI-written note that cites nothing in the case is not exported.
+- Saves happen by themselves and on leaving the tab; a save made to an older version is refused (409), and the
+  writer chooses between theirs and the other person's.
+- API: `/api/report-templates`, `/api/cases/{id}/reports`.
+- The accessibility check covers the report studio (80 views, WCAG 2.2 AA).
+
 ## [1.237.0] — Competing hypotheses
 
 ### Added

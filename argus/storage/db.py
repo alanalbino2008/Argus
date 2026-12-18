@@ -1079,6 +1079,28 @@ class CaseQuestionRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class CaseReportDraftRow(Base):
+    """A report being written from a case in the report studio (1.238.0): its blocks (headings, the analyst's
+    text and findings from the case) and the words to redact when it is shared. Saved with a version, like a
+    question, so two people's edits never silently overwrite each other."""
+
+    __tablename__ = "case_report_drafts"
+    __table_args__ = (Index("ix_case_report_drafts_case", "case_id", "updated_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(EncryptedText(300, label="case_report_drafts.title"))
+    template: Mapped[str] = mapped_column(String(32))
+    blocks: Mapped[list[Any]] = mapped_column(EncryptedJSON(label="case_report_drafts.blocks"))
+    redactions: Mapped[list[Any]] = mapped_column(EncryptedJSON(label="case_report_drafts.redactions"))
+    version: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PlaybookRunRow(Base):
     """One run of a playbook in a case: its steps as they ran, and what stood out."""
 

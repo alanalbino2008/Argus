@@ -56,6 +56,9 @@ ACTIVITY: dict[str, str] = {
     "case.question_update": "changed a question's answers or evidence",
     "case.question_conclude": "concluded a question",
     "case.question_delete": "removed a question",
+    "case.report_draft_add": "started a report in the report studio",
+    "case.report_draft_delete": "removed a report from the report studio",
+    "case.report_export": "exported a report from the report studio",
 }
 
 

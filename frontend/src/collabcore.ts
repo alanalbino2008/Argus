@@ -112,7 +112,7 @@ export function insertMention(text: string, caret: number, name: string): { text
 }
 
 const TAB_NAMES: Record<string, string> = {
-  overview: "Overview", timeline: "Timeline", chart: "Link chart", map: "Map", table: "Table", board: "Board", activity: "Activity",
+  overview: "Overview", timeline: "Timeline", chart: "Link chart", map: "Map", table: "Table", board: "Board", report: "Report", activity: "Activity",
   people: "People", data: "Data", playbooks: "Playbooks", analyst: "AI analyst",
 };
 
