@@ -6,6 +6,7 @@ import { initInspector, inspectable, openInspector } from "./inspector.js";
 import { initCaseViews, renderMap, renderTimeline, teardownMap } from "./casemap.js";
 import { renderTable, teardownTable } from "../app/casetable.js";
 import { mountLinkBar, teardownLinkBar } from "../app/linkbar.js";
+import { mountComments, mountLive, renderActivity, teardownActivity, teardownComments, teardownLive } from "../app/collab.js";
 import { TAB_EVENT, current as selection, openCase as openSelectionCase, subscribe as onSelection } from "../app/selection.js";
 import { editDraft, initAnalyst, renderAnalyst } from "./analyst.js";
 import { initPlaybooks, renderPlaybooks } from "./playbooks.js";
@@ -55,6 +56,8 @@ function showWarning(id, text) {
 
 // ---------------------------------------------------------------------------- list
 function renderList() {
+  teardownLive();
+  teardownComments();
   setHTML(root, html`<div class="page">
     <div class="page-head">
       <div><h1>Cases</h1><p>Review evidence, notes and the timeline for each investigation.</p></div>
@@ -215,10 +218,12 @@ function caseMenu() {
 }
 
 const TABS = [["overview", "Overview", "layout"], ["timeline", "Timeline", "history"], ["chart", "Link chart", "graph"], ["map", "Map", "location"], ["table", "Table", "table"],
-  ["people", "People", "persona"], ["data", "Data", "download"], ["playbooks", "Playbooks", "paths"], ["analyst", "AI analyst", "sparkle"]];
+  ["activity", "Activity", "bell"], ["people", "People", "persona"], ["data", "Data", "download"], ["playbooks", "Playbooks", "paths"], ["analyst", "AI analyst", "sparkle"]];
 const STATUS_TONE = { open: "ok", closed: "", archived: "" };
 // Tabs that share the case's one filter and selection (1.234.0); the Overview marks the selection too.
 const LINKED_TABS = new Set(["timeline", "chart", "map", "table"]);
+// Tabs with the comments panel for the selection (1.235.0).
+const COMMENT_TABS = new Set(["overview", ...LINKED_TABS]);
 
 /** In the Overview, mark the selected entity or piece of evidence, and bring it into view when asked. */
 function markSelected(scroll) {
@@ -255,6 +260,7 @@ function caseHero(c) {
     <div class="case-meta">${c.authorization ? html`<span>${ico("shield")}Authorisation: ${c.authorization}</span>` : ""}
       <span>${ico("person")}Opened by ${c.created_by}</span><span>${ico("history")}${timeAgo(c.created_at)}</span>
       ${c.restricted ? html`<span>${ico("eye")}Visible to ${[c.created_by, ...c.members].join(", ")}</span>` : ""}</div>
+    <div id="case-live" class="case-live-slot"></div>
     <div class="case-stats">${stats.map(([icon, n, label]) => html`<div class="case-stat">${ico(icon)}<div><b>${n}</b><span>${label}</span></div></div>`)}</div>
   </section>`;
 }
@@ -271,6 +277,7 @@ function renderCase() {
     ${caseHero(c)}
     <div class="case-tabs" role="tablist" aria-label="Case views">${TABS.map(([k, label, icon]) => html`<button class="${caseTab === k ? "active" : ""}" role="tab" aria-selected="${caseTab === k}" data-case-tab="${k}">${ico(icon)}${label}</button>`)}</div>
     ${LINKED_TABS.has(caseTab) ? html`<div id="case-linkbar"></div>` : ""}
+    ${COMMENT_TABS.has(caseTab) ? html`<div id="case-comments"></div>` : ""}
     ${caseTab !== "overview" ? html`<div id="case-view"><p class="muted">Loading…</p></div>` : html`
     <div class="grid" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start" id="case-layout">
       <div>
@@ -293,13 +300,17 @@ function renderCase() {
   const more = $("#case-more");
   if (more) attachMenu(more, caseMenu, { label: "More case actions" });
   openSelectionCase(c.id);
+  mountLive($("#case-live"), c, caseTab, () => refresh());
+  if (COMMENT_TABS.has(caseTab)) mountComments($("#case-comments"), c);
+  else teardownComments();
+  if (caseTab !== "activity") teardownActivity();
   if (caseTab !== "table") teardownTable();
   if (LINKED_TABS.has(caseTab)) mountLinkBar($("#case-linkbar"), c, caseTab);
   else teardownLinkBar();
   if (caseTab === "overview") { teardownMap(); loadThumbs(); markSelected(true); return; }
   const view = $("#case-view");
   if (caseTab !== "map") teardownMap();
-  const render = { timeline: renderTimeline, map: renderMap, table: renderTable, chart: renderChart, people: renderSubjects, data: renderImports, playbooks: renderPlaybooks, analyst: renderAnalyst }[caseTab];
+  const render = { timeline: renderTimeline, map: renderMap, table: renderTable, chart: renderChart, activity: renderActivity, people: renderSubjects, data: renderImports, playbooks: renderPlaybooks, analyst: renderAnalyst }[caseTab];
   render(view, c).catch((err) => setHTML(view, html`<p class="error-text">${err.message}</p>`));
 }
 

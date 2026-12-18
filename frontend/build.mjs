@@ -18,7 +18,7 @@ import * as esbuild from "esbuild";
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const OUT = join(HERE, "..", "argus", "web", "js", "app");
 // Every entry point is a module the existing interface imports by name, so its path must not change.
-const ENTRIES = ["selection.ts", "casetable.tsx", "linkbar.tsx"];
+const ENTRIES = ["selection.ts", "casetable.tsx", "linkbar.tsx", "collab.tsx"];
 const FINGERPRINTED = ["src", "legacy", "build.mjs", "tsconfig.json", "package-lock.json"];
 
 function files(path) {

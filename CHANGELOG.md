@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.235.0] — Working together on a case
+
+### Added
+- **Who else has the case open**: under the case's title, with the view each person is on. A change someone else
+  makes offers **Refresh** instead of redrawing the page; new comments appear by themselves.
+- **Comments** on whatever is selected (an entity, a link, an event, a note, a scan, evidence) or on the case
+  itself, on the Overview, Timeline, Link chart, Map and Table: replies, resolving and reopening threads, editing
+  your own, deleting your own (an administrator, any). The text is encrypted at rest.
+- **@mentions** of the people who can open the case (for a restricted case, only its owner and members), and an
+  **inbox** behind the bell at the top: mentions and replies, with an unread count.
+- **Activity** tab: items and evidence added, comments, and the case's audit-logged actions, each in fixed words;
+  nothing from the audit entries' details is shown, and a protected person is never named.
+- API: `/api/cases/{id}/people`, `/comments`, `/live`, `/activity`; `/api/inbox` and `/api/inbox/read`.
+- The accessibility check covers the comments panel, the activity feed and the inbox (74 views, WCAG 2.2 AA).
+
+### Changed
+- Removing an item now updates the case's "updated" time, like adding or editing one.
+
 ## [1.234.0] — Linked case views
 
 ### Added

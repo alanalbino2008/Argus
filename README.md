@@ -859,6 +859,7 @@ the addresses published on a website) and it follows the money.
   is checked against WCAG 2.2 AA
   ([`docs/explained/228-typed-interface-and-case-table.md`](docs/explained/228-typed-interface-and-case-table.md)).
 - **Linked case views**: the Timeline, Link chart, Map, Table and Overview share one selection and one filter.
+- **Working together on a case**: see who else has a case open, comment on anything in it, @mention the people who can open it (they get a notification), and follow the case's activity feed.
   Select someone on the link chart and **Show in Map** centres them; filter by a word and every view narrows to it
   ([`docs/explained/229-linked-case-views.md`](docs/explained/229-linked-case-views.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only

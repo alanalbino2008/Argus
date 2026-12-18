@@ -228,3 +228,4 @@ designed that way, and how it was tested. Newest last.
 | 227 | [Reading every document at once: Message Batches at half price](227-message-batches.md) |
 | 228 | [The typed interface and the case Table](228-typed-interface-and-case-table.md) |
 | 229 | [Linked case views: one selection and one filter](229-linked-case-views.md) |
+| 230 | [Working together on a case: who's here, comments, @mentions and the activity feed](230-working-together-on-a-case.md) |

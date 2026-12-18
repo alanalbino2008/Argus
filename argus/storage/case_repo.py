@@ -181,7 +181,9 @@ class CaseRepository:
                 if key in CASE_FIELDS:
                     setattr(row, key, value)
             row.updated_at = _now()
-            return _case(row)
+            case = _case(row)
+        await self.changed(case_id)
+        return case
 
     async def delete(self, case_id: str, *, workspace_id: str, who: str) -> bool:
         async with self.db.session() as s, s.begin():
@@ -222,6 +224,13 @@ class CaseRepository:
             row = await s.get(CaseRow, case_id)
             if row is not None:
                 row.updated_at = _now()
+        await self.changed(case_id)
+
+    async def changed(self, case_id: str) -> None:
+        """Tell everyone with the case open that it changed (1.235.0): their page offers to refresh."""
+        signals = getattr(self.db, "signals", None)
+        if signals is not None:
+            await signals.publish("case", {"id": case_id})
 
     # ------------------------------------------------------------------ items
     async def add_item(self, case_id: str, *, by: str, kind: str, **fields: Any) -> dict[str, Any]:
@@ -235,6 +244,7 @@ class CaseRepository:
             if case is not None:
                 case.updated_at = moment
                 await link_scan(s, row, case.workspace_id)
+        await self.changed(case_id)
         return _item(row)
 
     async def items(self, case_id: str) -> list[dict[str, Any]]:
@@ -261,7 +271,9 @@ class CaseRepository:
                 case = await s.get(CaseRow, case_id)
                 if case is not None:
                     await link_scan(s, row, case.workspace_id)
-            return _item(row)
+            item = _item(row)
+        await self.changed(case_id)
+        return item
 
     async def delete_item(self, item_id: str, case_id: str) -> bool:
         async with self.db.session() as s, s.begin():
@@ -274,6 +286,10 @@ class CaseRepository:
                                                                    CaseItemRow.kind == "link"))).all():  # fmt: skip
                 if item_id in ((link.data or {}).get("from"), (link.data or {}).get("to")):
                     await s.delete(link)
+            case = await s.get(CaseRow, case_id)
+            if case is not None:
+                case.updated_at = _now()
+        await self.changed(case_id)
         return True
 
     # ------------------------------------------------------------------ evidence
@@ -319,6 +335,7 @@ class CaseRepository:
         except BaseException:
             await self.forget_objects(list(uploaded.values()))
             raise
+        await self.changed(case_id)
         return _capture(row)
 
     async def captures(self, case_id: str) -> list[dict[str, Any]]:

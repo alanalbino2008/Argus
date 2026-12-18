@@ -518,6 +518,7 @@ class AuditEventRow(Base):
     """Append-only, hash-chained security audit trail."""
 
     __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_events_resource", "workspace_id", "resource"),)  # a case's activity
     workspace_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -976,6 +977,60 @@ class AiBatchRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CaseCommentRow(Base):
+    """A comment in a case (1.235.0), on the case itself, one of its items or a piece of its evidence. A reply has a
+    parent. Deleting a comment keeps its place in the thread and blanks its text."""
+
+    __tablename__ = "case_comments"
+    __table_args__ = (Index("ix_case_comments_case", "case_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
+    target_type: Mapped[str] = mapped_column(String(16))  # case | item | capture
+    target_id: Mapped[str] = mapped_column(String(64))
+    parent_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    body: Mapped[str] = mapped_column(EncryptedLongText(label="case_comments.body"))
+    mentions: Mapped[list[str]] = mapped_column(JSON, default=list)  # who was @mentioned (their sign-in names)
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # any change: the thread's version
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
+class UserNotificationRow(Base):
+    """Something for one person to look at (1.235.0): they were @mentioned, or someone replied to them."""
+
+    __tablename__ = "user_notifications"
+    __table_args__ = (Index("ix_user_notifications_inbox", "workspace_id", "recipient", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    recipient: Mapped[str] = mapped_column(String(128))  # their sign-in name, as a case's created_by
+    kind: Mapped[str] = mapped_column(String(16))  # mention | reply
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
+    comment_id: Mapped[str] = mapped_column(String(32))
+    actor: Mapped[str] = mapped_column(String(128))
+    excerpt: Mapped[str] = mapped_column(EncryptedText(300, label="user_notifications.excerpt"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CasePresenceRow(Base):
+    """Who has a case open, and on which tab (1.235.0): refreshed every few seconds while they do."""
+
+    __tablename__ = "case_presence"
+
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"), primary_key=True)
+    who: Mapped[str] = mapped_column(String(128), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    tab: Mapped[str] = mapped_column(String(16), default="")
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class PlaybookRunRow(Base):

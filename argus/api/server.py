@@ -79,6 +79,7 @@ from argus.api.campaign_routes import router as campaign_router
 from argus.api.case_report_routes import router as case_report_router
 from argus.api.case_routes import router as case_router
 from argus.api.closure_routes import router as closure_router
+from argus.api.collab_routes import router as collab_router
 from argus.api.compliance_routes import router as compliance_router
 from argus.api.csp_routes import router as csp_router
 from argus.api.deps import (
@@ -389,6 +390,9 @@ async def lifespan(app: FastAPI):
     from argus.storage.ai_batch_repo import AiBatchRepository
 
     app.state.ai_batches = AiBatchRepository(db)  # 1.232.0: many documents read at once
+    from argus.storage.collab_repo import CollaborationRepository
+
+    app.state.collab = CollaborationRepository(db)  # 1.235.0: comments, mentions, presence
     from argus.storage.subject_repo import SubjectRepository
 
     app.state.subjects = SubjectRepository(db)
@@ -863,6 +867,7 @@ app.include_router(analyst_router)
 app.include_router(batch_router)
 app.include_router(query_router)
 app.include_router(annotation_router)
+app.include_router(collab_router)
 app.include_router(knowledge_router)
 app.include_router(fingerprint_watch_router)
 app.include_router(brand_watch_router)

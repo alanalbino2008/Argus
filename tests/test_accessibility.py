@@ -86,6 +86,8 @@ def test_every_page_meets_wcag_22_aa(argus_server):
         report = json.loads(result.stdout)
     except ValueError:
         pytest.fail(f"The audit did not run:\n{result.stdout[-3000:]}\n{result.stderr[-3000:]}")
-    assert report["scanned"] >= 60, report["scanned"]  # every page, three ways, plus the palette, sheet and case views
+    assert report["scanned"] >= 70, report[
+        "scanned"
+    ]  # every page, three ways, plus the palette, sheet, case views and inbox
     assert not report["errors"], report["errors"]
     assert report["failing"] == 0, json.dumps(report["violations"], indent=1)[:12000]

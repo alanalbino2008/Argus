@@ -19,6 +19,7 @@ import { initRemediation, refresh as refreshRemediation } from "./views/remediat
 import { initExecutive, refresh as refreshExecutive } from "./views/executive.js";
 import { initCompliance, refresh as refreshCompliance } from "./views/compliance.js";
 import { initCases, refresh as refreshCases, showCase } from "./views/cases.js";
+import { initInbox, updateInbox } from "./app/collab.js";
 import { initMonitoring, refresh as refreshMonitoring } from "./views/monitoring.js";
 import { initOverview } from "./views/overview.js";
 import { initPaths } from "./views/paths.js";
@@ -383,12 +384,19 @@ async function signedIn() {
   await enterApp(me);
 }
 
+let inboxReady = false;
+
 async function enterApp(me) {
   state.me = me;
   const linkedWs = new URLSearchParams(location.search).get("ws"); // links in notifications name their workspace
   if (linkedWs && (me.workspaces || []).some((w) => w.id === linkedWs)) setActiveWorkspace(linkedWs);
   chooseWorkspace(me);
   emit("onboarding-changed"); // signed in: load this workspace's getting-started progress
+  if (!inboxReady) { // 1.235.0: mentions and replies
+    inboxReady = true;
+    initInbox($("#btn-inbox"), $("#inbox-count"), $("#inbox-panel"), (id) => { go("cases"); showCase(id); });
+    on("workspace", () => updateInbox());
+  } else updateInbox();
   $("#signin").hidden = true;
   $(".nav-item[data-view=\"business\"]").hidden = !(charging && me.platform_admin);
   const shown = me.display_name || me.name;

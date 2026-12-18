@@ -54,6 +54,13 @@ async function seedCase() {
   await add({ kind: "link", data: { from: mara.id, to: firm.id, relation: "director", label: "since the merger", since: "2019" } });
   await add({ kind: "event", title: "Board meeting", body: "Minutes mention the sale", occurred_at: "2019-05-04T10:00:00Z" });
   await add({ kind: "note", title: "Lead", body: "Check the harbour register" });
+  // A thread on Mara (1.235.0): a comment, a reply, one resolved thread
+  const comments = `/api/cases/${c.id}/comments`;
+  const first = await call(comments, { target_type: "item", target_id: mara.id, body: "Is this the same Mara Quist as in the register?" });
+  await call(comments, { parent_id: first.id, body: "Yes: same date of birth and address." });
+  const done = await call(comments, { target_type: "item", target_id: mara.id, body: "Check her other directorships" });
+  await fetch(`${base}${comments}/${done.id}`, { method: "PATCH", body: JSON.stringify({ resolved: true }),
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } });
   return c;
 }
 
@@ -68,6 +75,17 @@ async function auditCaseTable(page, label, caseId) {
   results[`${label}:case-table`] = await audit(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `${label}:case-table is wider than the screen by ${overflow}px`);
+  // Comments on the selection (1.235.0): open the panel, with a thread, a reply and a resolved thread.
+  if ((await page.locator(".case-comments-toggle").getAttribute("aria-expanded")) !== "true") {
+    await page.locator(".case-comments-toggle").click();
+  }
+  await page.waitForSelector(".comment-thread.resolved");
+  await page.getByRole("button", { name: "Reply" }).first().click();
+  await page.waitForSelector("textarea[id^='reply-']");
+  results[`${label}:case-comments`] = await audit(page);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(wide <= 0, `${label}:case-comments is wider than the screen by ${wide}px`);
+  await page.getByRole("button", { name: "Cancel" }).click();
   // The other linked views (1.234.0), each with the shared filter bar and the selection.
   for (const [tab, ready] of [["chart", "#chart-side h3"], ["map", "#case-map"], ["timeline", "[data-mode=timeline] .tl-entry"]]) {
     await page.locator(`[data-case-tab="${tab}"]`).click();
@@ -80,6 +98,14 @@ async function auditCaseTable(page, label, caseId) {
   await page.keyboard.press("Enter");
   await page.waitForSelector(".tl-entry.selected");
   results[`${label}:case-timeline-selected`] = await audit(page);
+  // The activity feed and the inbox (1.235.0)
+  await page.locator('[data-case-tab="activity"]').click();
+  await page.waitForSelector(".activity-entry");
+  results[`${label}:case-activity`] = await audit(page);
+  await page.locator("#btn-inbox").click();
+  await page.waitForSelector("#inbox-panel:not([hidden]) .inbox");
+  results[`${label}:inbox`] = await audit(page);
+  await page.keyboard.press("Escape");
 }
 
 const results = {};
