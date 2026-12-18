@@ -59,7 +59,9 @@ def test_navigation_pages_and_titles_agree():
     views = re.findall(r'"([a-z]+)"', re.search(r"const VIEWS = \[([^\]]*)\]", main).group(1))
     nav = set(re.findall(r'class="nav-item"[^>]*data-view="([a-z]+)"', html))
     sections = set(re.findall(r'<section id="view-([a-z]+)"', html))
-    titles = set(re.findall(r"\b([a-z]+): (?:t\()?\"", re.search(r"const VIEW_TITLES = \{(.*?)\};", main, re.S).group(1)))
+    titles = set(
+        re.findall(r"\b([a-z]+): (?:t\()?\"", re.search(r"const VIEW_TITLES = \{(.*?)\};", main, re.S).group(1))
+    )
     assert set(views) == nav == sections, (set(views) ^ nav, set(views) ^ sections)
     assert set(views) <= titles, set(views) - titles  # every page names itself in the tab and top bar
     # phones show at most four everyday tabs (plus "More"); the rest live in the sheet
