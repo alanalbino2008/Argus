@@ -58,8 +58,10 @@ def argus_server(tmp_path):
     env = {**os.environ, "ARGUS_DATABASE_URL": f"sqlite+aiosqlite:///{tmp_path / 'a11y.db'}",
            "ARGUS_BOOTSTRAP_ADMIN_KEY": KEY, "ARGUS_MONITORS_ENABLED": "false",
            "ARGUS_EXPOSURE_MONITORING_ENABLED": "false", "ARGUS_RANSOMWARE_FEED_URL": ""}  # fmt: skip
+    # Its log goes to a file: a pipe nobody reads fills after 64 KB and then every log line blocks the server.
+    log = (tmp_path / "argus.log").open("wb")
     proc = subprocess.Popen([sys.executable, "-c", BOOT, str(port)], cwd=ROOT, env=env,  # noqa: S603
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)  # fmt: skip
+                            stdout=log, stderr=subprocess.STDOUT)  # fmt: skip
     base = f"http://127.0.0.1:{port}"
     try:
         deadline = time.monotonic() + 60
@@ -70,13 +72,20 @@ def argus_server(tmp_path):
             except OSError:
                 pass
             if time.monotonic() > deadline or proc.poll() is not None:
-                raise RuntimeError("Argus did not start:\n" + (proc.stdout.read().decode() if proc.stdout else ""))
+                log.flush()
+                output = (tmp_path / "argus.log").read_text(errors="replace")[-5000:]
+                raise RuntimeError("Argus did not start:\n" + output)
             time.sleep(0.3)
         assert _request(f"{base}/api/demo", "POST") in (200, 201)  # pages with real content, not just empty states
         yield base
     finally:
         proc.terminate()
-        proc.wait(timeout=10)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # a long poll still open: don't leave it running
+            proc.kill()
+            proc.wait(timeout=10)
+        log.close()
 
 
 def test_every_page_meets_wcag_22_aa(argus_server):

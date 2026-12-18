@@ -19,6 +19,12 @@
 - API: `/api/report-templates`, `/api/cases/{id}/reports`.
 - The accessibility check covers the report studio (80 views, WCAG 2.2 AA).
 
+### Fixed
+- CI's accessibility test froze the Argus it started: its log went to a pipe nobody read, and once 64 KB of log
+  lines filled it (sooner since 1.235.0's live updates), every request waited. The log now goes to a file, and a
+  server still holding a long poll at the end is stopped. 1.235.0, 1.236.0 and 1.237.0 failed that check for this
+  reason alone and were not released separately: they ship in this release.
+
 ## [1.237.0] — Competing hypotheses
 
 ### Added
