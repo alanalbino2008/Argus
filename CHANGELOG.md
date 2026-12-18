@@ -18,8 +18,15 @@
 - The accessibility check covers Review, with a request to decide open, on a desktop, in dark mode, on a phone and in
   Arabic (99 views, WCAG 2.2 AA).
 
+### Changed
+
+- On a computer, **People** moves from the side rail to **More** (next to Attack paths), so the rail stays at eight
+  pages with Review added. The **U** key still opens it.
+
 ### Fixed
 
+- 1.239.0 ships inside this release: its own commit failed a test that read the page titles as plain text,
+  and 1.239.0 made them translated. The test now reads both forms and still checks every page has a title.
 - A key-expiry test could fail on a slow machine: the server's own hourly expiry loop sometimes ran after the test had made its keys and sent the warning first. The test now runs with that loop switched off.
 - CI's test jobs may now run for 45 minutes rather than 30: a slow runner stopped the PostgreSQL job after every test had passed.
 

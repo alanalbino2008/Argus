@@ -7,7 +7,9 @@ go ahead, a lookalike domain has just gone live, or the AI analyst has proposed 
 ## Where it is
 
 **Review** is in the navigation, with the number waiting on it. On a phone it is one of the four tabs at the bottom
-(Overview, Cases, Review, Monitor); **Exposure** moved to **More** to make room. The key **V** opens it on a
+(Overview, Cases, Review, Monitor); **Exposure** moved to **More** to make room. On a computer it joins the
+side rail, and **People** moved to **More** so the rail stays at eight pages (it sits there with **Attack paths**,
+the other page about one investigation; the key **U** still opens it). The key **V** opens Review on a
 keyboard. The count refreshes every two minutes while Argus is open, and when you come back to the tab.
 
 ## What it lists
