@@ -103,7 +103,10 @@ def test_a_maximum_lifetime_policy(make_client):
     assert refused.status_code == 422 and "30 days" in refused.json()["detail"]
 
 
-def test_the_report_and_the_expiry_warning(client):
+def test_the_report_and_the_expiry_warning(make_client):
+    # The server's own hourly expiry loop is off here: on a slow machine its first run could come after
+    # the keys below exist and send the warning before the test asks for it.
+    client = make_client(monitors_enabled="false")
     soon = _key(client, expires_in_days=3)
     forever = _key(client)
     long_ago = datetime.now(UTC) - timedelta(days=120)
