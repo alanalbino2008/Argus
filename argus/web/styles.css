@@ -1590,3 +1590,44 @@ a.why:hover { text-decoration: underline; }
 .board-dropped summary { cursor: pointer; font-weight: 600; }
 .board-dropped .board-cards { margin-top: 10px; }
 .board-form-row input[type="date"] { width: auto; flex: 0 0 auto; }
+
+/* competing hypotheses (1.237.0) */
+.ach { display: grid; gap: 10px; margin-top: 8px; }
+.ach > .card-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.ach-question > summary, .ach-new > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ach-question-title { font-weight: 600; overflow-wrap: anywhere; }
+.ach-body { display: grid; gap: 10px; margin-top: 10px; }
+.ach-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; }
+.ach-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius); }
+.ach-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ach-matrix { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 13px; }
+.ach-matrix th, .ach-matrix td { border-bottom: 1px solid var(--border); padding: 6px 8px; vertical-align: top; text-align: start; }
+.ach-matrix thead th { background: var(--surface-2); font-weight: 600; min-width: 110px; }
+.ach-matrix thead th .pill { margin-inline-start: 6px; }
+.ach-matrix .ach-evidence-head { min-width: 200px; }
+.ach-matrix .ach-weight-head { min-width: 150px; }
+.ach-answer { overflow-wrap: anywhere; }
+.ach-evidence { font-weight: 500; overflow-wrap: anywhere; }
+.ach-evidence > span:first-child { display: block; }
+.ach-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; font-weight: 400; }
+.ach-weight { white-space: nowrap; }
+.ach-weight select + select { margin-inline-start: 4px; }
+.ach-cell { text-align: center; }
+.ach-cell select { min-width: 56px; }
+.ach-r-I select, .ach-r-II select { border-color: var(--sev-high); }
+.ach-r-II select { box-shadow: inset 0 0 0 1px var(--sev-high); }
+.ach-r-C select, .ach-r-CC select { border-color: var(--ok); }
+.ach-matrix tfoot th, .ach-matrix tfoot td { background: var(--surface-2); font-weight: 600; }
+.ach-matrix .ach-lead { box-shadow: inset 0 -2px 0 var(--ok); }
+.ach-add { display: grid; gap: 10px; padding-top: 4px; border-top: 1px dashed var(--border); }
+.ach-note { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+.ach-note.warn { background: color-mix(in srgb, var(--sev-high) 14%, transparent); color: var(--sev-high-text); }
+.ach-matrix th[scope="row"].ach-evidence { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); }
+.ach-matrix thead .ach-evidence-head { position: sticky; inset-inline-start: 0; z-index: 2; }
+@media (max-width: 600px) {
+  .ach-matrix .ach-evidence-head { min-width: 140px; }
+  .ach-matrix .ach-weight-head { min-width: 96px; }
+  .ach-weight select { display: block; }
+  .ach-weight select + select { margin: 4px 0 0; }
+}
+.ach-conclusion { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

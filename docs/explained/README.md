@@ -230,3 +230,4 @@ designed that way, and how it was tested. Newest last.
 | 229 | [Linked case views: one selection and one filter](229-linked-case-views.md) |
 | 230 | [Working together on a case: who's here, comments, @mentions and the activity feed](230-working-together-on-a-case.md) |
 | 231 | [The case board: leads and tasks as cards](231-the-case-board.md) |
+| 232 | [Competing hypotheses: weighing the possible answers to a question](232-competing-hypotheses.md) |

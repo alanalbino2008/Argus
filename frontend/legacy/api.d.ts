@@ -7,3 +7,9 @@ export const api: {
   put<T = unknown>(path: string, body?: unknown): Promise<T>;
   del<T = unknown>(path: string): Promise<T>;
 };
+export class ApiError extends Error {
+  status: number;
+  /** The structured body of an error that has one (for example a 409 with the current version). */
+  detail?: unknown;
+  constructor(status: number, message: string);
+}

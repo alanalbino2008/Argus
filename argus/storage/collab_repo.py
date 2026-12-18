@@ -53,6 +53,9 @@ ACTIVITY: dict[str, str] = {
     "case.task_update": "edited a card on the board",
     "case.task_move": "moved a card on the board",
     "case.task_delete": "removed a card from the board",
+    "case.question_update": "changed a question's answers or evidence",
+    "case.question_conclude": "concluded a question",
+    "case.question_delete": "removed a question",
 }
 
 

@@ -8,12 +8,13 @@ or a piece of evidence), which the board shows and the linked views can select.
 from __future__ import annotations
 
 import secrets
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
-from argus.storage.db import CaseTaskRow, Database
+from argus.storage.db import CaseQuestionRow, CaseTaskRow, Database
 
 KINDS = ("lead", "task")
 STATUSES = ("todo", "doing", "done", "dropped")
@@ -43,6 +44,27 @@ def _task(row: CaseTaskRow) -> dict[str, Any]:
 
 class BoardLimit(ValueError):
     pass
+
+
+class StaleQuestion(Exception):
+    """Someone else saved the question since it was read: the caller gets theirs to merge with."""
+
+    def __init__(self, current: dict[str, Any]):
+        super().__init__("Someone else changed this question since you opened it")
+        self.current = current
+
+
+MAX_QUESTIONS = 50  # per case
+SAVE_ATTEMPTS = 8  # a cell rating that keeps losing the race to other saves gives up after this many tries
+
+
+def _question(row: CaseQuestionRow) -> dict[str, Any]:
+    data = row.data or {}
+    return {"id": row.id, "case_id": row.case_id, "question": row.question,
+            "hypotheses": list(data.get("hypotheses") or []), "evidence": list(data.get("evidence") or []),
+            "ratings": dict(data.get("ratings") or {}), "status": row.status, "conclusion": row.conclusion,
+            "version": row.version, "created_by": row.created_by, "created_at": _iso(row.created_at),
+            "updated_by": row.updated_by, "updated_at": _iso(row.updated_at)}  # fmt: skip
 
 
 class BoardRepository:
@@ -127,7 +149,87 @@ class BoardRepository:
         return out
 
     async def version(self, case_id: str) -> str:
+        """Changes when any card or question of the case does (the live poll's ``board_version``)."""
         async with self.db.session() as s:
             count, latest = (await s.execute(select(func.count(), func.max(CaseTaskRow.updated_at))
                                              .where(CaseTaskRow.case_id == case_id))).one()  # fmt: skip
-        return f"{count}:{_iso(latest) or ''}"
+            q_count, q_latest = (await s.execute(select(func.count(), func.max(CaseQuestionRow.updated_at))
+                                                 .where(CaseQuestionRow.case_id == case_id))).one()  # fmt: skip
+        return f"{count}:{_iso(latest) or ''}|{q_count}:{_iso(q_latest) or ''}"
+
+    # ------------------------------------------------------------------ competing hypotheses (1.237.0)
+    async def questions(self, case_id: str) -> list[dict[str, Any]]:
+        async with self.db.session() as s:
+            rows = (await s.scalars(select(CaseQuestionRow).where(CaseQuestionRow.case_id == case_id)
+                                    .order_by(CaseQuestionRow.created_at))).all()  # fmt: skip
+        return [_question(r) for r in rows]
+
+    async def question(self, question_id: str, case_id: str) -> dict[str, Any] | None:
+        async with self.db.session() as s:
+            row = await s.get(CaseQuestionRow, question_id)
+        return _question(row) if row is not None and row.case_id == case_id else None
+
+    async def add_question(self, *, workspace_id: str, case_id: str, question: str, data: dict[str, Any],
+                           by: str) -> dict[str, Any]:  # fmt: skip
+        moment = _now()
+        async with self.db.session() as s, s.begin():
+            count = await s.scalar(select(func.count()).select_from(CaseQuestionRow)
+                                   .where(CaseQuestionRow.case_id == case_id))  # fmt: skip
+            if (count or 0) >= MAX_QUESTIONS:
+                raise BoardLimit(f"A case holds at most {MAX_QUESTIONS} questions")
+            row = CaseQuestionRow(id=f"qn_{secrets.token_hex(8)}", workspace_id=workspace_id, case_id=case_id,
+                                  question=question[:500], data=data, status="open", conclusion="", version=1,
+                                  created_by=by[:128], created_at=moment, updated_by=by[:128], updated_at=moment)  # fmt: skip
+            s.add(row)
+            out = _question(row)
+        await self._changed(case_id)
+        return out
+
+    async def save_question(self, question_id: str, case_id: str, *, version: int | None, by: str,
+                            change: Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, Any] | None:  # fmt: skip
+        """Save a change to a question. ``change`` gets the question as it is now and returns the fields to set
+        (``data``, ``question``, ``status``, ``conclusion``). With a ``version``, the change must have been made to
+        that version: :class:`StaleQuestion` if someone saved since. Without one (rating single cells), it applies
+        to whatever is there now.
+
+        The write only lands if the version is still the one read (compare and swap), so two saves at the same
+        moment never lose one another, on SQLite (which has no row locks) as on PostgreSQL. A save that loses the
+        race reads again and re-applies its change."""
+        for _ in range(SAVE_ATTEMPTS):
+            async with self.db.session() as s, s.begin():
+                row = await s.get(CaseQuestionRow, question_id)
+                if row is None or row.case_id != case_id:
+                    return None
+                now = _question(row)
+                if version is not None and row.version != version:
+                    raise StaleQuestion(now)
+                changes = {k: v for k, v in change(now).items() if k in ("data", "question", "status", "conclusion")}
+                moment = _now()
+                done = await s.execute(update(CaseQuestionRow)
+                                       .where(CaseQuestionRow.id == question_id, CaseQuestionRow.version == row.version)
+                                       .values(**changes, version=row.version + 1, updated_by=by[:128],
+                                               updated_at=moment)
+                                       .execution_options(synchronize_session=False))  # fmt: skip
+                if getattr(done, "rowcount", 0) == 1:
+                    data = changes.get("data", {k: now[k] for k in ("hypotheses", "evidence", "ratings")})
+                    out = {**now, **{k: v for k, v in changes.items() if k != "data"}, **data,
+                           "version": row.version + 1, "updated_by": by[:128], "updated_at": _iso(moment)}  # fmt: skip
+                    break
+            if version is not None:  # someone saved between the read and the write: theirs is the version now
+                current = await self.question(question_id, case_id)
+                if current is None:
+                    return None
+                raise StaleQuestion(current)
+        else:
+            raise StaleQuestion(await self.question(question_id, case_id) or {})
+        await self._changed(case_id)
+        return out
+
+    async def delete_question(self, question_id: str, case_id: str) -> bool:
+        async with self.db.session() as s, s.begin():
+            row = await s.get(CaseQuestionRow, question_id)
+            if row is None or row.case_id != case_id:
+                return False
+            await s.delete(row)
+        await self._changed(case_id)
+        return True

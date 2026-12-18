@@ -23,10 +23,11 @@ from pydantic import BaseModel, Field
 
 from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, audit, in_workspace, throttle
+from argus.intel import ach
 from argus.security.auth import Role
 from argus.security.ratelimit import SlidingWindowLimiter
 from argus.storage.board_repo import MAX_BODY as MAX_TASK_BODY
-from argus.storage.board_repo import MAX_TASKS, MAX_TITLE, BoardLimit
+from argus.storage.board_repo import MAX_TASKS, MAX_TITLE, BoardLimit, StaleQuestion
 from argus.storage.collab_repo import MAX_BODY, MAX_MENTIONS, CommentLimit
 
 router = APIRouter(prefix="/api", tags=["collaboration"])
@@ -282,6 +283,9 @@ async def case_activity(case_id: str, request: Request, ws: WorkspaceContext = V
                  "text": "captured evidence: " + (cap.get("title") or cap.get("url") or "a file")[:120],
                  "ref": {"type": "capture", "id": cap["id"]}}
                 for cap in await repo.captures(case_id))  # fmt: skip
+    feed.extend({"id": f"question:{q['id']}", "at": q["created_at"], "who": q["created_by"], "kind": "question",
+                 "text": f"asked a question to weigh: “{q['question'][:120]}”"}
+                for q in await request.app.state.board.questions(case_id))  # fmt: skip
     feed.extend({"id": f"task:{t['id']}", "at": t["created_at"], "who": t["created_by"], "kind": "task",
                  "text": f"added a {t['kind']} to the board: “{t['title'][:120]}”"}
                 for t in await request.app.state.board.tasks(case_id))  # fmt: skip
@@ -496,3 +500,173 @@ async def remove_task(case_id: str, task_id: str, request: Request, ws: Workspac
         raise HTTPException(status_code=404, detail="Card not found")
     await _collab(request).forget(task_id)
     await audit(request, ws.principal, "case.task_delete", case_id, details={"task": task_id})
+
+
+# ------------------------------------------------------------------------------- competing hypotheses (1.237.0)
+Level = Literal["high", "medium", "low"]
+Rating = Literal["CC", "C", "N", "I", "II", "NA"]
+MAX_QUESTION = 500
+
+
+class HypothesisIn(BaseModel):
+    id: str = Field(..., min_length=1, max_length=16)
+    text: str = Field(..., max_length=ach.MAX_TEXT)
+
+
+class EvidenceRef(BaseModel):
+    type: Literal["item", "capture"]
+    id: str = Field(..., min_length=1, max_length=64)
+
+
+class EvidenceIn(BaseModel):
+    id: str = Field(..., min_length=1, max_length=16)
+    text: str = Field(..., max_length=ach.MAX_TEXT)
+    credibility: Level = "medium"
+    relevance: Level = "medium"
+    ref: EvidenceRef | None = None
+
+
+class QuestionIn(BaseModel):
+    question: str = Field(..., max_length=MAX_QUESTION)
+    hypotheses: list[HypothesisIn] = Field(default_factory=list, max_length=ach.MAX_HYPOTHESES)
+    evidence: list[EvidenceIn] = Field(default_factory=list, max_length=ach.MAX_EVIDENCE)
+
+
+class QuestionEdit(BaseModel):
+    version: int | None = Field(None, ge=1)  # needed for anything but ``cells``
+    question: str | None = Field(None, max_length=MAX_QUESTION)
+    hypotheses: list[HypothesisIn] | None = Field(None, max_length=ach.MAX_HYPOTHESES)
+    evidence: list[EvidenceIn] | None = Field(None, max_length=ach.MAX_EVIDENCE)
+    ratings: dict[str, Rating] | None = Field(None, max_length=ach.MAX_HYPOTHESES * ach.MAX_EVIDENCE)
+    cells: dict[str, Rating] | None = Field(None, max_length=200)  # single cells, merged into what is there now
+    status: Literal["open", "concluded"] | None = None
+    conclusion: str | None = Field(None, max_length=MAX_TASK_BODY)
+
+
+def _with_analysis(question: dict[str, Any]) -> dict[str, Any]:
+    return {**question, "analysis": ach.analyse(question)}
+
+
+def _question_text(value: str) -> str:
+    text = " ".join(value.split())
+    if not text:
+        raise HTTPException(status_code=422, detail="Write the question first")
+    return text
+
+
+async def _check_refs(request: Request, case: dict[str, Any], evidence: list[EvidenceIn],
+                      known: list[dict[str, Any]]) -> None:  # fmt: skip
+    """Evidence that points at something in the case must point at something that is there. Pointers already saved
+    are left alone, so removing an item does not lock its question."""
+    saved = {(e["ref"]["type"], e["ref"]["id"]) for e in known if e.get("ref")}
+    for e in evidence:
+        if e.ref is not None and (e.ref.type, e.ref.id) not in saved:
+            await _target(request, case, e.ref.type, e.ref.id)
+
+
+def _matrix(data: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return ach.clean(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/cases/{case_id}/questions")
+async def case_questions(case_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """The questions weighed in the case, each with its matrix and what the matrix shows."""
+    case = await _case(request, ws, case_id)
+    return {"questions": [_with_analysis(q) for q in await _board(request).questions(case_id)],
+            "names": _names(await _people(request, ws, case)), "can_write": ws.role.rank >= Role.ANALYST.rank}  # fmt: skip
+
+
+@router.get("/cases/{case_id}/questions/{question_id}")
+async def case_question(case_id: str, question_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    await _case(request, ws, case_id)
+    question = await _board(request).question(question_id, case_id)
+    if question is None:
+        raise HTTPException(status_code=404, detail="Question not found")
+    return _with_analysis(question)
+
+
+@router.post("/cases/{case_id}/questions", status_code=201)
+async def add_question(case_id: str, body: QuestionIn, request: Request, ws: WorkspaceContext = ANALYST):
+    case = await _case(request, ws, case_id)
+    await _check_refs(request, case, body.evidence, [])
+    data = _matrix({"hypotheses": [h.model_dump() for h in body.hypotheses],
+                    "evidence": [e.model_dump() for e in body.evidence], "ratings": {}})  # fmt: skip
+    try:
+        question = await _board(request).add_question(workspace_id=ws.id, case_id=case_id, by=ws.principal.name,
+                                                      question=_question_text(body.question), data=data)  # fmt: skip
+    except BoardLimit as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await audit(request, ws.principal, "case.question_add", case_id, details={"question": question["id"]})
+    return _with_analysis(question)
+
+
+@router.patch("/cases/{case_id}/questions/{question_id}")
+async def change_question(case_id: str, question_id: str, body: QuestionEdit, request: Request,
+                          ws: WorkspaceContext = ANALYST):  # fmt: skip
+    """Change a question. Rating single cells (``cells``) applies to the question as it is now, so two people can
+    rate at once. Anything else names the ``version`` it was made to; if someone saved since, the answer is 409
+    with the question as it is now, to merge with."""
+    case = await _case(request, ws, case_id)
+    sent = body.model_dump(exclude_unset=True, exclude={"version", "cells"})
+    sent = {k: v for k, v in sent.items() if v is not None}
+    if not sent and not body.cells:
+        raise HTTPException(status_code=422, detail="Nothing to change")
+    if sent and body.version is None:
+        raise HTTPException(status_code=422, detail="Say which version of the question you changed")
+    current = await _board(request).question(question_id, case_id)
+    if current is None:
+        raise HTTPException(status_code=404, detail="Question not found")
+    if body.evidence is not None:
+        await _check_refs(request, case, body.evidence, current["evidence"])
+    text = _question_text(body.question) if body.question is not None else None
+
+    def change(now: dict[str, Any]) -> dict[str, Any]:
+        matrix = {"hypotheses": now["hypotheses"], "evidence": now["evidence"], "ratings": dict(now["ratings"])}
+        if body.hypotheses is not None:
+            matrix["hypotheses"] = [h.model_dump() for h in body.hypotheses]
+        if body.evidence is not None:
+            matrix["evidence"] = [e.model_dump(exclude_none=True) for e in body.evidence]
+        if body.ratings is not None:
+            matrix["ratings"] = dict(body.ratings)
+        if body.cells:
+            matrix["ratings"].update(body.cells)
+            for key, value in body.cells.items():
+                if value == "NA":
+                    matrix["ratings"].pop(key, None)
+        out: dict[str, Any] = {"data": _matrix(matrix)}
+        if text is not None:
+            out["question"] = text
+        if body.status is not None:
+            out["status"] = body.status
+        if body.conclusion is not None:
+            out["conclusion"] = body.conclusion.strip()
+        return out
+
+    try:
+        question = await _board(request).save_question(question_id, case_id, version=body.version if sent else None,
+                                                       by=ws.principal.name, change=change)  # fmt: skip
+    except StaleQuestion as exc:
+        raise HTTPException(status_code=409, detail={"message": str(exc),
+                                                     "current": _with_analysis(exc.current)}) from exc  # fmt: skip
+    if question is None:
+        raise HTTPException(status_code=404, detail="Question not found")
+    if body.status == "concluded" and current["status"] != "concluded":
+        await audit(request, ws.principal, "case.question_conclude", case_id, details={"question": question_id})
+    elif sent:
+        await audit(request, ws.principal, "case.question_update", case_id,
+                    details={"question": question_id, "fields": sorted(sent)})  # fmt: skip
+    if body.cells:  # in the audit trail, but not the activity feed: a matrix is rated many cells at a time
+        await audit(request, ws.principal, "case.question_rate", case_id,
+                    details={"question": question_id, "cells": len(body.cells)})  # fmt: skip
+    return _with_analysis(question)
+
+
+@router.delete("/cases/{case_id}/questions/{question_id}", status_code=204)
+async def remove_question(case_id: str, question_id: str, request: Request, ws: WorkspaceContext = ANALYST):
+    await _case(request, ws, case_id)
+    if not await _board(request).delete_question(question_id, case_id):
+        raise HTTPException(status_code=404, detail="Question not found")
+    await audit(request, ws.principal, "case.question_delete", case_id, details={"question": question_id})

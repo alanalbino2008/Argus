@@ -40,8 +40,8 @@ async function settle(page) {
 
 /** A small case to open: the case tabs written in TypeScript are audited with real rows in them. */
 async function seedCase() {
-  const call = async (path, body) => {
-    const res = await fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body),
+  const call = async (path, body, method = "POST") => {
+    const res = await fetch(`${base}${path}`, { method, body: JSON.stringify(body),
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } });
     if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
     return res.json();
@@ -67,6 +67,14 @@ async function seedCase() {
   await call(board, { kind: "lead", title: "Her other directorships", status: "doing", target_type: "item", target_id: mara.id });
   await call(board, { title: "Capture the register page", status: "done" });
   await call(board, { kind: "lead", title: "A second lease", status: "dropped" });
+  // Competing hypotheses (1.237.0): a question with a rated matrix, one row that tells nothing apart
+  const q = await call(`/api/cases/${c.id}/questions`, {
+    question: "Who controls the shell company?",
+    hypotheses: [{ id: "h1", text: "Mara herself" }, { id: "h2", text: "A nominee for someone else" }, { id: "h3", text: "Her former partner" }],
+    evidence: [{ id: "e1", text: "She signs every filing", credibility: "high", ref: { type: "item", id: mara.id } },
+      { id: "e2", text: "The registered office is a formation agent", relevance: "low" }],
+  });
+  await call(`/api/cases/${c.id}/questions/${q.id}`, { cells: { "e1:h1": "CC", "e1:h2": "C", "e1:h3": "II", "e2:h1": "N", "e2:h2": "N", "e2:h3": "N" } }, "PATCH");
   return c;
 }
 
@@ -108,6 +116,8 @@ async function auditCaseTable(page, label, caseId) {
   await page.locator('[data-case-tab="board"]').click();
   await page.waitForSelector(".board-columns .board-card");
   await page.locator(".board-dropped summary").click();
+  await page.locator(".ach-question summary").first().click();
+  await page.waitForSelector(".ach-matrix");
   results[`${label}:case-board`] = await audit(page);
   const boardWide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(boardWide <= 0, `${label}:case-board is wider than the screen by ${boardWide}px`);

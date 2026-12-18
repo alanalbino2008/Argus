@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.237.0] — Competing hypotheses
+
+### Added
+- **Questions to weigh** on the case Board: a question, its possible answers (up to 12) and the evidence (up to 200),
+  each piece with a credibility and a relevance, in a matrix where each cell rates how the evidence bears on the
+  answer (CC, C, N, I, II), following Heuer's analysis of competing hypotheses.
+- The matrix ranks the answers by the weighted evidence **against** each, fewest first; shows the evidence for each
+  without ranking by it; marks evidence that **doesn't tell the answers apart**; and names the evidence **the leading
+  answer rests on** (whose removal would change the leader).
+- Evidence can be about something in the case, selected in the linked views; **Conclude** records the conclusion and
+  freezes the matrix.
+- Two people can rate cells at once and both ratings are kept; changes to the answers, evidence or conclusion are
+  made to a version, and a stale one is refused (409) with the current question, so nothing is silently overwritten.
+- API: `/api/cases/{id}/questions`; the live poll's `board_version` covers questions too; the activity feed lists
+  questions asked, changed, concluded and removed.
+- The accessibility check covers the matrix (77 views, WCAG 2.2 AA).
+
 ## [1.236.0] — The case board
 
 ### Added

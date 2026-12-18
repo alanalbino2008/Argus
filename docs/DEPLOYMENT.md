@@ -549,6 +549,9 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Competing hypotheses (1.237.0).** Migration `0071` adds the `case_questions` table; it runs at start-up as usual.
+Nothing to set.
+
 **The case board (1.236.0).** Migration `0070` adds the `case_tasks` table; it runs at start-up as usual. Nothing
 to set.
 

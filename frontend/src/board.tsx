@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   BOARD_EVENT, COLUMNS, STATUS_NAMES, type Status, type Task, columnsOf, dropIndex, dueState, today,
 } from "./boardcore";
+import { Questions } from "./ach";
 import { Icon, rowsOf } from "./casetable";
 import type { Person } from "./collabcore";
 import { INBOX_EVENT, initials } from "./collabcore";
@@ -247,6 +248,7 @@ export function CaseBoard({ c }: { c: Case }) {
           </ol>
         </details>
       )}
+      <Questions c={c} rows={rows} about={about} />
     </div>
   );
 }

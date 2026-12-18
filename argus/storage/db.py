@@ -1057,6 +1057,28 @@ class CaseTaskRow(Base):
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class CaseQuestionRow(Base):
+    """A question weighed by analysis of competing hypotheses (1.237.0): its possible answers, the evidence, and
+    how each piece of evidence bears on each answer (``data``). ``version`` goes up with every save, so two people
+    editing at once can't overwrite each other unseen."""
+
+    __tablename__ = "case_questions"
+    __table_args__ = (Index("ix_case_questions_case", "case_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
+    question: Mapped[str] = mapped_column(EncryptedText(500, label="case_questions.question"))
+    data: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="case_questions.data"))
+    status: Mapped[str] = mapped_column(String(12))  # open | concluded
+    conclusion: Mapped[str] = mapped_column(EncryptedLongText(label="case_questions.conclusion"))
+    version: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PlaybookRunRow(Base):
     """One run of a playbook in a case: its steps as they ran, and what stood out."""
 
