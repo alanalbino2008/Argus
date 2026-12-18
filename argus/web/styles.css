@@ -1703,3 +1703,29 @@ a.why:hover { text-decoration: underline; }
 html[lang="ar"] * { letter-spacing: 0 !important; }
 /* Names and text the analyst typed keep their own direction inside a right-to-left page (and the other way). */
 :is(.comment-body, .board-card-title, .board-card-body, .studio-doc, .activity-excerpt, .inbox-excerpt, .ach-question-title) { unicode-bidi: plaintext; }
+
+/* ------------------------------------------------------------------ review (1.240.0): made for a phone */
+.nav-count { background: var(--accent); color: var(--accent-text); }
+.review-page { max-width: 760px; }
+.review-section { margin-block-end: 24px; }
+.review-section h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-block: 0 10px; }
+.review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.review-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.review-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.review-card-head .pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.review-what { font-weight: 600; margin-block: 10px 4px; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.review-why { margin-block: 6px; color: var(--text-2); overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.review-flags { margin-block: 8px; padding-inline-start: 18px; color: var(--text-2); font-size: 13px; }
+.review-check { display: flex; gap: 10px; align-items: flex-start; margin-block: 10px; font-size: 14px; }
+.review-check input { width: 22px; height: 22px; flex: none; margin: 0; }
+.review-confirm { margin-block-start: 10px; display: flex; flex-direction: column; gap: 6px; }
+.review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 12px; }
+/* Thumbs on glass: every decision is a full-size target (WCAG 2.5.8 asks 24px; a phone wants 44). */
+.review-actions .btn { min-height: 44px; padding-inline: 16px; }
+@media (max-width: 760px) {
+  .review-card { padding: 14px; }
+  .review-actions .btn { flex: 1 1 calc(50% - 8px); justify-content: center; }
+}
+/* A link inside a line of text is underlined: colour alone can't tell it apart (WCAG 1.4.1). */
+.review-card p a { text-decoration: underline; text-underline-offset: 2px; }
+.review-card .pill { text-transform: none; }

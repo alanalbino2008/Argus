@@ -1,128 +1,124 @@
-"""A second analyst's review before a consequential finding is relied on (1.166.0)."""
+"""Review (1.240.0): what is waiting for each person, in one list: approvals, alerts and AI-planned steps."""
 
 from __future__ import annotations
 
 import pytest
 
-from argus.intel import review as R
-from tests.test_disconfirm import KNOWN, cand, data
-from tests.test_subjects import create
-
-ACME = {**KNOWN, "employer": "Acme", "emails": ["jane@example.org"]}
+from tests.test_collaboration import _case, _user
 
 
-def linkedin(**extra):
-    c = cand("c2", "https://linkedin.com/in/janedoe", status="confirmed", display_name="Jane Doe", location="Leeds",
-             company="Acme", headline="Chief nurse at Acme")  # fmt: skip
-    return {**c, "decided_by": "alice", "decided_ref": R.ref("alice-key"), "note": "Same employer and town", **extra}
+@pytest.fixture
+def client(make_client):
+    return make_client(monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false")
 
 
-def test_what_makes_a_finding_consequential():
-    shown = cand("c1", "https://github.com/jdoe", display_name="Jane Doe", bio="jane@example.org")
-    assert R.consequential(shown, data(shown, known=ACME), "Jane Doe") == []  # a known email: shown to be theirs
-    li = linkedin(conflict=["a different year of birth"], challenge={"namesakes": 4})
-    li["introduced_field"] = "profiles"
-    keys = [r["key"] for r in R.consequential(li, data(li, known=ACME), "Jane Doe")]
-    assert keys == ["searched_from", "conflict", "namesakes", "not_shown"]
-    email = cand("c3", "jd@example.net", kind="email")
-    assert R.consequential(email, data(email, known=ACME), "Jane Doe")[0]["key"] == "contact"
-    assert R.start(shown, data(shown, known=ACME), "Jane Doe", by="Argus", at="t") is None
-    assert R.start(shown, data(shown, known=ACME), "Jane Doe", by="Argus", at="t", review_all=True)["reasons"][0][
-        "key"] == "policy"  # fmt: skip
+@pytest.fixture
+def people(client):
+    return {
+        "ada": _user(client, "ada@example.org", "admin", name="Ada Min"),
+        "bob": _user(client, "bob@example.org", "admin", name="Bob Admin"),
+        "ana": _user(client, "ana@example.org", name="Ana Lyst"),
+        "out": _user(client, "out@example.org", name="Out Sider"),
+        "vic": _user(client, "vic@example.org", "viewer", name="Vic Ewer"),
+    }
 
 
-def test_four_eyes_blind_first_and_a_third_analyst_settles_a_dispute():
-    li = linkedin()
-    d = data(li, known=ACME)
-    li["review"] = R.start(li, d, "Jane Doe", by="Argus", at="t0")
-    alice, bob, carol = R.ref("alice-key"), R.ref("bob-key"), R.ref("carol-key")
-    with pytest.raises(R.ReviewError, match="a second analyst has to review it") as err:
-        R.record(li, "theirs", "It fits what we know.", who=alice, name="alice", at="t1")
-    assert err.value.status == 403
-    seen = R.packet(li, d, "Jane Doe", who=bob, name="bob")
-    assert seen["blind"] and seen["can_review"] and "first" not in seen and "reviews" not in seen
-    assert "Same employer" not in str(seen)  # the first analyst's reasons are not shown before the verdict
-    with pytest.raises(R.ReviewError, match="Say why"):
-        R.record(li, "not_theirs", "no", who=bob, name="bob", at="t1")
-    assert R.record(li, "cannot_tell", "Only the name, town and employer: a namesake fits.", who=bob, name="bob",
-                    at="t1")["state"] == "disputed"  # fmt: skip
-    assert not R.relied_on(li)
-    with pytest.raises(R.ReviewError, match="already reviewed"):
-        R.record(li, "theirs", "On reflection it fits.", who=bob, name="bob", at="t2")
-    after = R.packet(li, d, "Jane Doe", who=bob, name="bob")
-    assert not after["blind"] and after["first"]["note"] == "Same employer and town"
-    assert R.record(li, "theirs", "The 2019 staff page names one Jane Doe.", who=carol, name="carol",
-                    at="t3")["state"] == "upheld"  # fmt: skip
-    assert R.relied_on(li) and [r["round"] for r in li["review"]["reviews"]] == ["second", "third"]
-    with pytest.raises(R.ReviewError, match="settled"):
-        R.record(li, "theirs", "Agree with the others.", who=R.ref("dan-key"), name="dan", at="t4")
+def _review(client, who) -> dict:
+    res = client.get("/api/review", headers=who["h"])
+    assert res.status_code == 200, res.text
+    return res.json()
 
 
-def test_a_review_notes_when_the_evidence_changed_after_it():
-    li = linkedin()
-    li["review"] = R.start(li, data(li, known=ACME), "Jane Doe", by="Argus", at="t0")
-    R.record(li, "theirs", "The staff page settles it.", who=R.ref("bob-key"), name="bob", at="t1")
-    assert R.summary(li)["state"] == "agreed" and not R.changed(li)
-    li["hypotheses"] = {"evidence": [{"id": "hx_1"}]}
-    assert R.summary(li)["changed"]
-    again = R.ask(li, "new evidence", by="carol", at="t2")
-    assert again["state"] == "pending" and again["history"][0]["state"] == "agreed"
+def _alert(client, severity: str, headline: str) -> dict:
+    return client.portal.call(lambda: client.app.state.monitors.create_alert(
+        monitor_id=None, investigation_id="", previous_investigation_id="", target="acme.example", severity=severity,
+        headline=headline, summary={"brand_watch": {"findings": [{"display": "acme-login.example"}]}},
+        workspace_id="ws_default", notify=False))  # fmt: skip
 
 
-def team(c):
-    def key(name, role):
-        r = c.post("/api/keys", json={"name": name, "role": role})
-        assert r.status_code == 201, r.text
-        return {"Authorization": f"Bearer {r.json()['key']}"}
+def test_approvals_wait_for_another_administrator(client, people):
+    ada, bob, ana = people["ada"], people["bob"], people["ana"]
+    assert client.put("/api/approval-policy", json={"actions": ["case.delete"]}, headers=ada["h"]).status_code == 200
+    case = _case(client, bob)
+    asked = client.delete(f"/api/cases/{case['id']}", headers=bob["h"])
+    assert asked.status_code == 202, asked.text
 
-    return {"alice": key("alice", "analyst"), "bob": key("bob", "analyst"), "carol": key("carol", "analyst"),
-            "vic": key("vic", "viewer")}  # fmt: skip
+    assert _review(client, ada)["counts"]["alerts"] == 0  # the "approval needed" alert is the request below
+    mine = _review(client, bob)
+    assert mine["approvals"] == [] and [a["action"] for a in mine["waiting"]] == ["case.delete"]  # not his to decide
+    theirs = _review(client, ada)
+    assert theirs["can"]["decide"] and [a["action"] for a in theirs["approvals"]] == ["case.delete"]
+    assert theirs["counts"]["approvals"] == 1 and theirs["waiting"] == []
+    analyst = _review(client, ana)
+    assert not analyst["can"]["decide"] and analyst["approvals"] == []  # only an administrator decides
 
-
-def test_second_review_through_the_api(make_client):
-    c = make_client(monitors_enabled="false")
-    p = team(c)
-    case_id = c.post("/api/cases", json={"title": "Fraud", "purpose": "Romance fraud report R-17", "confirmed": True},
-                     headers=p["alice"]).json()["id"]  # fmt: skip
-    sid = create(c, case_id, known={"names": ["Jane Doe"], "city": "Leeds", "employer": "Acme"}).json()["id"]
-    open_ = {**linkedin(), "status": "open", "score": 60}
-    for k in ("decided_by", "decided_ref", "note"):
-        open_.pop(k)
-    c.portal.call(c.app.state.subjects.change, sid, lambda row, d: d["candidates"].update({"c2": open_}))
-    base = f"/api/cases/{case_id}/subjects/{sid}/candidates/c2"
-    confirmed = c.post(f"{base}/confirm", json={"capture": False, "note": "Same employer and town"},
-                       headers=p["alice"])  # fmt: skip
-    assert confirmed.status_code == 200, confirmed.text
-    found = next(x for x in confirmed.json()["candidates"] if x["id"] == "c2")
-    assert found["review"]["state"] == "pending" and "decided_ref" in found
-    queue = c.get(f"/api/cases/{case_id}/reviews", headers=p["bob"]).json()
-    assert queue["awaiting"] == 1 and queue["yours"] == 1 and queue["reviews"][0]["marked_by"] == "alice"
-    assert queue["reviews"][0]["label"] == "https://linkedin.com/in/janedoe"
-    assert queue["reviews"][0]["state_label"] == "Awaiting a second analyst"
-    assert c.get(f"/api/cases/{case_id}/reviews", headers=p["alice"]).json()["yours"] == 0
-    own = c.post(f"{base}/review", json={"verdict": "theirs", "reasons": "I am sure it is hers."}, headers=p["alice"])
-    assert own.status_code == 403
-    blind = c.get(f"{base}/review", headers=p["bob"]).json()
-    assert blind["blind"] and "first" not in blind
-    viewer = c.get(f"{base}/review", headers=p["vic"]).json()
-    assert not viewer["can_review"] and viewer["why_not"] == "Reviewing needs analyst access."
+    # Decided from the review, the request leaves both lists; the requester can then go ahead.
+    approval = theirs["approvals"][0]
     assert (
-        c.post(f"{base}/review", json={"verdict": "theirs", "reasons": "x" * 20}, headers=p["vic"]).status_code == 403
+        client.post(f"/api/approvals/{approval['id']}/approve", json={"note": "ok"}, headers=ada["h"]).status_code
+        == 200
     )
-    r = c.post(f"{base}/review", json={"verdict": "not_theirs", "reasons": "Another Jane Doe is the Acme chief nurse."},
-               headers=p["bob"])  # fmt: skip
-    assert r.status_code == 200, r.text
-    assert r.json()["state"] == "disputed" and r.json()["first"]["note"] == "Same employer and town"
-    items = c.get(f"/api/cases/{case_id}").json()["items"]
-    note = next(i for i in items if i["id"] == r.json()["item_id"])
-    assert note["title"].startswith("Second review:") and "It is not theirs" in note["body"]
-    report = c.get(f"/api/cases/{case_id}/report.html").text
-    assert "Disputed or overturned on review (1)" in report and "Disputed: awaiting a third analyst" in report
-    third = c.post(f"{base}/review", json={"verdict": "theirs", "reasons": "The register entry gives her role."},
-                   headers=p["carol"]).json()  # fmt: skip
-    assert third["state"] == "upheld" and [v["round"] for v in third["reviews"]] == ["second", "third"]
-    entity = next(i for i in c.get(f"/api/cases/{case_id}").json()["items"] if i["id"] == found["decision_id"])
-    assert entity["data"]["attributes"]["review"] == "upheld"
-    assert "Upheld by a third analyst" in c.get(f"/api/cases/{case_id}/report.html").text
-    assert c.post(f"{base}/review/ask", json={}, headers=p["bob"]).json()["state"] == "pending"
-    assert c.post(f"{base}/review/ask", json={}, headers=p["bob"]).status_code == 409
+    assert _review(client, ada)["approvals"] == [] and _review(client, bob)["waiting"] == []
+
+
+def test_alerts_are_yours_or_nobodys_most_severe_first(client, people):
+    ana = people["ana"]
+    low = _alert(client, "low", "A quiet change")
+    critical = _alert(client, "critical", "Lookalike domain live")
+    taken = _alert(client, "high", "Someone else has this")
+    client.portal.call(lambda: client.app.state.monitors.update_alert(taken["id"], workspace_id="ws_default", by="x",
+                                                                      assignee="out@example.org"))  # fmt: skip
+
+    review = _review(client, ana)
+    assert [a["id"] for a in review["alerts"]] == [critical["id"], low["id"]]
+    card = review["alerts"][0]
+    assert card["detail"] == "acme-login.example" and "summary" not in card  # one line, not the raw summary
+
+    # Take it: still in the list (now yours); resolve it: gone.
+    url = f"/api/alerts/{critical['id']}"
+    assert client.patch(url, json={"assignee": "me", "status": "investigating"}, headers=ana["h"]).status_code == 200
+    assert critical["id"] in [a["id"] for a in _review(client, ana)["alerts"]]
+    assert critical["id"] not in [a["id"] for a in _review(client, people["out"])["alerts"]]  # it's Ana's now
+    assert client.patch(url, json={"status": "resolved"}, headers=ana["h"]).status_code == 200
+    assert [a["id"] for a in _review(client, ana)["alerts"]] == [low["id"]]
+
+    viewer = _review(client, people["vic"])
+    assert not viewer["can"]["triage"] and [a["id"] for a in viewer["alerts"]] == [low["id"]]  # sees, can't act
+
+
+def test_planned_steps_wait_in_open_cases_you_can_open(client, people):
+    ana, out = people["ana"], people["out"]
+    case = _case(client, ana, restricted=True)
+    steps = [
+        {"n": 0, "tool": "domain", "name": "Domain footprint", "target": "acme.example", "status": "proposed",
+         "why": "The charity's site", "people_data": False, "paid": [], "needs_approval": False},
+        {"n": 1, "tool": "person", "name": "Person search", "target": "Jane Roe", "status": "proposed",
+         "people_data": True, "paid": ["People Data Labs"], "needs_approval": True},
+        {"n": 2, "tool": "domain", "name": "Domain footprint", "target": "other.example", "status": "dismissed"},
+        {"n": 3, "tool": "domain", "name": "Domain footprint", "target": "nowhere.example", "status": "blocked"},
+    ]  # fmt: skip
+    plan = client.portal.call(lambda: client.app.state.case_plans.create(
+        workspace_id="ws_default", case_id=case["id"], goal="Who runs it?", by=ana["email"], data={"steps": steps}))  # fmt: skip
+
+    review = _review(client, ana)
+    assert [(s["n"], s["target"]) for s in review["steps"]] == [(0, "acme.example"), (1, "Jane Roe")]
+    person = review["steps"][1]
+    assert person["people_data"] and person["needs_approval"] and person["paid"] == ["People Data Labs"]
+    assert person["case_title"] == case["title"] and person["case_purpose"] == case["purpose"]
+    assert person["plan_id"] == plan["id"]
+    assert _review(client, out)["steps"] == []  # a restricted case they can't open
+    assert _review(client, people["vic"])["steps"] == []  # a viewer runs nothing
+
+    # Leave one out from the review: it goes; a closed case's steps wait for it to reopen.
+    dismissed = client.post(f"/api/cases/{case['id']}/plans/{plan['id']}/steps/0/dismiss", headers=ana["h"])
+    assert dismissed.status_code == 200, dismissed.text
+    assert [s["n"] for s in _review(client, ana)["steps"]] == [1]
+    assert client.patch(f"/api/cases/{case['id']}", json={"status": "closed"}, headers=ana["h"]).status_code == 200
+    review = _review(client, ana)
+    assert review["steps"] == [] and review["counts"]["total"] == 0
+
+
+def test_nothing_waiting_and_counts(client, people):
+    review = _review(client, people["ana"])
+    assert review["counts"] == {"approvals": 0, "waiting": 0, "alerts": 0, "steps": 0, "total": 0}
+    assert review["you"] == "ana@example.org"

@@ -132,6 +132,13 @@ class CasePlanRepository:
                                     .order_by(CasePlanRow.created_at.desc()).limit(limit))).all()  # fmt: skip
         return [_plan(r) for r in rows]
 
+    async def recent(self, workspace_id: str, limit: int = 200) -> list[dict[str, Any]]:
+        """The workspace's latest plans, newest first (1.240.0: the steps still waiting for an investigator)."""
+        async with self.db.session() as s:
+            rows = (await s.scalars(select(CasePlanRow).where(CasePlanRow.workspace_id == workspace_id)
+                                    .order_by(CasePlanRow.created_at.desc()).limit(limit))).all()  # fmt: skip
+        return [_plan(r) for r in rows]
+
     async def update_step(self, plan_id: str, index: int, expect: str, **changes: Any) -> dict[str, Any] | None:
         """Change step ``index`` if its status is still ``expect`` (so two clicks can't run it twice); returns the
         step as changed, or None if it had changed already."""

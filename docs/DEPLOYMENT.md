@@ -549,6 +549,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Review (1.240.0).** No migration and nothing to set. The new **Review** page reads what already exists
+(approvals, alerts, AI-planned steps); on phones it takes Exposure's place in the bottom bar, and Exposure is under
+**More**.
+
 **Languages and right to left (1.239.0).** No migration and nothing to set. The translations ship in the package
 (`argus/web/locales/*.json`, served at `/static/locales/`); each analyst chooses a language in Settings, in their own
 browser. A reverse proxy or CDN that caches `/static/` should treat the locale files like the other static files.

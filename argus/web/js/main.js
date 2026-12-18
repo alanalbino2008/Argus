@@ -20,6 +20,7 @@ import { initExecutive, refresh as refreshExecutive } from "./views/executive.js
 import { initCompliance, refresh as refreshCompliance } from "./views/compliance.js";
 import { initCases, refresh as refreshCases, showCase } from "./views/cases.js";
 import { initInbox, updateInbox } from "./app/collab.js";
+import { initReview, refreshReview } from "./app/review.js";
 import { initMonitoring, refresh as refreshMonitoring } from "./views/monitoring.js";
 import { initOverview } from "./views/overview.js";
 import { initPaths } from "./views/paths.js";
@@ -34,13 +35,13 @@ import { needsOnboarding, runOnboarding } from "./onboarding.js";
 import { openDialog as openCaseDialog } from "./views/cases.js";
 import { t, translateTree } from "./app/i18n.js";
 
-const VIEWS = ["executive", "cases", "overview", "graph", "paths", "people", "monitoring", "suppliers", "exposure", "ransomware", "remediation", "compliance", "ratings", "history", "business", "settings"];
+const VIEWS = ["executive", "cases", "review", "overview", "graph", "paths", "people", "monitoring", "suppliers", "exposure", "ransomware", "remediation", "compliance", "ratings", "history", "business", "settings"];
 let currentView = null;
 let pollTimer = null;
 const VIEW_TITLES = {
   executive: t("Executive overview"), cases: t("Cases"), overview: t("Overview"), graph: t("Graph"), paths: t("Attack paths"),
   people: t("People"), history: t("History"), monitoring: t("Monitoring"), exposure: t("Exposure"), ransomware: t("Ransomware"),
-  suppliers: t("Supplier risk"), remediation: t("Fixes"), compliance: t("Compliance"), ratings: t("Security ratings"),
+  suppliers: t("Supplier risk"), remediation: t("Fixes"), review: t("Review"), compliance: t("Compliance"), ratings: t("Security ratings"),
   business: t("Business"), settings: t("Settings"),
 };
 const INVESTIGATION_VIEWS = new Set(["overview", "graph", "paths", "people"]);
@@ -84,6 +85,7 @@ function route() {
   if (view === "exposure") refreshExposure();
   if (view === "ransomware") refreshRansomware();
   if (view === "remediation") refreshRemediation();
+  if (view === "review") refreshReview();
   if (view === "executive") refreshExecutive();
   if (view === "compliance") refreshCompliance();
   if (view === "cases") refreshCases();
@@ -240,7 +242,7 @@ function setupShortcuts() {
     }
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
     if (typing || e.metaKey || e.ctrlKey || e.altKey || signingIn() || $(".modal-root.open")) return;
-    const map = { x: "executive", k: "cases", o: "overview", g: "graph", p: "paths", u: "people", m: "monitoring", s: "suppliers", e: "exposure", a: "ransomware", w: "remediation", c: "compliance", r: "ratings", h: "history" };
+    const map = { x: "executive", k: "cases", v: "review", o: "overview", g: "graph", p: "paths", u: "people", m: "monitoring", s: "suppliers", e: "exposure", a: "ransomware", w: "remediation", c: "compliance", r: "ratings", h: "history" };
     if (map[e.key]) go(map[e.key]);
     else if (e.key === "n") { e.preventDefault(); actions.newInvestigation(); }
     else if (e.key === "/") { e.preventDefault(); go("graph"); setTimeout(() => $("#graph-search").focus(), 120); }
@@ -487,7 +489,7 @@ async function boot() {
   $("[data-open-palette]").setAttribute("aria-label", `${t("Search…")} ${SHORTCUT}. ${t("Search pages, investigations and cases")}`);
   initPalette({
     go, actions, titles: VIEW_TITLES, showCase,
-    hints: { executive: "X", cases: "K", overview: "O", graph: "G", paths: "P", people: "U", monitoring: "M", suppliers: "S",
+    hints: { executive: "X", cases: "K", review: "V", overview: "O", graph: "G", paths: "P", people: "U", monitoring: "M", suppliers: "S",
              exposure: "E", ransomware: "A", remediation: "W", compliance: "C", ratings: "R", history: "H" },
     canEdit: () => ["analyst", "admin"].includes(state.workspace?.role),
   });
@@ -505,6 +507,7 @@ async function boot() {
   initExposure($("#view-exposure"));
   initRansomware($("#view-ransomware"));
   initRemediation($("#view-remediation"));
+  initReview($("#view-review"), (id) => { go("cases"); showCase(id); });
   initExecutive($("#view-executive"));
   initCompliance($("#view-compliance"));
   initCases($("#view-cases"), actions);

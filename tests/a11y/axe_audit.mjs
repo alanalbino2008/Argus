@@ -14,7 +14,7 @@ const require = createRequire(`${process.cwd()}/`);
 const { chromium } = require("playwright");
 const AXE = readFileSync(process.env.ARGUS_AXE_JS || require.resolve("axe-core/axe.min.js"), "utf8");
 const [base, key] = process.argv.slice(2);
-const VIEWS = ["executive", "cases", "overview", "graph", "paths", "people", "monitoring", "suppliers", "exposure",
+const VIEWS = ["executive", "cases", "review", "overview", "graph", "paths", "people", "monitoring", "suppliers", "exposure",
   "ransomware", "remediation", "compliance", "ratings", "history", "settings"];
 const CONTEXTS = [
   ["desktop-light", { viewport: { width: 1440, height: 900 } }],
@@ -87,6 +87,12 @@ async function seedCase() {
     { id: "f1", type: "finding", ref: { type: "item", id: mara.id }, text: "Signs every filing." },
     { id: "f2", type: "finding", ref: { type: "question", id: q.id } }, ...rep.blocks.slice(2)] }, "PATCH");
   await call(`/api/cases/${c.id}/questions/${q.id}`, { cells: { "e1:h1": "CC", "e1:h2": "C", "e1:h3": "II", "e2:h1": "N", "e2:h2": "N", "e2:h3": "N" } }, "PATCH");
+  // Something to review (1.240.0): a second administrator asks to delete a spare case, which this workspace protects.
+  const second = await call("/api/keys", { name: "Second administrator", role: "admin" });
+  await call("/api/approval-policy", { actions: ["case.delete"] }, "PUT");
+  const spare = await call("/api/cases", { title: "Spare case", purpose: "Asked to be deleted", confirmed: true });
+  const asked = await fetch(`${base}/api/cases/${spare.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${second.key}` } });
+  assert.equal(asked.status, 202, "deleting the spare case waits for an approval");
   return c;
 }
 
@@ -168,6 +174,11 @@ try {
     for (const view of VIEWS) {
       await page.goto(`${base}/#/${view}`);
       await settle(page);
+      if (view === "review") {
+        await page.waitForSelector('[data-review="approval"]'); // the request to decide, with its buttons
+        await page.locator('[data-review="approval"] .btn.primary').first().click(); // "Approve…" asks once more
+        await page.waitForSelector(".review-confirm textarea");
+      }
       results[`${label}:${view}`] = await audit(page);
       // Every page fits the screen: wide tables scroll inside their own keyboard-reachable region instead.
       const layout = await page.evaluate(() => ({
@@ -228,7 +239,7 @@ try {
       assert.deepEqual([state.lang, state.dir], ["ar", "rtl"], `${label}:${name} is not right to left`);
       assert.ok(state.overflow <= 0, `${label}:${name} is wider than the screen by ${state.overflow}px`);
     };
-    for (const view of ["overview", "cases", "settings"]) {
+    for (const view of ["overview", "cases", "review", "settings"]) {
       await page.goto(`${base}/#/${view}`);
       await settle(page);
       await check(view);

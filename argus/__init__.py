@@ -5,5 +5,5 @@ Argus delivers rapid cross-platform reconnaissance, recursive infrastructure
 mapping, and interactive link analysis.
 """
 
-__version__ = "1.239.0"
+__version__ = "1.240.0"
 __author__ = "Argus Intelligence"

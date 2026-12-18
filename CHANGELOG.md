@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.240.0] — Review on a phone
+
+### Added
+- **Review**: everything waiting for you in one list, made for a phone. **Approvals** other people asked for (for
+  administrators), with the reason, who asked and when it expires; **alerts** still open that are yours or nobody's,
+  most severe first; and **steps the AI analyst planned** in open cases you can open, with what each involves.
+- Thumb-sized decisions on each card: approve or reject (always confirmed once more, with an optional note); take,
+  acknowledge, resolve or mark an alert a false positive; run or leave out a planned step, confirming first that a
+  search on a person is necessary and proportionate to the case's purpose.
+- Your own requests waiting for someone else are listed too; the "Approval needed" alert isn't repeated beside the
+  request it announces.
+- The number waiting shows on **Review** in the navigation; on phones Review is a bottom tab (Exposure moved to
+  **More**); **V** opens it.
+- API: `GET /api/review`. Each action uses the endpoint it always did, with the same role, case-access, two-person
+  and audit rules.
+- The accessibility check covers Review, with a request to decide open, on a desktop, in dark mode, on a phone and in
+  Arabic (99 views, WCAG 2.2 AA).
+
 ## [1.239.0] — Languages and right to left
 
 ### Added

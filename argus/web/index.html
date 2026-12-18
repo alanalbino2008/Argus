@@ -25,13 +25,14 @@
       <div class="nav-group" role="presentation"><span>Investigate</span></div>
       <button class="nav-item" data-view="overview" data-core data-primary title="Overview (O)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-overview"/></svg>Overview</button>
       <button class="nav-item" data-view="cases" data-core data-primary title="Cases &amp; evidence (K)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-report"/></svg>Cases</button>
+      <button class="nav-item" data-view="review" data-core data-primary title="Review: approvals, alerts and planned steps (V)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-alert"/></svg>Review<span class="nav-dot nav-count" id="review-count" hidden></span></button>
       <button class="nav-item" data-view="graph" data-core title="Graph (G)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-graph"/></svg>Graph</button>
       <button class="nav-item" data-view="paths" title="Attack paths (P)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-paths"/></svg>Paths<span class="nav-dot" id="paths-dot" hidden></span></button>
       <button class="nav-item" data-view="people" data-core title="People (U)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-persona"/></svg>People</button>
       <button class="nav-item" data-view="history" title="History (H)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-history"/></svg>History</button>
       <div class="nav-group" role="presentation"><span>Monitoring</span></div>
       <button class="nav-item" data-view="monitoring" data-core data-primary title="Monitoring (M)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-bell"/></svg>Monitor<span class="nav-dot" id="alerts-dot" hidden></span></button>
-      <button class="nav-item" data-view="exposure" data-core data-primary title="Breach &amp; dark-web exposure (E)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-breach"/></svg>Exposure</button>
+      <button class="nav-item" data-view="exposure" data-core title="Breach &amp; dark-web exposure (E)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-breach"/></svg>Exposure</button>
       <button class="nav-item" data-view="ransomware" title="Ransomware intelligence (A)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-ransom"/></svg>Ransomware</button>
       <button class="nav-item" data-view="suppliers" title="Supplier risk (S)"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-organization"/></svg>Suppliers</button>
       <div class="nav-group" role="presentation"><span>Risk &amp; compliance</span></div>
@@ -137,6 +138,7 @@
       <section id="view-exposure" class="view" aria-label="Breach and dark-web exposure"></section>
       <section id="view-ransomware" class="view" aria-label="Ransomware intelligence"></section>
       <section id="view-remediation" class="view" aria-label="Remediation"></section>
+      <section id="view-review" class="view" aria-label="Review"></section>
       <section id="view-executive" class="view" aria-label="Executive overview"></section>
       <section id="view-compliance" class="view" aria-label="Compliance mapping"></section>
       <section id="view-cases" class="view" aria-label="Cases and evidence"></section>

@@ -129,6 +129,7 @@ from argus.api.remediation_routes import router as remediation_router
 from argus.api.report_routes import router as report_router
 from argus.api.research_routes import router as research_router
 from argus.api.retention_routes import router as retention_router
+from argus.api.review_routes import router as review_router
 from argus.api.scheduler import SCHEDULER, MonitorScheduler
 from argus.api.scim_routes import register_errors as register_scim_errors
 from argus.api.scim_routes import router as scim_router
@@ -920,6 +921,7 @@ async def _approval_required(request: Request, exc: ApprovalRequired) -> JSONRes
 app.include_router(case_report_router)
 app.include_router(playbook_router)
 app.include_router(planner_router)
+app.include_router(review_router)
 app.include_router(subject_router)
 app.include_router(import_router)
 app.include_router(vault_router)
