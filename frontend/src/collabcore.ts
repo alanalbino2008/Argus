@@ -3,6 +3,9 @@
 
 import type { Ref } from "./selection";
 
+/** Something may have changed what is unread: the bell looks again. */
+export const INBOX_EVENT = "argus:inbox";
+
 export interface Target { type: "case" | "item" | "capture"; id: string }
 
 export interface Comment {
@@ -28,6 +31,7 @@ export interface LiveState {
   viewers: Viewer[];
   case_version: string;
   comments_version: string;
+  board_version: string;
   signature: string;
 }
 
@@ -36,7 +40,7 @@ export interface Activity {
   at: string | null;
   who: string;
   name: string;
-  kind: "action" | "item" | "capture" | "comment";
+  kind: "action" | "item" | "capture" | "comment" | "task";
   text: string;
   excerpt?: string;
   ref?: Target;
@@ -44,7 +48,7 @@ export interface Activity {
 
 export interface Notification {
   id: string;
-  kind: "mention" | "reply";
+  kind: "mention" | "reply" | "assigned";
   case_id: string;
   case_title: string;
   comment_id: string;
@@ -108,7 +112,7 @@ export function insertMention(text: string, caret: number, name: string): { text
 }
 
 const TAB_NAMES: Record<string, string> = {
-  overview: "Overview", timeline: "Timeline", chart: "Link chart", map: "Map", table: "Table", activity: "Activity",
+  overview: "Overview", timeline: "Timeline", chart: "Link chart", map: "Map", table: "Table", board: "Board", activity: "Activity",
   people: "People", data: "Data", playbooks: "Playbooks", analyst: "AI analyst",
 };
 

@@ -50,6 +50,9 @@ ACTIVITY: dict[str, str] = {
     "case.geocode": "placed items on the map",
     "case.import_people": "imported people",
     "case.close_unready": "closed the case before it was ready",
+    "case.task_update": "edited a card on the board",
+    "case.task_move": "moved a card on the board",
+    "case.task_delete": "removed a card from the board",
 }
 
 
@@ -214,6 +217,19 @@ class CollaborationRepository:
         return f"{count}:{_iso(latest) or ''}"
 
     # ------------------------------------------------------------------ notifications
+    async def notify(self, *, workspace_id: str, recipient: str, kind: str, case_id: str, about: str, actor: str,
+                     text: str) -> None:  # fmt: skip
+        """One notification for one person (``about`` is the comment or the card it points at)."""
+        async with self.db.session() as s, s.begin():
+            s.add(UserNotificationRow(id=f"nt_{secrets.token_hex(8)}", workspace_id=workspace_id,
+                                      recipient=recipient[:128], kind=kind, case_id=case_id, comment_id=about,
+                                      actor=actor[:128], excerpt=excerpt(text), created_at=_now()))  # fmt: skip
+
+    async def forget(self, about: str) -> None:
+        """Drop the notifications that point at a comment or card that is gone."""
+        async with self.db.session() as s, s.begin():
+            await s.execute(delete(UserNotificationRow).where(UserNotificationRow.comment_id == about))
+
     async def inbox(
         self, workspace_id: str, who: str, *, limit: int = 50, unread: bool = False
     ) -> list[dict[str, Any]]:
@@ -234,8 +250,8 @@ class CollaborationRepository:
                 UserNotificationRow.read_at.is_(None)).limit(500))).all())  # fmt: skip
 
     async def mark_read(self, workspace_id: str, who: str, ids: list[str] | None = None,
-                        case_id: str | None = None) -> int:  # fmt: skip
-        """Mark this person's notifications read: the ones given, those of one case, or all of them."""
+                        case_id: str | None = None, kinds: tuple[str, ...] = ()) -> int:  # fmt: skip
+        """Mark this person's notifications read: the ones given, those of one case (of some kinds), or all."""
         stmt = update(UserNotificationRow).where(UserNotificationRow.workspace_id == workspace_id,
                                                  UserNotificationRow.recipient == who,
                                                  UserNotificationRow.read_at.is_(None))  # fmt: skip
@@ -243,6 +259,8 @@ class CollaborationRepository:
             stmt = stmt.where(UserNotificationRow.id.in_(ids[:200]))
         if case_id is not None:
             stmt = stmt.where(UserNotificationRow.case_id == case_id)
+        if kinds:
+            stmt = stmt.where(UserNotificationRow.kind.in_(kinds))
         async with self.db.session() as s, s.begin():
             result = await s.execute(stmt.values(read_at=_now()))
         return int(getattr(result, "rowcount", 0) or 0)

@@ -549,6 +549,9 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**The case board (1.236.0).** Migration `0070` adds the `case_tasks` table; it runs at start-up as usual. Nothing
+to set.
+
 **Working together on a case (1.235.0).** Migration `0069` adds three tables (comments, notifications, who has a
 case open) and an index on the audit log; it runs at start-up as usual. Each open case page keeps one request open
 for up to 25 seconds (`GET /api/cases/{id}/live`), so a proxy or load balancer in front of Argus must allow a

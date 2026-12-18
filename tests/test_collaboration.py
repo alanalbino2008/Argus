@@ -82,7 +82,9 @@ def test_comments_mentions_replies_and_the_inbox(client, team):
     deeper = client.post(url, headers=ana["h"], json={"parent_id": reply["id"], "body": "Thanks"}).json()
     assert deeper["parent_id"] == first["id"]  # one level of replies
 
-    listed = client.get(url, headers=ben["h"]).json()
+    assert client.get(url, headers=ben["h"]).status_code == 200
+    assert client.get("/api/inbox", headers=ben["h"]).json()["unread"] == 2  # the mention and a reply: loaded, not seen
+    listed = client.get(url, params={"seen": "true"}, headers=ben["h"]).json()
     assert [c["id"] for c in listed["comments"]] == [first["id"], reply["id"], deeper["id"]]
     assert listed["names"]["ana@example.org"] == "Ana Lyst" and listed["can_write"] is True
     assert client.get("/api/inbox", headers=ben["h"]).json()["unread"] == 0  # read by opening the comments
@@ -200,7 +202,8 @@ def test_the_live_poll_answers_as_soon_as_the_case_changes(client, team):
     client.get(live, params={"tab": "table"}, headers=ben["h"])
     state = client.get(live, params={"tab": "table"}, headers=ana["h"]).json()
     params = {"tab": "table", "wait": 20, "case_version": state["case_version"],
-              "comments_version": state["comments_version"], "viewers": state["signature"]}  # fmt: skip
+              "comments_version": state["comments_version"],
+              "board_version": state["board_version"], "viewers": state["signature"]}  # fmt: skip
     out: dict = {}
 
     def poll():

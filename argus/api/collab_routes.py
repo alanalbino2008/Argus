@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -23,6 +25,8 @@ from argus.api.case_routes import _case
 from argus.api.deps import WorkspaceContext, audit, in_workspace, throttle
 from argus.security.auth import Role
 from argus.security.ratelimit import SlidingWindowLimiter
+from argus.storage.board_repo import MAX_BODY as MAX_TASK_BODY
+from argus.storage.board_repo import MAX_TASKS, MAX_TITLE, BoardLimit
 from argus.storage.collab_repo import MAX_BODY, MAX_MENTIONS, CommentLimit
 
 router = APIRouter(prefix="/api", tags=["collaboration"])
@@ -30,7 +34,7 @@ VIEWER = Depends(in_workspace(Role.VIEWER))
 ANALYST = Depends(in_workspace(Role.ANALYST))
 
 LIVE_WAIT = 25.0
-TABS = {"overview", "timeline", "chart", "map", "table", "activity", "evidence", "people", "report", "other"}
+TABS = {"overview", "timeline", "chart", "map", "table", "board", "activity", "people", "data", "playbooks", "analyst"}
 _comment_limiter = SlidingWindowLimiter(limit=30, window=60, name="case_comments")  # per person per minute
 
 
@@ -116,11 +120,13 @@ async def case_people(case_id: str, request: Request, ws: WorkspaceContext = VIE
 
 
 @router.get("/cases/{case_id}/comments")
-async def list_comments(case_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+async def list_comments(case_id: str, request: Request, ws: WorkspaceContext = VIEWER, seen: bool = False):
+    """The case's comments. ``seen``: the caller has them on screen, so their mentions and replies are read."""
     case = await _case(request, ws, case_id)
     collab = _collab(request)
     people = await _people(request, ws, case)
-    await collab.mark_read(ws.id, ws.principal.name, case_id=case_id)
+    if seen:
+        await collab.mark_read(ws.id, ws.principal.name, case_id=case_id, kinds=("mention", "reply"))
     return {"comments": await collab.comments(case_id), "names": _names(people),
             "version": await collab.comments_version(case_id), "you": ws.principal.name,
             "can_write": ws.role.rank >= Role.ANALYST.rank, "is_admin": ws.role == Role.ADMIN}  # fmt: skip
@@ -217,7 +223,8 @@ async def _live_state(request: Request, ws: WorkspaceContext, case_id: str) -> d
     viewers = [{**v, "name": people.get(v["who"], v["who"]), "you": v["who"] == ws.principal.name}
                for v in await collab.viewers(case_id)]  # fmt: skip
     return {"viewers": viewers, "case_version": case.get("updated_at") or "",
-            "comments_version": await collab.comments_version(case_id)}  # fmt: skip
+            "comments_version": await collab.comments_version(case_id),
+            "board_version": await request.app.state.board.version(case_id)}  # fmt: skip
 
 
 @router.get("/cases/{case_id}/live")
@@ -225,6 +232,7 @@ async def case_live(case_id: str, request: Request, ws: WorkspaceContext = VIEWE
                     tab: str = Query("overview", max_length=16), wait: float = Query(0, ge=0, le=LIVE_WAIT),
                     case_version: str = Query("", max_length=64),
                     comments_version: str = Query("", max_length=64),
+                    board_version: str = Query("", max_length=64),
                     viewers: str = Query("", max_length=2000)):  # fmt: skip
     """Say you have the case open and hear when it changes. Pass back the versions (and the viewers' signature)
     you were last given: the answer comes as soon as any of them differs, or after ``wait`` seconds."""
@@ -235,7 +243,7 @@ async def case_live(case_id: str, request: Request, ws: WorkspaceContext = VIEWE
 
     def same(s: dict[str, Any]) -> bool:
         return (s["case_version"] == case_version and s["comments_version"] == comments_version
-                and _signature(s["viewers"]) == viewers)  # fmt: skip
+                and s["board_version"] == board_version and _signature(s["viewers"]) == viewers)  # fmt: skip
 
     deadline = asyncio.get_running_loop().time() + wait
     while same(state) and (left := deadline - asyncio.get_running_loop().time()) > 0:
@@ -274,6 +282,9 @@ async def case_activity(case_id: str, request: Request, ws: WorkspaceContext = V
                  "text": "captured evidence: " + (cap.get("title") or cap.get("url") or "a file")[:120],
                  "ref": {"type": "capture", "id": cap["id"]}}
                 for cap in await repo.captures(case_id))  # fmt: skip
+    feed.extend({"id": f"task:{t['id']}", "at": t["created_at"], "who": t["created_by"], "kind": "task",
+                 "text": f"added a {t['kind']} to the board: “{t['title'][:120]}”"}
+                for t in await request.app.state.board.tasks(case_id))  # fmt: skip
     for c in await collab.comments(case_id):
         target = c["target"]
         on = "the case" if target["type"] == "case" else (
@@ -342,3 +353,146 @@ async def inbox(request: Request, ws: WorkspaceContext = VIEWER, unread: bool = 
 async def inbox_read(body: InboxRead, request: Request, ws: WorkspaceContext = VIEWER):
     marked = await _collab(request).mark_read(ws.id, ws.principal.name, ids=body.ids, case_id=body.case_id)
     return {"marked": marked}
+
+
+# ------------------------------------------------------------------------------------------------ the board (1.236.0)
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+STATUS_WORDS = {"todo": "To do", "doing": "In progress", "done": "Done", "dropped": "Dropped"}
+
+
+def _due(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        if not _DATE.match(value):
+            raise ValueError
+        date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Give the date as YYYY-MM-DD") from exc
+    return value
+
+
+async def _assignee(request: Request, ws: WorkspaceContext, case: dict[str, Any], who: str | None) -> str | None:
+    if not who:
+        return None
+    if who not in _names(await _people(request, ws, case)):
+        raise HTTPException(status_code=422, detail="Give the card to someone who can open this case")
+    return who
+
+
+class TaskIn(BaseModel):
+    kind: Literal["lead", "task"] = "task"
+    title: str = Field(..., max_length=MAX_TITLE)
+    body: str = Field("", max_length=MAX_TASK_BODY)
+    assignee: str | None = Field(None, max_length=128)
+    due_on: str | None = Field(None, max_length=10)
+    status: Literal["todo", "doing", "done", "dropped"] = "todo"
+    target_type: Literal["item", "capture"] | None = None
+    target_id: str | None = Field(None, max_length=64)
+
+
+class TaskEdit(BaseModel):
+    kind: Literal["lead", "task"] | None = None
+    title: str | None = Field(None, max_length=MAX_TITLE)
+    body: str | None = Field(None, max_length=MAX_TASK_BODY)
+    assignee: str | None = Field(None, max_length=128)  # "" takes the card off whoever has it
+    due_on: str | None = Field(None, max_length=10)  # "" clears the date
+    status: Literal["todo", "doing", "done", "dropped"] | None = None
+    index: int | None = Field(None, ge=0, le=MAX_TASKS)
+    target_type: Literal["item", "capture"] | None = None
+    target_id: str | None = Field(None, max_length=64)  # "" says the card is about nothing in particular
+
+
+def _board(request: Request) -> Any:
+    return request.app.state.board
+
+
+async def _assigned(request: Request, ws: WorkspaceContext, case_id: str, task: dict[str, Any]) -> None:
+    if task["assignee"] and task["assignee"] != ws.principal.name:
+        await _collab(request).notify(workspace_id=ws.id, recipient=task["assignee"], kind="assigned", case_id=case_id,
+                                      about=task["id"], actor=ws.principal.name, text=task["title"])  # fmt: skip
+
+
+@router.get("/cases/{case_id}/board")
+async def case_board(case_id: str, request: Request, ws: WorkspaceContext = VIEWER):
+    """The case's leads and tasks, column by column. Looking at the board marks your new cards seen."""
+    case = await _case(request, ws, case_id)
+    await _collab(request).mark_read(ws.id, ws.principal.name, case_id=case_id, kinds=("assigned",))
+    return {"tasks": await _board(request).tasks(case_id), "names": _names(await _people(request, ws, case)),
+            "you": ws.principal.name, "can_write": ws.role.rank >= Role.ANALYST.rank,
+            "version": await _board(request).version(case_id)}  # fmt: skip
+
+
+@router.post("/cases/{case_id}/board", status_code=201)
+async def add_task(case_id: str, body: TaskIn, request: Request, ws: WorkspaceContext = ANALYST):
+    case = await _case(request, ws, case_id)
+    title = " ".join(body.title.split())
+    if not title:
+        raise HTTPException(status_code=422, detail="Give the card a title")
+    target_type = body.target_type if body.target_id else None
+    if target_type:
+        await _target(request, case, target_type, str(body.target_id))
+    try:
+        task = await _board(request).create(
+            workspace_id=ws.id, case_id=case_id, by=ws.principal.name, kind=body.kind, title=title,
+            body=body.body.strip(), assignee=await _assignee(request, ws, case, body.assignee),
+            due_on=_due(body.due_on), target_type=target_type, target_id=body.target_id if target_type else None,
+            status=body.status)  # fmt: skip
+    except BoardLimit as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await _assigned(request, ws, case_id, task)
+    await audit(request, ws.principal, "case.task_add", case_id, details={"task": task["id"], "kind": task["kind"]})
+    return task
+
+
+@router.patch("/cases/{case_id}/board/{task_id}")
+async def change_task(case_id: str, task_id: str, body: TaskEdit, request: Request, ws: WorkspaceContext = ANALYST):
+    """Edit a card, give it to someone, or move it (``status`` and ``index``, its place in that column)."""
+    case = await _case(request, ws, case_id)
+    sent = body.model_dump(exclude_unset=True)
+    changes: dict[str, Any] = {}
+    if "kind" in sent and body.kind:
+        changes["kind"] = body.kind
+    if "title" in sent and body.title is not None:
+        title = " ".join(body.title.split())
+        if not title:
+            raise HTTPException(status_code=422, detail="Give the card a title")
+        changes["title"] = title
+    if "body" in sent and body.body is not None:
+        changes["body"] = body.body.strip()
+    if "assignee" in sent:
+        changes["assignee"] = await _assignee(request, ws, case, body.assignee)
+    if "due_on" in sent:
+        changes["due_on"] = _due(body.due_on)
+    if "target_id" in sent:
+        if body.target_id:
+            kind = body.target_type or "item"
+            await _target(request, case, kind, body.target_id)
+            changes.update(target_type=kind, target_id=body.target_id)
+        else:
+            changes.update(target_type=None, target_id=None)
+    moving = body.status is not None or body.index is not None
+    if not changes and not moving:
+        raise HTTPException(status_code=422, detail="Nothing to change")
+    result = await _board(request).update(task_id, case_id, changes=changes, status=body.status, index=body.index)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Card not found")
+    task, before = result
+    if "assignee" in changes and task["assignee"] != before["assignee"]:
+        await _assigned(request, ws, case_id, task)
+    if changes:
+        await audit(request, ws.principal, "case.task_update", case_id,
+                    details={"task": task_id, "fields": sorted(changes)})  # fmt: skip
+    if task["status"] != before["status"]:
+        await audit(request, ws.principal, "case.task_move", case_id,
+                    details={"task": task_id, "from": before["status"], "to": task["status"]})  # fmt: skip
+    return task
+
+
+@router.delete("/cases/{case_id}/board/{task_id}", status_code=204)
+async def remove_task(case_id: str, task_id: str, request: Request, ws: WorkspaceContext = ANALYST):
+    await _case(request, ws, case_id)
+    if await _board(request).delete(task_id, case_id) is None:
+        raise HTTPException(status_code=404, detail="Card not found")
+    await _collab(request).forget(task_id)
+    await audit(request, ws.principal, "case.task_delete", case_id, details={"task": task_id})

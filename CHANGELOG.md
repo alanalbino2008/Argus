@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.236.0] — The case board
+
+### Added
+- **Board** tab in every case: leads and tasks as cards in **To do**, **In progress** and **Done** (and **Dropped**,
+  folded away), each with who has it, a due date (**Overdue** and **Due today** shown in words) and, optionally, what
+  in the case it is about, which **About …** selects in the linked views.
+- Cards move by dragging, or with **Move to…** from the keyboard; **Take it**; **Only cards given to me**.
+- Giving someone a card puts it in their inbox; the board updates for everyone with it open; the activity feed lists
+  cards added, edited, moved and removed.
+- API: `/api/cases/{id}/board`; `GET /api/cases/{id}/live` answers with a `board_version`.
+- The accessibility check covers the board (77 views, WCAG 2.2 AA).
+
+### Fixed
+- Loading a case's comments marked all of that case's notifications read, even with the Comments panel closed. Now
+  only opening the panel marks its mentions and replies read (`?seen=true`), and looking at the board marks card
+  notifications read.
+- The presence line named the Board, Data, Playbooks and AI analyst tabs "the case".
+
 ## [1.235.0] — Working together on a case
 
 ### Added

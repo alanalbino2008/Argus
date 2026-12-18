@@ -61,6 +61,12 @@ async function seedCase() {
   const done = await call(comments, { target_type: "item", target_id: mara.id, body: "Check her other directorships" });
   await fetch(`${base}${comments}/${done.id}`, { method: "PATCH", body: JSON.stringify({ resolved: true }),
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } });
+  // The board (1.236.0): an overdue task, a lead about Mara in progress, a finished one and a dropped one
+  const board = `/api/cases/${c.id}/board`;
+  await call(board, { title: "Pull the company accounts", body: "Filed accounts for 2019 to 2023", due_on: "2020-01-01" });
+  await call(board, { kind: "lead", title: "Her other directorships", status: "doing", target_type: "item", target_id: mara.id });
+  await call(board, { title: "Capture the register page", status: "done" });
+  await call(board, { kind: "lead", title: "A second lease", status: "dropped" });
   return c;
 }
 
@@ -98,6 +104,13 @@ async function auditCaseTable(page, label, caseId) {
   await page.keyboard.press("Enter");
   await page.waitForSelector(".tl-entry.selected");
   results[`${label}:case-timeline-selected`] = await audit(page);
+  // The board (1.236.0), with the dropped cards shown
+  await page.locator('[data-case-tab="board"]').click();
+  await page.waitForSelector(".board-columns .board-card");
+  await page.locator(".board-dropped summary").click();
+  results[`${label}:case-board`] = await audit(page);
+  const boardWide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(boardWide <= 0, `${label}:case-board is wider than the screen by ${boardWide}px`);
   // The activity feed and the inbox (1.235.0)
   await page.locator('[data-case-tab="activity"]').click();
   await page.waitForSelector(".activity-entry");

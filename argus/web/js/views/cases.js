@@ -7,6 +7,7 @@ import { initCaseViews, renderMap, renderTimeline, teardownMap } from "./casemap
 import { renderTable, teardownTable } from "../app/casetable.js";
 import { mountLinkBar, teardownLinkBar } from "../app/linkbar.js";
 import { mountComments, mountLive, renderActivity, teardownActivity, teardownComments, teardownLive } from "../app/collab.js";
+import { renderBoard, teardownBoard } from "../app/board.js";
 import { TAB_EVENT, current as selection, openCase as openSelectionCase, subscribe as onSelection } from "../app/selection.js";
 import { editDraft, initAnalyst, renderAnalyst } from "./analyst.js";
 import { initPlaybooks, renderPlaybooks } from "./playbooks.js";
@@ -218,7 +219,7 @@ function caseMenu() {
 }
 
 const TABS = [["overview", "Overview", "layout"], ["timeline", "Timeline", "history"], ["chart", "Link chart", "graph"], ["map", "Map", "location"], ["table", "Table", "table"],
-  ["activity", "Activity", "bell"], ["people", "People", "persona"], ["data", "Data", "download"], ["playbooks", "Playbooks", "paths"], ["analyst", "AI analyst", "sparkle"]];
+  ["board", "Board", "check"], ["activity", "Activity", "bell"], ["people", "People", "persona"], ["data", "Data", "download"], ["playbooks", "Playbooks", "paths"], ["analyst", "AI analyst", "sparkle"]];
 const STATUS_TONE = { open: "ok", closed: "", archived: "" };
 // Tabs that share the case's one filter and selection (1.234.0); the Overview marks the selection too.
 const LINKED_TABS = new Set(["timeline", "chart", "map", "table"]);
@@ -304,13 +305,14 @@ function renderCase() {
   if (COMMENT_TABS.has(caseTab)) mountComments($("#case-comments"), c);
   else teardownComments();
   if (caseTab !== "activity") teardownActivity();
+  if (caseTab !== "board") teardownBoard();
   if (caseTab !== "table") teardownTable();
   if (LINKED_TABS.has(caseTab)) mountLinkBar($("#case-linkbar"), c, caseTab);
   else teardownLinkBar();
   if (caseTab === "overview") { teardownMap(); loadThumbs(); markSelected(true); return; }
   const view = $("#case-view");
   if (caseTab !== "map") teardownMap();
-  const render = { timeline: renderTimeline, map: renderMap, table: renderTable, chart: renderChart, activity: renderActivity, people: renderSubjects, data: renderImports, playbooks: renderPlaybooks, analyst: renderAnalyst }[caseTab];
+  const render = { timeline: renderTimeline, map: renderMap, table: renderTable, chart: renderChart, activity: renderActivity, board: renderBoard, people: renderSubjects, data: renderImports, playbooks: renderPlaybooks, analyst: renderAnalyst }[caseTab];
   render(view, c).catch((err) => setHTML(view, html`<p class="error-text">${err.message}</p>`));
 }
 

@@ -1012,9 +1012,9 @@ class UserNotificationRow(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     workspace_id: Mapped[str] = mapped_column(String(32))
     recipient: Mapped[str] = mapped_column(String(128))  # their sign-in name, as a case's created_by
-    kind: Mapped[str] = mapped_column(String(16))  # mention | reply
+    kind: Mapped[str] = mapped_column(String(16))  # mention | reply | assigned (1.236.0)
     case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
-    comment_id: Mapped[str] = mapped_column(String(32))
+    comment_id: Mapped[str] = mapped_column(String(32))  # the comment, or the board card (assigned)
     actor: Mapped[str] = mapped_column(String(128))
     excerpt: Mapped[str] = mapped_column(EncryptedText(300, label="user_notifications.excerpt"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -1031,6 +1031,30 @@ class CasePresenceRow(Base):
     workspace_id: Mapped[str] = mapped_column(String(32))
     tab: Mapped[str] = mapped_column(String(16), default="")
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CaseTaskRow(Base):
+    """A card on a case's board (1.236.0): a lead to follow or a task to do, who has it, and by when."""
+
+    __tablename__ = "case_tasks"
+    __table_args__ = (Index("ix_case_tasks_case", "case_id", "status", "position"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(8))  # lead | task
+    title: Mapped[str] = mapped_column(EncryptedText(300, label="case_tasks.title"))
+    body: Mapped[str] = mapped_column(EncryptedLongText(label="case_tasks.body"))
+    status: Mapped[str] = mapped_column(String(12))  # todo | doing | done | dropped
+    assignee: Mapped[str | None] = mapped_column(String(128), nullable=True)  # a sign-in name
+    due_on: Mapped[str | None] = mapped_column(String(10), nullable=True)  # YYYY-MM-DD
+    target_type: Mapped[str | None] = mapped_column(String(16), nullable=True)  # item | capture: what it is about
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    position: Mapped[float] = mapped_column(Float)  # order within its column
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class PlaybookRunRow(Base):

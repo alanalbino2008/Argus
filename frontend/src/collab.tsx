@@ -12,8 +12,9 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, rowsOf } from "./casetable";
 import {
   type Activity, type Comment, type LiveState, type Notification, type Person, type Target, type Thread, type Viewer,
-  initials, insertMention, mentionsIn, openThreads, splitMentions, targetOf, threadsFor, viewersText,
+  INBOX_EVENT, initials, insertMention, mentionsIn, openThreads, splitMentions, targetOf, threadsFor, viewersText,
 } from "./collabcore";
+import { BOARD_EVENT } from "./boardcore";
 import { current, select, showIn, subscribe } from "./selection";
 import type { Case } from "./types";
 
@@ -87,6 +88,7 @@ async function follow(gen: number): Promise<void> {
     if (last) {
       query.set("case_version", last.case_version);
       query.set("comments_version", last.comments_version);
+      query.set("board_version", last.board_version);
       query.set("viewers", last.signature);
     }
     let state: LiveState;
@@ -101,6 +103,9 @@ async function follow(gen: number): Promise<void> {
     if (!live || live.gen !== gen) return;
     if (last && state.comments_version !== last.comments_version) {
       window.dispatchEvent(new CustomEvent(COMMENTS_EVENT, { detail: { caseId: l.caseId } }));
+    }
+    if (last && state.board_version !== last.board_version) {
+      window.dispatchEvent(new CustomEvent(BOARD_EVENT, { detail: { caseId: l.caseId } }));
     }
     l.last = state;
     drawLive();
@@ -322,7 +327,7 @@ export function CommentsPanel({ c }: { c: Case }) {
 
   const reload = async (): Promise<void> => {
     try {
-      setData(await api.get<CommentsReply>(caseUrl(c.id, "comments")));
+      setData(await api.get<CommentsReply>(caseUrl(c.id, panelOpen ? "comments?seen=true" : "comments")));
       setError("");
     } catch (err) {
       setError((err as Error).message);
@@ -344,7 +349,11 @@ export function CommentsPanel({ c }: { c: Case }) {
   const about = row ? `${row.label}: ${row.what || "(untitled)"}` : "the case";
   const threads = data ? threadsFor(data.comments, target) : [];
   const count = openThreads(threads);
-  const flip = (): void => { panelOpen = !open; setOpen(panelOpen); };
+  const flip = (): void => {
+    panelOpen = !open;
+    setOpen(panelOpen);
+    if (panelOpen) void reload().then(() => window.dispatchEvent(new CustomEvent(INBOX_EVENT)));
+  };
 
   return (
     <section class="case-comments card" aria-label="Comments">
@@ -392,7 +401,7 @@ export function teardownComments(): void {
 }
 
 // ------------------------------------------------------------------------------------------------ activity
-const ACTIVITY_ICON: Record<Activity["kind"], string> = { action: "history", item: "plus", capture: "eye", comment: "report" };
+const ACTIVITY_ICON: Record<Activity["kind"], string> = { action: "history", item: "plus", capture: "eye", comment: "report", task: "check" };
 
 export function ActivityFeed({ c }: { c: Case }) {
   const [feed, setFeed] = useState<Activity[] | null>(null);
@@ -405,7 +414,8 @@ export function ActivityFeed({ c }: { c: Case }) {
     void load();
     const heard = (e: Event): void => { if ((e as CustomEvent).detail?.caseId === c.id) void load(); };
     window.addEventListener(COMMENTS_EVENT, heard);
-    return () => window.removeEventListener(COMMENTS_EVENT, heard);
+    window.addEventListener(BOARD_EVENT, heard);
+    return () => { window.removeEventListener(COMMENTS_EVENT, heard); window.removeEventListener(BOARD_EVENT, heard); };
   }, [c.id]);
   const show = (el: HTMLElement, ref: Target): void => {
     if (ref.type === "case") return;
@@ -468,7 +478,7 @@ function InboxList({ box, onOpen, onAllRead }: { box: InboxReply; onOpen: (n: No
           {box.notifications.map((n) => (
             <li key={n.id}>
               <button type="button" class={`inbox-item${n.read ? "" : " unread"}`} onClick={() => onOpen(n)}>
-                <span class="small"><b>{n.actor_name ?? n.actor}</b> {n.kind === "mention" ? "mentioned you" : "replied"} in <b>{n.case_title}</b>{n.read ? "" : <span class="sr-only"> (unread)</span>}</span>
+                <span class="small"><b>{n.actor_name ?? n.actor}</b> {n.kind === "mention" ? "mentioned you" : n.kind === "assigned" ? "gave you a card" : "replied"} in <b>{n.case_title}</b>{n.read ? "" : <span class="sr-only"> (unread)</span>}</span>
                 <span class="inbox-excerpt">{n.excerpt}</span>
                 <span class="muted small">{timeAgo(n.created_at)}</span>
               </button>
@@ -532,6 +542,7 @@ export function initInbox(button: HTMLButtonElement, badge: HTMLElement, panel: 
     if (!panel.hidden && !panel.contains(e.target as Node) && !button.contains(e.target as Node)) closeInbox();
   });
   window.addEventListener(COMMENTS_EVENT, () => void refreshInbox());
+  window.addEventListener(INBOX_EVENT, () => void refreshInbox());
   void refreshInbox();
 }
 

@@ -393,6 +393,9 @@ async def lifespan(app: FastAPI):
     from argus.storage.collab_repo import CollaborationRepository
 
     app.state.collab = CollaborationRepository(db)  # 1.235.0: comments, mentions, presence
+    from argus.storage.board_repo import BoardRepository
+
+    app.state.board = BoardRepository(db)  # 1.236.0: leads and tasks as cards
     from argus.storage.subject_repo import SubjectRepository
 
     app.state.subjects = SubjectRepository(db)
