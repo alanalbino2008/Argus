@@ -89,6 +89,12 @@ secrets:
   # Object storage for evidence files (evidenceStorage below): the bucket's access key.
   s3AccessKeyId: ""
   s3SecretAccessKey: ""
+  # Field encryption (fieldEncryption below): only for a key service that needs a secret. Prefer workload
+  # identity (EKS IRSA, GKE workload identity, AKS workload identity, Vault's Kubernetes login) and leave these empty.
+  kmsAwsAccessKeyId: ""
+  kmsAwsSecretAccessKey: ""
+  kmsAzureClientSecret: ""
+  kmsVaultToken: ""
   # If set, /metrics requires "Authorization: Bearer <token>" (the ServiceMonitor sends it).
   metricsToken: ""
   # Investigator safety: routes that hide where captures and scans come from. Each is an HTTP
@@ -230,6 +236,25 @@ evidenceStorage:
     region: us-east-1
     pathStyle: true       # false for AWS virtual-hosted addressing (bucket.s3.<region>.amazonaws.com)
     prefix: ""
+
+# Field encryption with customer-managed keys (1.243.0): case data in the database (titles, notes, targets, findings,
+# evidence) is encrypted with field keys, which are stored only wrapped by a key in your own key service. Argus
+# unwraps them at start (no person needed) and waits, unready, while the service doesn't answer. Rotate keys in the
+# owner console. Turning it off again decrypts the data in the background.
+fieldEncryption:
+  enabled: false
+  provider: local         # local (derived from secrets.encryptionKey), aws, gcp, azure or vault
+  key: ""                 # aws: key ARN; gcp: projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>;
+                          # azure: https://<vault>.vault.azure.net/keys/<name>; vault: <mount>/<key name>
+  endpoint: ""            # vault: its address (required); others: a private/VPC endpoint, if any
+  caFile: ""              # a CA bundle mounted in the pod, for a key service with a private CA
+  awsRegion: ""           # else the key ARN's
+  gcpCredentialsFile: ""  # a mounted service account key (else workload identity)
+  azureTenantId: ""
+  azureClientId: ""
+  vaultNamespace: ""
+  vaultK8sRole: ""        # log in to Vault with the pod's service account, as this role
+  vaultK8sMount: kubernetes
 
 # OpenTelemetry traces, sent over OTLP/HTTP to a collector (Jaeger, Tempo, Honeycomb, Datadog...).
 # Spans hold route templates, ids, module names, counts and outcomes, never what is investigated.

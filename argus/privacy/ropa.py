@@ -19,7 +19,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from argus.security import vault
+from argus.security import keyring, vault
 from argus.security.case_access import LAWFUL_BASES
 from argus.storage.db import (
     AuditStreamRow,
@@ -139,9 +139,13 @@ async def build(app: Any, workspace_id: str) -> dict[str, Any]:
             "legal_hold": "Cases on legal hold are kept whatever the period",
         },
         "security": {
-            # case data (names, notes, findings) is encrypted at rest only while the case vault is on; stored
-            # secrets (webhook URLs, signing keys, lookup keys) whenever ARGUS_ENCRYPTION_KEY is set
-            "case_data_encrypted": vault.STATE.enabled,
+            # case data (names, notes, findings) is encrypted at rest while the case vault or field encryption
+            # (1.243.0) is on; stored secrets (webhook URLs, signing keys, lookup keys) whenever
+            # ARGUS_ENCRYPTION_KEY is set
+            "case_data_encrypted": vault.case_data_encrypted(),
+            "key_service": (
+                getattr(app.state.settings, "kms_provider", "local") if keyring.RING.active is not None else None
+            ),
             "secrets_encrypted": bool(box is not None and box.available),
             "audit_log": "Hash-chained; every view of a case and every export recorded",
             "two_person_approval": approvals.get("actions", []),

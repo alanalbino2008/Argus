@@ -96,6 +96,22 @@ def check(settings: Settings, env: Mapping[str, str] | None = None) -> list[Find
                 "cookies are marked Secure only when the request arrived over HTTPS",
                 "set ARGUS_PUBLIC_URL=https://argus.example.com")  # fmt: skip
 
+    if settings.field_encryption:  # 1.243.0: customer-managed keys
+        if settings.kms_provider != "local" and not settings.kms_key:
+            error("kms_key_missing", f"ARGUS_KMS_PROVIDER={settings.kms_provider} has no key to wrap field keys with",
+                  "set ARGUS_KMS_KEY (a key ARN, a projects/.../cryptoKeys/... name, a key URL or <mount>/<key>)")  # fmt: skip
+        if settings.kms_provider == "vault" and not settings.kms_endpoint:
+            error(
+                "kms_vault_address", "Vault Transit needs Vault's address", "set ARGUS_KMS_ENDPOINT=https://vault:8200"
+            )
+        address = settings.kms_key if settings.kms_provider == "azure" else settings.kms_endpoint
+        if address and urlsplit(address).scheme == "http" and not _local_host(urlsplit(address).hostname):
+            error("kms_not_https", "the key service is reached over plain http: field keys would cross the network "
+                  "unencrypted", "use the key service's https:// address")  # fmt: skip
+        if settings.kms_provider == "local":
+            warning("kms_local", "field keys are wrapped with a key derived from ARGUS_ENCRYPTION_KEY, which lives "
+                    "with Argus's other settings", "use your own key service: ARGUS_KMS_PROVIDER=aws, gcp, azure or vault")  # fmt: skip
+
     if any(o.strip() == "*" for o in settings.cors_origins):
         error("cors_wildcard", "ARGUS_CORS_ORIGINS contains *: any website could call the API from a visitor's browser",
               "list the exact origins of your own front-ends")  # fmt: skip

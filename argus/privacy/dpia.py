@@ -16,7 +16,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from argus.security import vault
+from argus.security import keyring, vault
 from argus.security.case_access import LAWFUL_BASES
 from argus.storage.db import AccountWatchRow, CaseItemRow, CasePlanRow, CaseScanRow, SubjectRow
 
@@ -142,8 +142,10 @@ async def assess(app: Any, case: dict[str, Any]) -> dict[str, Any]:
         "Every view of a case, every export and every search is in a hash-chained audit log",
         "Retention periods and legal holds; personal-data requests can find, export and erase a person's data",
     ]
-    if vault.STATE.enabled:
-        measures.append("Case data is encrypted at rest")
+    if vault.case_data_encrypted():
+        measures.append("Case data is encrypted at rest" + (", with keys wrapped by the organisation's own key service"
+                        if keyring.RING.active and getattr(app.state.settings, "kms_provider", "local") != "local"
+                        else ""))  # fmt: skip
     if case.get("restricted"):
         measures.append("This case is restricted to its owner and members")
     if case.get("opsec_mode") == "anonymous":

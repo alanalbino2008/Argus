@@ -22,6 +22,15 @@ def database_url(tmp_path, name: str) -> str:
 
 
 @pytest.fixture(autouse=True)
+def _no_field_keys_left_over():
+    """Field keys live in the process (1.243.0): a test that turns field encryption on mustn't leave it on."""
+    yield
+    from argus.security import keyring
+
+    keyring.reset()
+
+
+@pytest.fixture(autouse=True)
 def _no_live_username_catalog(monkeypatch):
     """Tests never download the community username catalog unless they opt in."""
     from argus.intel import sanctions

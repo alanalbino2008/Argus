@@ -304,6 +304,12 @@ async def lifespan(app: FastAPI):
     runtime_config.apply(settings, await app.state.app_state.get(runtime_config.STATE_KEY), owner_box(settings))
     app.state.vault = VaultService(db, app.state.app_state)
     await app.state.vault.load()  # a vault set up here starts locked: the key is only in memory once unlocked
+    from argus.storage.key_store import KeyService
+
+    # 1.243.0: field keys, unwrapped by the key service (customer-managed keys); Argus waits if it doesn't answer
+    app.state.secret_box = secret_box_from_settings(settings)
+    app.state.field_keys = KeyService(db, app.state.app_state, settings, app.state.secret_box, app.state.vault)
+    await app.state.field_keys.load()
 
     async def recover_scans() -> None:
         # Scans this instance was running before it restarted, legacy rows without an owner, and
@@ -378,6 +384,7 @@ async def lifespan(app: FastAPI):
     app.state.case_policies = CasePolicies(db)
     app.state.data_requests = DataRequests(db)  # 1.242.0: personal-data requests
     app.state.cases.glass = app.state.break_glass = BreakGlass(db)
+    app.state.cases.file_keys = app.state.field_keys  # 1.243.0: evidence files sealed with per-case keys
     from argus.security.quotas import Quotas
 
     app.state.quotas = Quotas(db, settings)
@@ -441,7 +448,6 @@ async def lifespan(app: FastAPI):
         on_new=lambda workspace_id, new: remediation_hooks.after_exposure_check(app, workspace_id, new),
     )
     app.state.schedules = ScheduleRepository(db)
-    app.state.secret_box = secret_box_from_settings(settings)
     app.state.knowledge = KnowledgeGraph(db, app.state.secret_box)  # 1.208.0: the workspace knowledge graph
     from argus.collect import dns_history, resolver
 
@@ -594,6 +600,8 @@ async def lifespan(app: FastAPI):
     config_task = asyncio.create_task(_config_sync(app), name="owner-config-sync")
     start_loop(lambda: _janitor(app), name="crashed-scan-janitor")
     vault_task = asyncio.create_task(_vault_idle_lock(app), name="vault-idle-lock")  # this process's key
+    keys_task = asyncio.create_task(app.state.field_keys.run_refresh(), name="field-keys-refresh")  # every process
+    start_loop(lambda: app.state.field_keys.run_forever(), name="field-keys")  # rotation and re-encryption
     if settings.monitors_enabled:
         start_loop(lambda: app.state.scheduler.run_forever(), name="monitor-scheduler")
     from argus.jobs.leader import Leases, Scheduler
@@ -627,7 +635,7 @@ async def lifespan(app: FastAPI):
         ratelimit.use_memory()  # the database is closed below
         if elected is not None:
             await elected.stop()  # its checks stop and a standby takes over at once
-        background = [t for t in (lease_task, config_task, vault_task) if t]
+        background = [t for t in (lease_task, config_task, vault_task, keys_task) if t]
         for task in background:
             task.cancel()
         await asyncio.gather(*background, return_exceptions=True)
@@ -666,6 +674,7 @@ async def lifespan(app: FastAPI):
         source_health.set_paused({})  # this server's view of the sources goes with it
         if app.state.evidence_objects is not None:
             await app.state.evidence_objects.close()
+        await app.state.field_keys.close()
         await db.dispose()
         tracing.flush()
 
@@ -735,9 +744,16 @@ async def _install_bootstrap_key(app: FastAPI, settings: Settings) -> None:
             "(generate one with: python -c \"import secrets; print('argus_' + secrets.token_urlsafe(32))\")"
         )
     record, key = await keys.create("bootstrap-admin", Role.ADMIN, created_by="system", plaintext=supplied)
-    await app.state.audit.record(
-        SYSTEM, "key.bootstrap", record["id"], details={"source": "env" if supplied else "generated"}
-    )
+
+    async def record_it() -> None:
+        await app.state.audit.record(
+            SYSTEM, "key.bootstrap", record["id"], details={"source": "env" if supplied else "generated"}
+        )
+
+    if vault.locked():  # its details are encrypted: recorded once the keys are in memory (1.243.0)
+        app.state.vault.on_unlock.append(record_it)
+    else:
+        await record_it()
     if not supplied:
         banner = "=" * 72
         logger.warning(
@@ -1557,18 +1573,23 @@ async def health(request: Request):
         logger.warning("Health check: database unreachable", exc_info=True)
         db_ok = False
         metrics.DATABASE_UP.set(0)
+    from argus.security import keyring
+
+    keys_ok = not keyring.waiting()  # 1.243.0: unready until the key service has given back the field keys
     body: dict[str, Any] = {
-        "status": "ok" if db_ok else "degraded",
+        "status": "ok" if db_ok and keys_ok else "degraded",
         "database": {"reachable": db_ok},
         "instance": request.app.state.settings.instance_id,
     }
+    if not keys_ok:
+        body["keys"] = {"waiting": True}
     # Load balancers need only the status. The version and database type help an attacker pick an
     # exploit, so they are for signed-in users and the internal network only.
     if _internal_caller(request) or await _optional_principal(request) is not None:
         body["database"]["backend"] = db.dialect
         body["active_scans"] = len(INVESTIGATIONS)
         body["version"] = app.version
-    if not db_ok:
+    if not db_ok or not keys_ok:
         return Response(json.dumps(body), status_code=503, media_type="application/json")
     return body
 

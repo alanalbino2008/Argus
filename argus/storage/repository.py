@@ -317,13 +317,13 @@ class InvestigationRepository:
         )
         if status:
             stmt = stmt.where(InvestigationRow.status == status)
-        if target and vault.STATE.enabled:  # encrypted targets: filtered here, after decryption
+        if target and vault.values_encrypted():  # encrypted targets: filtered here, after decryption
             stmt = stmt.limit(None).offset(None)
         elif target:
             stmt = stmt.where(func.lower(InvestigationRow.target).contains(target.lower()))
         async with self.db.session() as s:
             rows: Any = (await s.execute(stmt)).scalars().all()
-        if target and vault.STATE.enabled:
+        if target and vault.values_encrypted():
             rows = [r for r in rows if target.lower() in (r.target or "").lower()][offset : offset + limit]
         return [
             {
@@ -361,7 +361,7 @@ class InvestigationRepository:
         """The first row of ``stmt`` whose target is ``target`` (any case); by SQL, or after decryption."""
         wanted = target.strip().lower()
         async with self.db.session() as s:
-            if not vault.STATE.enabled:
+            if not vault.values_encrypted():
                 return (
                     (await s.execute(stmt.where(func.lower(InvestigationRow.target) == wanted).limit(1)))
                     .scalars()
@@ -439,13 +439,13 @@ class InvestigationRepository:
             .where(InvestigationRow.workspace_id == workspace_id)
             .order_by(InvestigationRow.created_at.desc())
         )
-        if not vault.STATE.enabled:  # encrypted values are matched after decryption instead
+        if not vault.values_encrypted():  # encrypted values are matched after decryption instead
             stmt = stmt.where(func.lower(EntityRow.value).contains(query.lower())).limit(limit)
         if entity_type:
             stmt = stmt.where(EntityRow.type == entity_type)
         async with self.db.session() as s:
             rows: Any = (await s.execute(stmt)).all()
-        if vault.STATE.enabled:
+        if vault.values_encrypted():
             rows = [r for r in rows if query.lower() in (r[0].value or "").lower()][:limit]
         return [
             {

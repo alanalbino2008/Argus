@@ -117,6 +117,7 @@ class CaseRepository:
         self.objects: EvidenceObjects | None = None  # 1.206.0: set at start-up when object storage is configured
         self.write_objects = False  # ARGUS_EVIDENCE_STORE=s3: new files go there
         self.glass: Any = None  # 1.241.0: set at start-up, the break-glass grants (argus.security.case_access)
+        self.file_keys: Any = None  # 1.243.0: set at start-up, per-case keys for evidence files (key_store)
 
     @property
     def to_objects(self) -> bool:
@@ -130,10 +131,21 @@ class CaseRepository:
         return self.objects
 
     async def _read(self, rows: Any) -> dict[Any, bytes | None]:
-        """Each row's file, by row: from the database or the object store (None if its object is gone)."""
+        """Each row's file, by row: from the database or the object store (None if its object is gone), opened
+        with its case's key if it was sealed with one (1.243.0)."""
         keys = [r.object_key for r in rows if r.object_key]
         fetched = await self._store().get_many(keys) if keys else {}
-        return {id(r): (fetched[r.object_key] if r.object_key else r.data) for r in rows}
+        out: dict[Any, bytes | None] = {}
+        for r in rows:
+            data = fetched[r.object_key] if r.object_key else r.data
+            out[id(r)] = await self.open_file(data) if data is not None else None
+        return out
+
+    async def open_file(self, data: bytes) -> bytes:
+        """An evidence file as it was added (unchanged unless it was sealed with a case key)."""
+        if self.file_keys is None:
+            return bytes(data)
+        return await self.file_keys.open_file(bytes(data))
 
     # ------------------------------------------------------------------ cases
     async def create(self, *, workspace_id: str, by: str, **fields: Any) -> dict[str, Any]:
@@ -332,12 +344,15 @@ class CaseRepository:
         m = capture.manifest
         capture_id = f"ev_{secrets.token_hex(8)}"
         uploaded: dict[str, str] = {}  # file name -> object key
+        stored: dict[str, bytes] = {}  # file name -> what is kept: sealed with the case's key when encryption is on
+        for name, (_media, data) in capture.files.items():
+            stored[name] = await self.file_keys.seal_file(case_id, data) if self.file_keys is not None else data
         if self.to_objects:
             store = self._store()
             try:
-                for name, (_media, data) in capture.files.items():
+                for name in capture.files:
                     key = store.new_key(workspace_id, capture_id)
-                    await store.put(key, data)
+                    await store.put(key, stored[name])
                     uploaded[name] = key
             except BaseException:
                 await store.delete(list(uploaded.values()))
@@ -355,7 +370,7 @@ class CaseRepository:
                 await s.flush()
                 for name, (media, data) in capture.files.items():
                     s.add(EvidenceFileRow(capture_id=row.id, name=name, media_type=media, sha256=sha256(data),
-                                          size=len(data), data=None if name in uploaded else data,
+                                          size=len(data), data=None if name in uploaded else stored[name],
                                           object_key=uploaded.get(name)))  # fmt: skip
                 await self._custody(s, row, by, "captured", f"{len(capture.files)} file(s), digest {capture.digest}")
                 case = await s.get(CaseRow, case_id)

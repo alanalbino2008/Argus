@@ -100,6 +100,22 @@ data:
   ARGUS_S3_PREFIX: {{ .prefix | quote }}
   {{- end }}
   {{- end }}
+  {{- with .Values.fieldEncryption }}
+  {{- if .enabled }}
+  ARGUS_FIELD_ENCRYPTION: "true"
+  ARGUS_KMS_PROVIDER: {{ .provider | quote }}
+  ARGUS_KMS_KEY: {{ .key | quote }}
+  ARGUS_KMS_ENDPOINT: {{ .endpoint | quote }}
+  ARGUS_KMS_CA_FILE: {{ .caFile | quote }}
+  ARGUS_KMS_AWS_REGION: {{ .awsRegion | quote }}
+  ARGUS_KMS_GCP_CREDENTIALS_FILE: {{ .gcpCredentialsFile | quote }}
+  ARGUS_KMS_AZURE_TENANT_ID: {{ .azureTenantId | quote }}
+  ARGUS_KMS_AZURE_CLIENT_ID: {{ .azureClientId | quote }}
+  ARGUS_KMS_VAULT_NAMESPACE: {{ .vaultNamespace | quote }}
+  ARGUS_KMS_VAULT_K8S_ROLE: {{ .vaultK8sRole | quote }}
+  ARGUS_KMS_VAULT_K8S_MOUNT: {{ .vaultK8sMount | quote }}
+  {{- end }}
+  {{- end }}
   {{- if .Values.tracing.enabled }}
   {{- with .Values.tracing.endpoint }}
   ARGUS_TRACING_ENDPOINT: {{ . | quote }}

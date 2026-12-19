@@ -59,6 +59,7 @@ NOT_EXPORTED = {
     "notification_channels",
     "notification_deliveries",
     "kg_keys",
+    "data_keys",  # 1.243.0: wrapped keys (the files they seal are exported opened)
     "index_pages",
     "index_terms",
 }  # fmt: skip (the index is rebuilt from the evidence)
@@ -119,9 +120,10 @@ def _safe(name: str) -> str:
 
 # ---------------------------------------------------------------------------- export
 async def export(db: Database, workspace: dict[str, Any], members: list[dict[str, Any]],
-                 objects: Any = None) -> Path:  # fmt: skip
+                 objects: Any = None, open_file: Any = None) -> Path:  # fmt: skip
     """Write the workspace's data to a zip in a temporary file and return its path (the caller deletes it).
-    Evidence files kept in object storage (1.206.0) are fetched from ``objects`` and included like the rest."""
+    Evidence files kept in object storage (1.206.0) are fetched from ``objects`` and included like the rest;
+    files sealed with their case's key (1.243.0) are opened with ``open_file``."""
     tables, children = _workspace_tables()
     handle = tempfile.NamedTemporaryFile(prefix="argus-export-", suffix=".zip", delete=False)  # noqa: SIM115
     handle.close()
@@ -144,6 +146,8 @@ async def export(db: Database, workspace: dict[str, Any], members: list[dict[str
                             data = record.pop("data", None)
                             if key and objects is not None:
                                 data = await objects.get(key)  # a store that's down fails the export: try later
+                            if data is not None and open_file is not None:
+                                data = await open_file(bytes(data))
                             if data is not None:
                                 name = f"evidence/{_safe(record['capture_id'])}/{_safe(record['name'])}"
                                 zf.writestr(name, bytes(data))

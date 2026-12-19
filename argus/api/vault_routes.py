@@ -72,6 +72,12 @@ async def vault_gate(request: Request, call_next: Any) -> Any:
     if not path.startswith("/api/"):
         return await call_next(request)
     if vault.locked() and not path.startswith(OPEN_WHILE_LOCKED) and path != "/api/me":  # who is signed in
+        if not (vault.STATE.enabled and vault.STATE.key is None):  # 1.243.0: waiting for the field keys
+            if path.startswith("/api/owner/"):
+                return await call_next(request)  # the owner console shows why
+            return JSONResponse({"detail": "Argus is waiting for its encryption keys from the key service: try again "
+                                           "in a moment", "keys_waiting": True},
+                                status_code=503, headers={"Retry-After": "10"})  # fmt: skip
         return JSONResponse({"detail": "The case vault is locked: unlock it to continue", "vault_locked": True},
                             status_code=423)  # fmt: skip
     if not path.startswith("/api/vault/status"):

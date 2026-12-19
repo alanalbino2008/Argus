@@ -549,6 +549,29 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Customer-managed keys (1.243.0).** Migration `0075` adds the `data_keys` table; on PostgreSQL it also changes
+the encrypted text columns to `TEXT` (a quick catalogue change for `VARCHAR` to `TEXT`) and drops two unused indexes.
+Field encryption stays off until you set `ARGUS_FIELD_ENCRYPTION=true` (Helm: `fieldEncryption.enabled`). Choose who
+holds the key that wraps the field keys with `ARGUS_KMS_PROVIDER` and `ARGUS_KMS_KEY`:
+
+- `aws`: a symmetric KMS key ARN. The servers' role needs `kms:Encrypt` and `kms:Decrypt` on it (EKS IRSA, ECS task
+  role, EC2 instance profile, or `ARGUS_KMS_AWS_ACCESS_KEY_ID`/`_SECRET_ACCESS_KEY`).
+- `gcp`: `projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>`; the identity needs
+  `roles/cloudkms.cryptoKeyEncrypterDecrypter` (GKE workload identity, or a service account key file).
+- `azure`: the key's URL (an RSA key); the identity needs wrap and unwrap (`Key Vault Crypto User`), as a managed or
+  workload identity, or a tenant, client id and `ARGUS_KMS_AZURE_CLIENT_SECRET`.
+- `vault`: `ARGUS_KMS_ENDPOINT` (Vault's address) and `ARGUS_KMS_KEY=<mount>/<key>`; a policy allowing
+  `encrypt` and `decrypt` on that Transit key, with `ARGUS_KMS_VAULT_TOKEN`, a token file, or `ARGUS_KMS_VAULT_K8S_ROLE`.
+- `local` (the default): a key derived from `ARGUS_ENCRYPTION_KEY`. It protects copied databases and backups, but the
+  key then lives with Argus's settings; the production preflight warns.
+
+The key service must be reachable from every server (allow it in `networkPolicy` egress if it is in a private
+range). Existing data is encrypted in the background after the first start; the owner console shows the progress.
+Keep the key-service key for as long as you keep backups: without it, nothing encrypted in them can be read. Destroying
+a retired field key in the owner console makes backups taken while it was in use unreadable. With field encryption on,
+partial-match searches on scan targets and entity values read and match after decrypting, which is slower on large
+workspaces.
+
 **Personal-data requests (1.242.0).** Migration `0074` adds the `data_requests` table (the person's identifiers
 are encrypted at rest like case data, where that is on, and replaced by counts once a request is erased). Nothing to set. Consider
 protecting **Erase a person's data for a personal-data request** in **Two-person approval**. Erasure doesn't reach

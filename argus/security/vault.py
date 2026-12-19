@@ -45,6 +45,8 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from sqlalchemy import JSON, LargeBinary, String, Text
 from sqlalchemy.types import TypeDecorator
 
+from argus.security import keyring
+
 TEXT_PREFIX = "av1:"
 BYTES_PREFIX = b"AV1\x00"
 RECORD_KEY = "vault"
@@ -76,12 +78,24 @@ STATE = _State()
 
 
 def ready() -> bool:
-    """Whether encrypted data can be read and written now (no vault, or an unlocked one)."""
-    return not STATE.enabled or STATE.key is not None
+    """Whether encrypted data can be read and written now (no vault, or an unlocked one, and every field key
+    in memory)."""
+    return not locked()
 
 
 def locked() -> bool:
-    return STATE.enabled and STATE.key is None
+    """The case vault is locked, or (1.243.0) Argus is waiting for its field keys from the key service."""
+    return (STATE.enabled and STATE.key is None) or keyring.waiting()
+
+
+def case_data_encrypted() -> bool:
+    """Whether new case data is written encrypted: by the vault, or by an active field key (1.243.0)."""
+    return STATE.enabled or keyring.RING.active is not None
+
+
+def values_encrypted() -> bool:
+    """Whether stored values may be encrypted, so they must be matched after reading rather than in SQL."""
+    return STATE.enabled or keyring.present()
 
 
 def touch() -> None:
@@ -115,6 +129,23 @@ def _writing_encrypted() -> bool:
     return True
 
 
+def _seal_text(value: str, label: str) -> str:
+    """A value as it is stored: sealed by the vault, by the active field key (1.243.0), or as it is."""
+    if _writing_encrypted():
+        return encrypt_text(value, label)
+    if not STATE.enabled and (kid := keyring.writing_key()):
+        return keyring.encrypt_text(value, label, kid)
+    return value
+
+
+def _open_text(value: str, label: str) -> str:
+    if value.startswith(TEXT_PREFIX):
+        return decrypt_text(value, label)
+    if value.startswith(keyring.TEXT_PREFIX):
+        return keyring.decrypt_text(value, label)
+    return value
+
+
 def encrypt_text(value: str, label: str) -> str:
     return TEXT_PREFIX + base64.urlsafe_b64encode(seal(value.encode(), label)).decode()
 
@@ -124,7 +155,8 @@ def decrypt_text(value: str, label: str) -> str:
 
 
 class EncryptedText(TypeDecorator[str]):
-    """Text that is encrypted while the vault is on (plain text written earlier is read as it is)."""
+    """Text that is encrypted while the vault or field encryption is on (plain text written earlier is read as
+    it is). On PostgreSQL the column is TEXT (1.243.0): a sealed value is longer than the text it holds."""
 
     impl = String
     cache_ok = True
@@ -133,14 +165,21 @@ class EncryptedText(TypeDecorator[str]):
         super().__init__(length)
         self.label = label
 
+    def load_dialect_impl(self, dialect: Any) -> Any:
+        if dialect.name == "postgresql":
+            return Text()
+        return super().load_dialect_impl(dialect)
+
     def process_bind_param(self, value: Any, dialect: Any) -> Any:
-        if value is None or not _writing_encrypted():
+        if value is None:
             return value
-        return encrypt_text(str(value), self.label)
+        text = str(value)
+        sealed = _seal_text(text, self.label)
+        return value if sealed is text else sealed
 
     def process_result_value(self, value: Any, dialect: Any) -> Any:
-        if isinstance(value, str) and value.startswith(TEXT_PREFIX):
-            return decrypt_text(value, self.label)
+        if isinstance(value, str):
+            return _open_text(value, self.label)
         return value
 
 
@@ -160,13 +199,19 @@ class EncryptedJSON(TypeDecorator[Any]):
         self.label = label
 
     def process_bind_param(self, value: Any, dialect: Any) -> Any:
-        if value is None or not _writing_encrypted():
+        if value is None:
             return value
-        return encrypt_text(json.dumps(value, separators=(",", ":"), default=str), self.label)
+        if _writing_encrypted():
+            return encrypt_text(json.dumps(value, separators=(",", ":"), default=str), self.label)
+        if not STATE.enabled and (kid := keyring.writing_key()):
+            return keyring.encrypt_text(json.dumps(value, separators=(",", ":"), default=str), self.label, kid)
+        return value
 
     def process_result_value(self, value: Any, dialect: Any) -> Any:
         if isinstance(value, str) and value.startswith(TEXT_PREFIX):
             return json.loads(decrypt_text(value, self.label))
+        if isinstance(value, str) and value.startswith(keyring.TEXT_PREFIX):
+            return json.loads(keyring.decrypt_text(value, self.label))
         return value
 
 
@@ -179,13 +224,21 @@ class EncryptedBytes(TypeDecorator[bytes]):
         self.label = label
 
     def process_bind_param(self, value: Any, dialect: Any) -> Any:
-        if value is None or not _writing_encrypted():
+        if value is None:
             return value
-        return BYTES_PREFIX + seal(bytes(value), self.label)
+        if _writing_encrypted():
+            return BYTES_PREFIX + seal(bytes(value), self.label)
+        if not STATE.enabled and (kid := keyring.writing_key()):
+            return keyring.encrypt_bytes(bytes(value), self.label, kid)
+        return value
 
     def process_result_value(self, value: Any, dialect: Any) -> Any:
-        if isinstance(value, (bytes, bytearray, memoryview)) and bytes(value[:4]) == BYTES_PREFIX:
-            return unseal(bytes(value)[4:], self.label)
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            head = bytes(value[:4])
+            if head == BYTES_PREFIX:
+                return unseal(bytes(value)[4:], self.label)
+            if head == keyring.BYTES_PREFIX:
+                return keyring.decrypt_bytes(bytes(value), self.label)
         return value
 
 

@@ -86,6 +86,16 @@ async def health(app: Any) -> list[dict[str, str]]:
         checks.append(_check("Legal documents", status, detail, fix))
     checks.append(_check("Encryption", "ok" if owner_box(s).available else "error",
                          "Secrets are stored encrypted" if owner_box(s).available else "No encryption key"))  # fmt: skip
+    from argus.security import keyring
+
+    if s.field_encryption or keyring.present():  # 1.243.0
+        if keyring.waiting():
+            checks.append(_check("Field encryption", "error", f"Waiting for the key service: {keyring.RING.problem}"
+                                 .rstrip(": "), "Check the key service and Argus's access to its key"))  # fmt: skip
+        else:
+            checks.append(_check("Field encryption", "ok" if s.field_encryption else "warn",
+                                 f"Case data encrypted, keys wrapped by {s.kms_provider}" if s.field_encryption else
+                                 "Turned off: values are being decrypted", ""))  # fmt: skip
     # payments
     if stripe.enabled(s):
         mode = "test mode (no real money)" if s.stripe_secret_key and s.stripe_secret_key.get_secret_value().startswith(
@@ -651,6 +661,66 @@ async def console_plans_save(body: PlansChange, request: Request):
     runtime_config.apply(s, stored, owner_box(s))
     await audit(request, OWNER, "owner.plans", "plans", details={"plans": body.plans})
     return {"plans": runtime_config.plans_view()}
+
+
+# ---------------------------------------------------------------------------- field encryption (1.243.0)
+class DestroyKey(BaseModel):
+    confirm: str = Field(max_length=16)  # the key's id, typed again
+
+
+@router.get("/encryption")
+async def encryption_status(request: Request):
+    """Field encryption: the key service, every field key (id, state, how many values it seals), case keys,
+    and the re-encryption pass. Never a key."""
+    await require_owner(request)
+    return await request.app.state.field_keys.status()
+
+
+@router.post("/encryption/rotate", status_code=202)
+async def encryption_rotate(request: Request):
+    """A new field key: active once every server has loaded it; values then move onto it in the background."""
+    await require_owner(request, fresh=True)
+    from argus.security.kms import KeyServiceError
+
+    try:
+        made = await request.app.state.field_keys.rotate()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except KeyServiceError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    await audit(request, OWNER, "owner.keys_rotate", made["id"], details={"active_from": made["active_from"]})
+    return made
+
+
+@router.post("/encryption/rewrap")
+async def encryption_rewrap(request: Request):
+    """Every field key wrapped again with the configured key service's key (after changing ARGUS_KMS_KEY, or to
+    move to the key's newest version). No value is rewritten."""
+    await require_owner(request, fresh=True)
+    from argus.security.kms import KeyServiceError
+
+    try:
+        done = await request.app.state.field_keys.rewrap()
+    except KeyServiceError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    await audit(request, OWNER, "owner.keys_rewrap", "field-keys", details=done)
+    return done
+
+
+@router.delete("/encryption/keys/{kid}", status_code=204)
+async def encryption_destroy(kid: str, body: DestroyKey, request: Request):
+    """Destroy a retired field key. Backups taken while it was in use can no longer be read. Refused while any
+    value or case key still needs it."""
+    await require_owner(request, fresh=True)
+    if body.confirm != kid:
+        raise HTTPException(422, "Type the key's id to confirm")
+    try:
+        await request.app.state.field_keys.destroy(kid)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await audit(request, OWNER, "owner.keys_destroy", kid)
 
 
 # ---------------------------------------------------------------------------- admin keys and the log

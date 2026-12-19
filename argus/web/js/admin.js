@@ -312,8 +312,8 @@ const jobKind = (k) => JOB_KINDS[k] || k;
 const jobPill = (s) => { const [cls, label] = JOB_STATUS[s] || ["", s]; return html`<span class="pill ${cls}">${label}</span>`; };
 
 async function viewJobs() {
-  const [d, ev, kg] = await Promise.all([call("GET", "/api/owner/console/jobs"), call("GET", "/api/owner/console/evidence-storage"),
-    call("GET", "/api/owner/console/knowledge-graph")]);
+  const [d, ev, kg, enc] = await Promise.all([call("GET", "/api/owner/console/jobs"), call("GET", "/api/owner/console/evidence-storage"),
+    call("GET", "/api/owner/console/knowledge-graph"), call("GET", "/api/owner/console/encryption")]);
   const c = d.counts;
   const roleNote = d.role === "api" ? " This server runs no jobs itself (ARGUS_ROLE=api): workers started with argus --worker run them." : "";
   const workers = d.workers.length ? html`<div class="table-scroll"><table class="table"><thead><tr><th>Worker</th><th>Runs</th><th>Busy</th><th>Last seen</th></tr></thead><tbody>
@@ -336,6 +336,7 @@ async function viewJobs() {
     <div class="card card-pad" style="margin-bottom:16px"><h2>Workers</h2>${workers}</div>
     ${scheduledCard(d.scheduler, d.signals)}
     ${evidenceCard(ev)}
+    ${encryptionCard(enc)}
     ${knowledgeCard(kg)}
     <div class="card card-pad" style="margin-bottom:16px"><h2>Running now</h2>${running}</div>
     <div class="card card-pad"><h2>Failed</h2>${failures}</div>`);
@@ -373,6 +374,28 @@ function evidenceCard(ev) {
     <dl class="kv"><dt>New files go to</dt><dd>${toObjects ? `Object storage: ${ev.where}` : "The database"}</dd>
       <dt>In the database</dt><dd>${files(db)}</dd><dt>In object storage</dt><dd>${ev.where ? files(obj) : "Not set up"}</dd>${sweep}</dl>
     ${action ? html`<div style="margin-top:8px">${action}</div>` : ""}</div>`;
+}
+
+// 1.243.0: field encryption: the key service holding the key that wraps the field keys, the keys, and the pass.
+const KEY_STATES = { pending: ["", "Waiting to start"], active: ["ok", "Active"], retiring: ["warn", "Being replaced"], retired: ["", "Retired"] };
+const KMS_NAMES = { local: "Local key (from ARGUS_ENCRYPTION_KEY)", aws: "AWS KMS", gcp: "Google Cloud KMS", azure: "Azure Key Vault", vault: "HashiCorp Vault" };
+function encryptionCard(enc) {
+  if (!enc || (!enc.enabled && !enc.keys.length)) return "";
+  const state = (s) => { const [cls, label] = KEY_STATES[s] || ["", s]; return html`<span class="pill ${cls}">${label}</span>`; };
+  const rows = enc.keys.map((k) => html`<tr><td><code>${k.id}</code></td><td>${state(k.state)}${k.in_memory ? "" : html` <span class="pill critical">Not unwrapped</span>`}</td>
+    <td class="small">${KMS_NAMES[k.provider] || k.provider}<div class="muted small">${k.kek}</div></td><td>${k.values.toLocaleString()}</td>
+    <td class="small">${formatDate(k.created_at)}${k.active_from ? html`<div class="muted small">active from ${formatDate(k.active_from)}</div>` : ""}</td>
+    <td class="actions">${k.state === "retired" && !k.values ? html`<button class="btn sm ghost danger" type="button" data-act="key-destroy" data-id="${k.id}">Destroy</button>` : ""}</td></tr>`);
+  const pass = enc.pass.complete ? html`<span class="pill ok">Every value is under the active key</span>`
+    : html`<span class="pill">In progress</span> <span class="muted small">Values move a batch at a time; Argus keeps working meanwhile.</span>`;
+  return html`<div class="card card-pad" style="margin-bottom:16px"><div class="card-head wrap"><div><h2>Field encryption</h2>
+    <p class="muted small">Case data in the database is encrypted with field keys. They are stored only wrapped by a key in your key service, which never leaves it: each server unwraps them when it starts. Rotating makes a new key; values move onto it in the background. A retired key is kept so older backups can be read, until you destroy it.</p></div>
+    ${enc.enabled && !enc.waiting ? html`<div class="actions"><button class="btn sm" type="button" data-act="key-rotate">Rotate key</button> <button class="btn sm ghost" type="button" data-act="key-rewrap">Wrap again</button></div>` : ""}</div>
+    ${enc.waiting ? html`<p><span class="pill critical">Waiting for the key service</span> ${enc.problem}</p>` : ""}
+    <dl class="kv"><dt>Status</dt><dd>${enc.enabled ? "On" : html`<span class="pill warn">Turned off</span> values are being decrypted`}</dd><dt>Key service</dt><dd class="small">${enc.key_service}</dd>
+      <dt>Values</dt><dd>${pass}${enc.pass.plain_values && enc.enabled ? html` <span class="muted small">(${enc.pass.plain_values.toLocaleString()} still unencrypted)</span>` : ""}</dd>
+      <dt>Case keys</dt><dd class="small">${enc.case_keys.toLocaleString()}: each seals one case's evidence files, and is deleted with the case</dd></dl>
+    <div class="table-scroll"><table class="table"><thead><tr><th>Key</th><th>State</th><th>Wrapped by</th><th>Values</th><th>Made</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 
 // 1.209.0: the workspace knowledge graph, and adding the scans from before it was on.
@@ -702,6 +725,24 @@ on(root, "click", "[data-act]", async (_e, b) => {
     } finally {
       await show("jobs");
     }
+  });
+  if (act === "key-rotate") return guarded(async () => {
+    if (!window.confirm("Make a new field key? It becomes active within about a minute and values move onto it in the background.")) return;
+    const made = await call("POST", "/api/owner/console/encryption/rotate");
+    toast(`New key ${made.id}: active from ${formatDate(made.active_from)}`, "success", 6000);
+    await show("jobs");
+  });
+  if (act === "key-rewrap") return guarded(async () => {
+    const done = await call("POST", "/api/owner/console/encryption/rewrap");
+    toast(`${done.rewrapped} key(s) wrapped again with the configured key${done.skipped ? `; ${done.skipped} could not be` : ""}`, done.skipped ? "error" : "success", 6000);
+    await show("jobs");
+  });
+  if (act === "key-destroy") return guarded(async () => {
+    const typed = window.prompt(`Destroying key ${b.dataset.id} cannot be undone: backups taken while it was in use can no longer be read. Type the key's id to confirm.`);
+    if (typed === null) return;
+    await call("DELETE", `/api/owner/console/encryption/keys/${encodeURIComponent(b.dataset.id)}`, { confirm: typed.trim() });
+    toast("The key was destroyed", "success");
+    await show("jobs");
   });
   if (act === "register-refresh") return guarded(async () => {
     await call("POST", `/api/owner/console/registers/${encodeURIComponent(b.dataset.id)}/refresh`);

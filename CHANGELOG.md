@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.243.0] — Customer-managed keys
+
+### Added
+- **Field encryption** (`ARGUS_FIELD_ENCRYPTION=true`): case data in the database (case titles, purposes and notes,
+  scan targets and findings, evidence, audit details, alerts, reports...) is encrypted value by value with field keys
+  (AES-256-GCM), on SQLite and PostgreSQL. Identifiers, dates, statuses and counts stay readable.
+- **Customer-managed keys**: field keys are stored only wrapped by a key in your own key service: AWS KMS, Google
+  Cloud KMS, Azure Key Vault or HashiCorp Vault Transit (`ARGUS_KMS_PROVIDER`, `ARGUS_KMS_KEY`), or a local key
+  derived from `ARGUS_ENCRYPTION_KEY`. Argus uses each service's own credentials (IAM roles, workload identity,
+  managed identities, Vault tokens or Kubernetes login) and talks to its REST API directly.
+- Each server **unwraps the keys at start**; if the key service doesn't answer, the API answers 503 with Retry-After
+  and `/api/health` reports unready until it does, and nothing encrypted is written meanwhile.
+- **Keys change while Argus runs**: rotate in the owner console (Background work → Field encryption); the new key
+  becomes active once every server has it, and the earlier key's values are rewritten in the background under row
+  locks, then the key is retired (kept for older backups) until you destroy it. **Wrap again** re-wraps the field
+  keys after changing `ARGUS_KMS_KEY` or moving between services (done automatically when the setting changes).
+- **Per-case keys** seal each case's evidence files; deleting the case deletes its key, so copies left in buckets,
+  replicas or bucket backups can't be opened.
+- Turning field encryption on encrypts existing data, and turning it off decrypts it, in the same resumable pass.
+- Helm: `fieldEncryption.*` values and `secrets.kms*`; production preflight checks for the key service.
+- API: `/api/owner/console/encryption` (status), `/rotate`, `/rewrap`, `/keys/{id}` (destroy).
+- Security review: `docs/security-reviews/243-customer-managed-keys.md`.
+
+### Changed
+- On PostgreSQL the encrypted text columns are now `TEXT` (migration `0075`), and the unused indexes on
+  `investigations.target` and on `entities (type, value)` are replaced by one on `entities (type)`.
+
 ## [1.242.0] — Personal-data requests
 
 ### Added

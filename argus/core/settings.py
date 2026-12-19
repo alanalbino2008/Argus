@@ -793,6 +793,49 @@ class Settings(BaseSettings):
     encryption_previous_keys: list[SecretStr] = Field(
         default_factory=list, description="Former encryption keys, still accepted for decryption during rotation"
     )
+
+    # --- Field encryption and customer-managed keys (1.243.0) --------------------------------
+    field_encryption: bool = Field(
+        default=False,
+        description="Encrypt case data in the database (titles, notes, targets, findings, evidence) with field "
+        "keys wrapped by ARGUS_KMS_PROVIDER's key; turning it off decrypts it again",
+    )
+    kms_provider: Literal["local", "aws", "gcp", "azure", "vault"] = Field(
+        default="local",
+        description="Who holds the key that wraps field keys: local (derived from ARGUS_ENCRYPTION_KEY), aws (AWS "
+        "KMS), gcp (Google Cloud KMS), azure (Azure Key Vault) or vault (HashiCorp Vault Transit)",
+    )
+    kms_key: str = Field(
+        default="",
+        description="The key: an AWS KMS key ARN or alias ARN, a Google projects/.../cryptoKeys/... name, an Azure "
+        "Key Vault key URL, or a Vault Transit <mount>/<key name>",
+    )
+    kms_endpoint: str = Field(
+        default="", description="The key service's address: Vault's (required), or a private/VPC endpoint"
+    )
+    kms_ca_file: str = Field(default="", description="A CA bundle for the key service's TLS certificate")
+    kms_aws_region: str = Field(default="", description="AWS KMS region (else the key ARN's)")
+    kms_aws_access_key_id: SecretStr | None = Field(
+        default=None, description="AWS access key for KMS (else the standard AWS credential chain: env, EKS, ECS, EC2)"
+    )
+    kms_aws_secret_access_key: SecretStr | None = Field(default=None, description="That access key's secret")
+    kms_gcp_credentials_file: str = Field(
+        default="",
+        description="A Google service account key file (else GOOGLE_APPLICATION_CREDENTIALS, else the "
+        "metadata server: GKE workload identity, Compute Engine, Cloud Run)",
+    )
+    kms_azure_tenant_id: str = Field(default="", description="Azure tenant (else AZURE_TENANT_ID)")
+    kms_azure_client_id: str = Field(default="", description="Azure app or managed identity client id")
+    kms_azure_client_secret: SecretStr | None = Field(
+        default=None, description="Azure client secret (else workload identity, else the managed identity)"
+    )
+    kms_vault_token: SecretStr | None = Field(default=None, description="A Vault token allowed to use the Transit key")
+    kms_vault_token_file: str = Field(default="", description="A file holding the Vault token (Vault Agent)")
+    kms_vault_namespace: str = Field(default="", description="Vault Enterprise namespace")
+    kms_vault_k8s_role: str = Field(
+        default="", description="Log in to Vault with the pod's service account, as this role"
+    )
+    kms_vault_k8s_mount: str = Field(default="kubernetes", description="Where Vault's Kubernetes auth is mounted")
     notifications_enabled: bool = Field(default=True, description="Run the notification dispatcher")
     report_schedules_enabled: bool = Field(default=True, description="Run the scheduled-report loop")
     report_poll_seconds: float = Field(default=60.0, gt=0, description="How often due report schedules are checked")

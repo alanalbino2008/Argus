@@ -50,7 +50,8 @@ class InvestigationRow(Base):
     workspace_id: Mapped[str] = mapped_column(String(32), index=True, server_default="ws_default")
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    target: Mapped[str] = mapped_column(EncryptedText(512, label="investigations.target"), index=True)
+    # (1.243.0: no index: encrypted values can't be looked up, and the searches use lower()/contains())
+    target: Mapped[str] = mapped_column(EncryptedText(512, label="investigations.target"))
     target_type: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(16), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
@@ -80,7 +81,7 @@ class EntityRow(Base):
     data: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="entities.data"))
 
     __table_args__ = (
-        Index("ix_entities_type_value", "type", "value"),
+        Index("ix_entities_type", "type"),  # 1.243.0: not on the (possibly encrypted) value
         Index("ix_entities_entity_id", "entity_id"),
     )
 
@@ -953,6 +954,27 @@ class DataRequestRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     closed_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DataKeyRow(Base):
+    """A wrapped encryption key (1.243.0): a field key wrapped by the key service's key, or a case's key
+    wrapped by a field key. Never the key itself. A case key goes when its case does."""
+
+    __tablename__ = "data_keys"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(8))  # field | case
+    case_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("cases.id", ondelete="CASCADE"), nullable=True, unique=True
+    )
+    state: Mapped[str] = mapped_column(String(16))  # pending | active | retiring | retired (field keys); case
+    provider: Mapped[str] = mapped_column(String(16))  # local | aws | gcp | azure | vault | field (case keys)
+    kek: Mapped[str] = mapped_column(String(512))  # the wrapping key: its ARN/name/URL, or a field key's id
+    wrapped: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # pending: from
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index("ix_data_keys_purpose_state", "purpose", "state"),)
 
 
 class AccountWatchRow(Base):

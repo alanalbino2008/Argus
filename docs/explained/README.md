@@ -236,3 +236,4 @@ designed that way, and how it was tested. Newest last.
 | 235 | [Review: what is waiting for you, on a phone](235-review-on-a-phone.md) |
 | 236 | [Need-to-know access: a lawful basis, break-glass and legal hold](236-need-to-know-access.md) |
 | 237 | [Personal-data requests, records of processing and impact assessments](237-personal-data-requests.md) |
+| 238 | [Customer-managed keys: field encryption with your own key service](238-customer-managed-keys.md) |
