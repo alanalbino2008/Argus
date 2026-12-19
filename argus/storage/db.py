@@ -930,6 +930,31 @@ class CaseAccessGrantRow(Base):
     ended_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
+class DataRequestRow(Base):
+    """A personal-data request (1.242.0): someone asking for a copy of what the workspace holds about them, or
+    for it to be erased. Their identifiers are kept encrypted, so the request can be searched again; what was
+    found is not kept here (it is in the workspace already), only how many and what was done."""
+
+    __tablename__ = "data_requests"
+    __table_args__ = (Index("ix_data_requests_due", "workspace_id", "status", "due_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16))  # access | erasure
+    label: Mapped[str] = mapped_column(EncryptedText(300, label="data_requests.label"))
+    identifiers: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="data_requests.identifiers"))
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | answered | erased | refused | closed
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str] = mapped_column(EncryptedText(2000, label="data_requests.note"), default="")
+    outcome: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="data_requests.outcome"))
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closed_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class AccountWatchRow(Base):
     """An online account a case keeps an eye on: its profile is re-read and changes are recorded."""
 

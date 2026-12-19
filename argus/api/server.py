@@ -121,6 +121,7 @@ from argus.api.plan_routes import router as plan_router
 from argus.api.planner_routes import router as planner_router
 from argus.api.playbook_routes import RUNS as PLAYBOOK_RUNS
 from argus.api.playbook_routes import router as playbook_router
+from argus.api.privacy_routes import router as privacy_router
 from argus.api.query_routes import router as query_router
 from argus.api.quota_routes import router as quota_router
 from argus.api.ransomware_routes import router as ransomware_router
@@ -371,9 +372,11 @@ async def lifespan(app: FastAPI):
     app.state.exposure = ExposureRepository(db)
     app.state.remediation = RemediationRepository(db)
     app.state.cases = CaseRepository(db)
+    from argus.privacy.store import DataRequests
     from argus.security.case_access import BreakGlass, CasePolicies
 
     app.state.case_policies = CasePolicies(db)
+    app.state.data_requests = DataRequests(db)  # 1.242.0: personal-data requests
     app.state.cases.glass = app.state.break_glass = BreakGlass(db)
     from argus.security.quotas import Quotas
 
@@ -928,6 +931,7 @@ app.include_router(playbook_router)
 app.include_router(planner_router)
 app.include_router(review_router)
 app.include_router(case_access_router)
+app.include_router(privacy_router)
 app.include_router(subject_router)
 app.include_router(import_router)
 app.include_router(vault_router)

@@ -7,6 +7,7 @@ changes.
 | Release | Part | Review |
 |---|---|---|
 | 1.241.0 | Need-to-know access: lawful basis, break-glass, legal hold | [241-need-to-know-access.md](241-need-to-know-access.md) |
+| 1.242.0 | Personal-data requests, records of processing, DPIA helper | [242-personal-data-requests.md](242-personal-data-requests.md) |
 
 How a review is written:
 

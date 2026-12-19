@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.242.0] — Personal-data requests
+
+### Added
+- **Personal-data requests** (Settings, administrators): record an access or erasure request with the person's
+  names, emails, phones, usernames or wallets, and Argus finds them across the workspace: person records, case
+  entities and notes, evidence, comments, the scans about them and the scans that found their identifiers, and the
+  knowledge graph. Name-only matches are marked. Each request shows when it is due (a month from receipt) and when it
+  is overdue.
+- Restricted cases the administrator isn't on are counted (id, owner, matches), never shown.
+- **Export** downloads everything the administrator may see about the person as one JSON file.
+- **Erasure** shows its plan first: what is about the person is deleted (person records, their entities, scans whose
+  target is them, their identifiers in other scans' graphs and in the knowledge graph); notes, comments and evidence
+  that only mention them are left for a person to deal with; anything under legal hold or in a restricted case is
+  kept, with the reason. It can need a second administrator (`privacy.erase`). The request then keeps only how many
+  identifiers it had.
+- **Records of processing** (GDPR Article 30) as CSV or JSON, generated from the workspace: activities by lawful
+  basis, categories of data, sources, recipients, transfers, retention and security measures. Counts only.
+- **Impact assessment** in a case's More menu: a draft DPIA in Markdown with the nine EDPB screening criteria
+  answered from the case, what it can't know marked as unknown, and the description, necessity questions and
+  measures to complete.
+- API: `/api/privacy/requests` (and `/export`, `/erasure`, `/erase`), `/api/privacy/ropa`, `/api/cases/{id}/dpia`.
+- Security review: `docs/security-reviews/242-personal-data-requests.md`.
+
 ## [1.241.0] — Need-to-know access
 
 ### Added

@@ -549,8 +549,14 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Personal-data requests (1.242.0).** Migration `0074` adds the `data_requests` table (the person's identifiers
+are encrypted at rest like case data, where that is on, and replaced by counts once a request is erased). Nothing to set. Consider
+protecting **Erase a person's data for a personal-data request** in **Two-person approval**. Erasure doesn't reach
+backups taken before it: they keep the data until your backup retention removes them, which your records of
+processing should say.
+
 **Need-to-know access (1.241.0).** Migration `0073` adds `cases.lawful_basis` and two tables, `case_policies` and
-`case_access_grants` (the break-glass reason is encrypted with the field key). Existing workspaces keep the lawful
+`case_access_grants` (the break-glass reason is encrypted at rest like case data, where that is on). Existing workspaces keep the lawful
 basis optional, so nothing stops working on upgrade; new workspaces need one before a person is researched. Choose
 the level in Settings → **Case access**. Break-glass into restricted cases is off; if you allow it, consider
 protecting **Open a restricted case by break-glass** in **Two-person approval**, and make sure high alerts reach a

@@ -219,6 +219,7 @@ function caseMenu() {
     { label: "Director on a date", hint: "Was someone a company director when a contract was awarded?", icon: "organization", run: () => runAct("director-check") },
     { label: "Safety", hint: "How this case reaches the internet", icon: "shield", run: () => runAct("safety") },
     { label: "Lawful basis", hint: "The legal ground for processing people's data in this case", icon: "shield", hidden: !canEdit(), run: () => runAct("basis") },
+    { label: "Impact assessment", hint: "A draft DPIA: the screening criteria answered from this case", icon: "shield", run: () => runAct("dpia") },
     { label: "Evidence bundle", hint: "Everything, verifiable, in one zip", icon: "download", run: () => runAct("export") },
     { separator: true, hidden: !admin && !canEdit() },
     { label: c.legal_hold ? "Release legal hold" : "Legal hold", hint: c.legal_hold ? "Allow deleting again" : "Protect from deletion", icon: "shield", hidden: !admin, run: () => runAct("legal-hold") },
@@ -884,6 +885,7 @@ export function initCases(el, actions) {
         return refresh();
       }
       if (act === "export") return download(`/api/cases/${enc(current.id)}/export`, `argus-case-${current.id}.zip`);
+      if (act === "dpia") return download(`/api/cases/${enc(current.id)}/dpia?format=md`, `dpia-${current.id}.md`);
       if (act === "file") return download(`/api/evidence/${enc(id)}/files/${enc(btn.dataset.file)}?download=true`, btn.dataset.file);
       if (act === "tsr") return download(`/api/evidence/${enc(id)}/timestamp.tsr`, `${id}.tsr`);
       if (act === "verify") {

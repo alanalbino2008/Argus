@@ -12,6 +12,7 @@ import { countryOptions, planCards, wirePlanButtons } from "../onboarding.js";
 
 let pendingLogo; // undefined = keep, "" = remove, "data:..." = replace
 let logoUrl = null;
+let dsr = null; // 1.242.0: the personal-data request open in Settings, with what was found
 
 let root;
 const checks = {}; // route name -> result of its last test
@@ -211,6 +212,39 @@ export function initSettings(el) {
         toast(on ? "Scores use this workspace's adjustment" : "Scores use the default weights", "success");
       } else if (act === "break-glass") {
         openBreakGlass(id);
+        return;
+      } else if (act === "dsr-open") {
+        dsr = await api.get(`/api/privacy/requests/${enc(id)}`);
+        render();
+        return;
+      } else if (act === "dsr-hide") {
+        dsr = null;
+        render();
+        return;
+      } else if (act === "dsr-export") {
+        await download(`/api/privacy/requests/${enc(id)}/export`, `personal-data-${id}.json`);
+        toast("Exported. Check it for other people's data and exemptions before sending it", "success", 8000);
+        dsr = await api.get(`/api/privacy/requests/${enc(id)}`);
+      } else if (act === "dsr-plan") {
+        dsr = { ...dsr, plan: await api.get(`/api/privacy/requests/${enc(id)}/erasure`) };
+        render();
+        return;
+      } else if (act === "dsr-erase") {
+        const c = dsr?.plan?.counts || {};
+        if (!(await confirmDialog({ title: "Erase this person's data?", message: `${c.delete || 0} record(s) are permanently deleted. ${c.review || 0} only mention them and are left for you to deal with by hand; ${c.kept || 0} are kept (legal hold or a restricted case). The request then keeps only how many identifiers it had.`, confirm: "Erase", danger: true }))) return;
+        try {
+          const r = await api.post(`/api/privacy/requests/${enc(id)}/erase`);
+          const n = Object.values(r.erased || {}).reduce((a, b) => a + b, 0);
+          toast(`Erased ${n} record(s)`, "success");
+          dsr = await api.get(`/api/privacy/requests/${enc(id)}`);
+        } catch (err) { toast(err.message, err.status === 202 ? "info" : "error", 8000); }
+      } else if (act === "dsr-status") {
+        await api.patch(`/api/privacy/requests/${enc(id)}`, { status: btn.dataset.status });
+        toast("Request updated", "success");
+        dsr = null;
+      } else if (act === "ropa") {
+        const format = btn.dataset.format;
+        await download(`/api/privacy/ropa?format=${format}`, `records-of-processing.${format}`);
         return;
       } else if (act === "integrity-check") {
         btn.disabled = true;
@@ -442,6 +476,17 @@ export function initSettings(el) {
       await refresh();
       return;
     }
+    if (e.target.id === "dsr-form") {
+      e.preventDefault();
+      const list = (sel) => $(sel).value.split(/[,\n]/).map((v) => v.trim()).filter(Boolean);
+      const identifiers = { names: list("#dsr-names"), emails: list("#dsr-emails"), phones: list("#dsr-phones"), usernames: list("#dsr-usernames"), wallets: list("#dsr-wallets") };
+      try {
+        dsr = await api.post("/api/privacy/requests", { kind: $("#dsr-kind").value, label: $("#dsr-label").value, identifiers, received_at: $("#dsr-received").value ? new Date($("#dsr-received").value).toISOString() : null });
+        toast("Request recorded; here is what the workspace holds", "success");
+      } catch (err) { toast(err.message, "error", 6000); }
+      await refresh();
+      return;
+    }
     if (e.target.id === "case-policy-form") {
       e.preventDefault();
       const breakGlass = $("#cp-glass").checked;
@@ -517,9 +562,10 @@ export async function refresh() {
     wsAdmin ? api.get("/api/v2/scoring/quality").catch(() => null) : null,
     wsAdmin ? api.get("/api/ai/policy").catch(() => null) : null,
     wsAdmin ? api.get("/api/case-access/policy").catch(() => null) : null,
+    wsAdmin ? api.get("/api/privacy/requests").catch(() => null) : null,
   ];
-  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure, calibration, quality, aiPolicy, casePolicy] = await Promise.all(tasks);
-  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure, calibration, quality, aiPolicy, casePolicy,
+  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure, calibration, quality, aiPolicy, casePolicy, dataRequests] = await Promise.all(tasks);
+  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure, calibration, quality, aiPolicy, casePolicy, dataRequests,
     sealed: casePolicy?.break_glass ? await api.get("/api/case-access/restricted").catch(() => []) : [] };
   if (logoUrl) URL.revokeObjectURL(logoUrl);
   logoUrl = null;
@@ -804,6 +850,72 @@ function aiCard() {
       <button class="btn sm" type="submit">Save</button>
     </form>
     <p class="small" style="margin-top:10px">${state} ${spent}</p>
+  </div>`;
+}
+
+// 1.242.0: personal-data requests (find, export, erase) and the records of processing.
+const DSR_KINDS = { subjects: "person records", items: "case notes and entities", evidence: "evidence", comments: "comments", scans: "scans", knowledge: "identifiers in the knowledge graph" };
+
+function dsrFound(found) {
+  if (!found) return html`<p class="muted small">This person's data was erased; the request keeps only how many identifiers it had.</p>`;
+  const c = found.counts;
+  const hidden = Object.values(found.cases).filter((x) => !x.visible);
+  return html`<ul class="small" style="margin:6px 0 10px 18px">
+      ${Object.entries(DSR_KINDS).map(([k, label]) => html`<li>${c[k]} ${label}</li>`)}
+      <li>in ${c.cases} case(s)${c.held_cases ? `, ${c.held_cases} on legal hold` : ""}</li>
+    </ul>
+    ${found.names_only ? html`<p class="muted small">Found by name only: two people can share a name, so check each match.</p>` : ""}
+    ${hidden.length ? html`<p class="small">${ico("lock")} ${hidden.length} restricted case(s) you are not on also hold matches: ${hidden.map((x) => html`<code>${x.id}</code> (owner ${x.owner}, ${x.matches})`)}. Ask their owners to deal with them.</p>` : ""}`;
+}
+
+function dsrPlan(plan) {
+  if (!plan) return "";
+  const rows = (group) => Object.entries(group || {}).map(([k, v]) => html`<li>${v.length} ${DSR_KINDS[k] || (k === "mentions" ? "scans that found their identifiers (taken out of each)" : k === "legal_hold" ? "kept: legal hold" : k === "restricted" ? "kept: restricted case" : k)}</li>`);
+  return html`<div class="card-pad" style="border:1px solid var(--line);border-radius:8px;margin:8px 0">
+    <strong class="small">Erasing would delete</strong><ul class="small" style="margin:4px 0 8px 18px">${rows(plan.delete)}</ul>
+    <strong class="small">Left for you to deal with by hand (they only mention the person)</strong><ul class="small" style="margin:4px 0 8px 18px">${rows(plan.review)}</ul>
+    <strong class="small">Kept</strong><ul class="small" style="margin:4px 0 8px 18px">${rows(plan.kept)}</ul>
+    <button class="btn sm danger" data-act="dsr-erase" data-id="${dsr.request.id}">${ico("trash")}Erase…</button>
+  </div>`;
+}
+
+function privacyCard() {
+  const list = data.dataRequests;
+  if (!list) return "";
+  const status = { open: "Open", answered: "Answered", erased: "Erased", refused: "Refused", closed: "Closed" };
+  const open = dsr?.request;
+  return html`<div class="card card-pad" style="margin-top:16px">
+    <div class="card-head"><div><h2>Personal-data requests</h2><p class="muted small">When someone asks for a copy of what you hold about them, or for it to be erased, record the request here: Argus finds them across the workspace by name, email, phone, username or wallet, exports what you hold, and erases what is about them while keeping legal holds. The month to answer runs from when it was received.</p></div>
+      <div class="actions"><button class="btn sm" data-act="ropa" data-format="csv">${ico("download")}Records of processing (CSV)</button><button class="btn sm ghost" data-act="ropa" data-format="json">JSON</button></div></div>
+    <form id="dsr-form" class="filters" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">
+      <label class="small">Request <select id="dsr-kind" class="select"><option value="access">Access (a copy)</option><option value="erasure">Erasure</option></select></label>
+      <label class="small">Reference <input id="dsr-label" class="input" required minlength="2" maxlength="300" placeholder="DSR-2026-014"></label>
+      <label class="small">Received <input id="dsr-received" class="input" type="date"></label>
+      <label class="small">Names <input id="dsr-names" class="input" placeholder="Full name, another name"></label>
+      <label class="small">Emails <input id="dsr-emails" class="input" placeholder="one@example.com, two@…"></label>
+      <label class="small">Phones <input id="dsr-phones" class="input" placeholder="+44 20 7946 0000"></label>
+      <label class="small">Usernames <input id="dsr-usernames" class="input"></label>
+      <label class="small">Wallets <input id="dsr-wallets" class="input"></label>
+      <button class="btn sm" type="submit">Record and search</button>
+    </form>
+    ${open ? html`<div class="card-pad" style="border:1px solid var(--line);border-radius:8px;margin-bottom:12px">
+      <div class="card-head"><div><h3 style="margin:0">${open.label} <span class="pill">${status[open.status] || open.status}</span></h3>
+        <p class="muted small">${open.kind === "erasure" ? "Erasure" : "Access"} · received ${formatDate(open.received_at)} · due ${formatDate(open.due_at)}${open.overdue ? " · overdue" : ""}</p></div>
+        <button class="btn sm ghost" data-act="dsr-hide" aria-label="Close this request">${ico("x")}</button></div>
+      ${dsrFound(dsr.found)}
+      ${open.status !== "erased" ? html`<div class="actions" style="flex-wrap:wrap">
+        <button class="btn sm" data-act="dsr-export" data-id="${open.id}">${ico("download")}Export what you hold</button>
+        ${open.kind === "erasure" ? html`<button class="btn sm" data-act="dsr-plan" data-id="${open.id}">See what erasing would do</button>` : ""}
+        ${open.status === "open" ? html`<button class="btn sm ghost" data-act="dsr-status" data-status="answered" data-id="${open.id}">Mark answered</button>` : ""}
+        <button class="btn sm ghost" data-act="dsr-status" data-status="closed" data-id="${open.id}">Close</button></div>` : ""}
+      ${dsrPlan(dsr.plan)}
+    </div>` : ""}
+    ${list.length ? html`<table class="table"><thead><tr><th>Reference</th><th>Request</th><th>Status</th><th>Due</th><th></th></tr></thead><tbody>${list.map((r) => html`<tr>
+      <td>${r.label}</td><td>${r.kind === "erasure" ? "Erasure" : "Access"}</td>
+      <td>${status[r.status] || r.status}</td>
+      <td>${r.overdue ? html`<span class="pill high">overdue</span> ` : ""}${formatDate(r.due_at)}</td>
+      <td><button class="btn sm" data-act="dsr-open" data-id="${r.id}">Open</button></td></tr>`)}</tbody></table>` : html`<p class="muted small">No requests yet.</p>`}
+    <p class="muted small">Searches, exports and erasures are in the audit log by the request's reference number, never with the person's details. Erasure can need a second administrator (Two-person approval).</p>
   </div>`;
 }
 
@@ -1223,7 +1335,7 @@ function render() {
     ${apiCard()}
     ${brandingCard()}
     ${verifyCard()}
-    ${admin ? html`${platform ? usersCard() : ""}${platform ? scimCard() : ""}${platform ? integrityCard() : ""}${approvalsCard()}${caseAccessCard()}${accessCard()}${retentionCard()}${scoringCard()}${aiCard()}${keysCard()}${auditCard()}${platform ? pluginsCard() : ""}`
+    ${admin ? html`${platform ? usersCard() : ""}${platform ? scimCard() : ""}${platform ? integrityCard() : ""}${approvalsCard()}${caseAccessCard()}${privacyCard()}${accessCard()}${retentionCard()}${scoringCard()}${aiCard()}${keysCard()}${auditCard()}${platform ? pluginsCard() : ""}`
       : html`<div class="card" style="margin-top:16px">${empty("shield", "Administration", "API keys and the audit log are available to this workspace's administrators.")}</div>`}
   </div>`);
   buildSettingsIndex(root);
