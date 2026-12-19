@@ -88,6 +88,7 @@ def argus_server(tmp_path):
         log.close()
 
 
+@pytest.mark.timeout(660)  # ~100 views in a browser: the audit has its own 600-second limit, longer than the default
 def test_every_page_meets_wcag_22_aa(argus_server):
     result = subprocess.run([shutil.which("node"), str(AUDIT), argus_server, KEY], cwd=ROOT,  # noqa: S603
                             capture_output=True, text=True, timeout=600, check=False)  # fmt: skip

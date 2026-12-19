@@ -23,6 +23,13 @@
 - API: `/api/privacy/requests` (and `/export`, `/erasure`, `/erase`), `/api/privacy/ropa`, `/api/cases/{id}/dpia`.
 - Security review: `docs/security-reviews/242-personal-data-requests.md`.
 
+### Fixed
+- Rating cells of a competing-hypotheses matrix while many others save at the same moment could give up with
+  "someone saved since": a save that loses the race now waits a random moment before trying again, and tries more
+  times.
+- The accessibility check scans about a hundred views and could exceed the default per-test time limit on a slow
+  machine; it now has the longer limit its audit already allows.
+
 ## [1.241.0] — Need-to-know access
 
 ### Added

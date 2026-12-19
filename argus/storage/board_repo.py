@@ -7,6 +7,8 @@ or a piece of evidence), which the board shows and the linked views can select.
 
 from __future__ import annotations
 
+import asyncio
+import random
 import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -55,7 +57,8 @@ class StaleQuestion(Exception):
 
 
 MAX_QUESTIONS = 50  # per case
-SAVE_ATTEMPTS = 8  # a cell rating that keeps losing the race to other saves gives up after this many tries
+SAVE_ATTEMPTS = 24  # a cell rating that keeps losing the race to other saves gives up after this many tries
+BACKOFF = 0.01  # seconds, times the attempt, at most: losers wait a random moment so they don't collide again
 
 
 def _question(row: CaseQuestionRow) -> dict[str, Any]:
@@ -195,7 +198,9 @@ class BoardRepository:
         The write only lands if the version is still the one read (compare and swap), so two saves at the same
         moment never lose one another, on SQLite (which has no row locks) as on PostgreSQL. A save that loses the
         race reads again and re-applies its change."""
-        for _ in range(SAVE_ATTEMPTS):
+        for attempt in range(SAVE_ATTEMPTS):
+            if attempt:  # lost the race last time: step aside for a random moment, or the same saves collide again
+                await asyncio.sleep(random.uniform(0, BACKOFF * attempt))
             async with self.db.session() as s, s.begin():
                 row = await s.get(CaseQuestionRow, question_id)
                 if row is None or row.case_id != case_id:
