@@ -32,6 +32,8 @@ let watches = []; // accounts this case watches
 let caseTab = "overview"; // overview | timeline | map | people | playbooks | analyst
 let watchable = null; // platforms that can be watched
 let kinds = null; // relationship kinds, loaded once
+let glass = []; // 1.241.0: openings of a restricted case by break-glass (for its owner and members)
+let glassCase = null; // the case the break-glass dialog is for
 let actionsRef = null;
 let pendingEntity = null; // an entity sent from the graph, waiting for a case to be chosen
 const thumbs = new Map(); // capture id -> object URL of its screenshot
@@ -42,7 +44,8 @@ const ENTITY_TYPES = ["person", "organisation", "username", "account", "email", 
   "location", "vehicle", "document", "wallet", "other"];
 const FROM_GRAPH = { person: "person", email: "email", username: "username", phone: "phone", domain: "domain",
   subdomain: "domain", ip_address: "ip", organization: "organisation", location: "location", crypto_wallet: "wallet" };
-const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role);
+// Break-glass access (1.241.0) is read only: nothing to edit, add or delete.
+const canEdit = () => ["analyst", "admin"].includes(state.workspace?.role) && current?.access !== "break_glass";
 const short = (digest) => `${digest.slice(0, 12)}…`;
 const anonymous = (c) => c.opsec_mode === "anonymous";
 const CASE_STATUS = { open: () => t("Open"), closed: () => t("Closed"), archived: () => t("Archived") };
@@ -215,6 +218,7 @@ function caseMenu() {
     { label: "Second reviews", hint: "Findings a second analyst reviews before the case relies on them", icon: "check", run: () => runAct("reviews") },
     { label: "Director on a date", hint: "Was someone a company director when a contract was awarded?", icon: "organization", run: () => runAct("director-check") },
     { label: "Safety", hint: "How this case reaches the internet", icon: "shield", run: () => runAct("safety") },
+    { label: "Lawful basis", hint: "The legal ground for processing people's data in this case", icon: "shield", hidden: !canEdit(), run: () => runAct("basis") },
     { label: "Evidence bundle", hint: "Everything, verifiable, in one zip", icon: "download", run: () => runAct("export") },
     { separator: true, hidden: !admin && !canEdit() },
     { label: c.legal_hold ? "Release legal hold" : "Legal hold", hint: c.legal_hold ? "Allow deleting again" : "Protect from deletion", icon: "shield", hidden: !admin, run: () => runAct("legal-hold") },
@@ -237,6 +241,38 @@ function markSelected(scroll) {
   const key = sel ? `${sel.type}:${sel.id}` : "";
   for (const el of root.querySelectorAll("[data-ref]")) el.classList.toggle("is-selected", el.dataset.ref === key);
   if (scroll && key) root.querySelector(`[data-ref="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center" });
+}
+
+const BASES = { consent: () => t("Consent"), contract: () => t("Contract"), legal_obligation: () => t("Legal obligation"),
+  vital_interests: () => t("Vital interests"), public_task: () => t("Public task"), legitimate_interests: () => t("Legitimate interests"),
+  journalism: () => t("Journalism"), law_enforcement: () => t("Law enforcement"), legal_claims: () => t("Legal claims"), other: () => t("Other") };
+const basisLabel = (code) => BASES[code]?.() ?? code;
+
+/** Break-glass (1.241.0): the admin's own read-only access, or the live openings the case's people can end. */
+function glassBanner(c) {
+  if (c.access === "break_glass") {
+    return html`<div class="callout warn" role="status">${ico("shield")}<span>${t("You opened this case by break-glass: read only, until {time}. Its owner and members have been told.", { time: formatDate(c.break_glass.expires_at) })}</span>
+      <button class="btn sm" data-act="end-glass" data-id="${c.break_glass.id}">${t("End now")}</button></div>`;
+  }
+  const live = glass.filter((g) => g.active);
+  return live.map((g) => html`<div class="callout warn" role="status">${ico("shield")}<span>${t("{name} opened this case by break-glass until {time}: “{reason}”", { name: g.who, time: formatDate(g.expires_at), reason: g.reason })}</span>
+    <button class="btn sm" data-act="end-glass" data-id="${g.id}">${t("End it")}</button></div>`);
+}
+
+/** Fill a lawful-basis list from the workspace's policy; returns the policy. */
+async function fillBasis(select, chosen = "") {
+  const policy = await api.get("/api/case-access/policy");
+  setHTML(select, html`<option value="">${t("Not recorded")}</option>${policy.lawful_bases.map((b) => html`<option value="${b.code}" ${b.code === chosen ? "selected" : ""}>${basisLabel(b.code)}</option>`)}`);
+  return policy;
+}
+
+/** From Settings: open a restricted case by break-glass (asks for the reason). */
+export function openBreakGlass(caseId) {
+  glassCase = caseId;
+  const form = $("#glass-modal form");
+  form.reset();
+  form.querySelector(".error-text").textContent = "";
+  openModal("glass-modal");
 }
 
 function caseHero(c) {
@@ -262,8 +298,10 @@ function caseHero(c) {
         <select class="select" data-act-select="status" aria-label="${t("Case status")}">${["open", "closed", "archived"].map((s) => html`<option value="${s}" ${c.status === s ? "selected" : ""}>${CASE_STATUS[s]()}</option>`)}</select>
       </div>` : ""}
     </div>
+    ${glassBanner(c)}
     <p class="case-purpose">${c.purpose}</p>
-    <div class="case-meta">${c.authorization ? html`<span>${ico("shield")}${t("Authorisation: {text}", { text: c.authorization })}</span>` : ""}
+    <div class="case-meta">${c.lawful_basis ? html`<span>${ico("shield")}${t("Lawful basis: {basis}", { basis: basisLabel(c.lawful_basis) })}</span>` : html`<span class="muted">${ico("shield")}${t("No lawful basis recorded")}</span>`}
+      ${c.authorization ? html`<span>${ico("shield")}${t("Authorisation: {text}", { text: c.authorization })}</span>` : ""}
       <span>${ico("person")}${t("Opened by {name}", { name: c.created_by })}</span><span>${ico("history")}${timeAgo(c.created_at)}</span>
       ${c.restricted ? html`<span>${ico("eye")}${t("Visible to {names}", { names: list([c.created_by, ...c.members]) })}</span>` : ""}</div>
     <div id="case-live" class="case-live-slot"></div>
@@ -338,6 +376,7 @@ async function loadThumbs() {
 async function loadCase(id) {
   const [c, w] = await Promise.all([api.get(`/api/cases/${enc(id)}`), api.get(`/api/cases/${enc(id)}/watches`).catch(() => [])]);
   watches = w;
+  glass = c.restricted && c.access !== "break_glass" ? await api.get(`/api/cases/${enc(id)}/break-glass`).catch(() => []) : [];
   return c;
 }
 
@@ -487,7 +526,7 @@ const FORMS = {
     const identifier = $("#inv-identifier").value.trim();
     if (!identifier) throw new Error("Type something to investigate.");
     const r = await api.post("/api/investigate", { identifier, name: $("#inv-name").value.trim(),
-      purpose: $("#inv-purpose").value.trim(), authorization: $("#inv-authorization").value.trim(),
+      purpose: $("#inv-purpose").value.trim(), authorization: $("#inv-authorization").value.trim(), lawful_basis: $("#inv-basis").value,
       rounds: Number($("#inv-rounds").value), confirmed: true });
     closeModal("investigate-modal");
     if (r.started) toast("Investigation started: searching from what you typed", "success");
@@ -499,7 +538,8 @@ const FORMS = {
     const created = await api.post("/api/cases", { title: $("#case-title").value.trim(), purpose: $("#case-purpose").value.trim(),
       restricted: $("#case-restricted").checked, members: $("#case-members").value.split(",").map((m) => m.trim()).filter(Boolean),
       tags: $("#case-tags").value.split(",").map((t) => t.trim()).filter(Boolean), egress: $("#case-egress").value,
-      opsec_mode: $("#case-anonymous").checked ? "anonymous" : "standard", authorization: $("#case-authorization").value.trim(), confirmed: true });
+      opsec_mode: $("#case-anonymous").checked ? "anonymous" : "standard", authorization: $("#case-authorization").value.trim(),
+      lawful_basis: $("#case-basis").value, confirmed: true });
     closeModal("case-modal");
     await openCase(created.id);
   },
@@ -515,6 +555,18 @@ const FORMS = {
       btn.disabled = false;
       btn.textContent = "Capture now";
     }
+  },
+  "basis-form": async () => {
+    await api.patch(`/api/cases/${enc(current.id)}`, { lawful_basis: $("#basis-select").value, authorization: $("#basis-authorization").value.trim() });
+    closeModal("basis-modal");
+    toast("Lawful basis saved (recorded in the audit log)", "success");
+  },
+  "glass-form": async () => {
+    const id = glassCase;
+    await api.post(`/api/cases/${enc(id)}/break-glass`, { reason: $("#glass-reason").value.trim() });
+    closeModal("glass-modal");
+    toast("Opened by break-glass: read only. Its owner and members have been told.", "info", 6000);
+    await openCase(id);
   },
   "safety-form": async () => {
     await api.patch(`/api/cases/${enc(current.id)}`, { egress: $("#safety-egress").value, opsec_mode: $("#safety-anonymous").checked ? "anonymous" : "standard" });
@@ -579,7 +631,7 @@ const FORMS = {
 };
 
 export async function openDialog(act) {
-  const ids = { watch: "watch-modal", safety: "safety-modal", capture: "capture-modal", upload: "upload-modal", entity: "entity-modal", link: "link-modal", event: "event-modal", note: "note-modal", scan: "scan-modal", "new-case": "case-modal", investigate: "investigate-modal" };
+  const ids = { watch: "watch-modal", safety: "safety-modal", capture: "capture-modal", upload: "upload-modal", entity: "entity-modal", link: "link-modal", event: "event-modal", note: "note-modal", scan: "scan-modal", "new-case": "case-modal", investigate: "investigate-modal", basis: "basis-modal" };
   const modal = ids[act];
   const form = $(`#${modal} form`);
   form.reset();
@@ -596,6 +648,15 @@ export async function openDialog(act) {
     setHTML($("#link-kind"), html`${kinds.groups.map((g) => html`<optgroup label="${GROUP_NAMES[g] || g}">${kinds.kinds.filter((k) => k.group === g).map((k) => html`<option value="${k.kind}" ${k.kind === "associate" ? "selected" : ""}>${k.label}</option>`)}</optgroup>`)}`);
   }
   if (["capture", "safety", "new-case"].includes(act)) routes = await loadRoutes();
+  if (act === "new-case" || act === "investigate") {
+    const policy = await fillBasis($(act === "new-case" ? "#case-basis" : "#inv-basis"));
+    const needed = policy.require_basis === "all" || (act === "investigate" && policy.require_basis === "people");
+    $(act === "new-case" ? "#case-basis-hint" : "#inv-basis-hint").textContent = needed ? t("Needed in this workspace") : t("optional");
+  }
+  if (act === "basis") {
+    await fillBasis($("#basis-select"), current.lawful_basis);
+    $("#basis-authorization").value = current.authorization || "";
+  }
   if (act === "watch") {
     watchable ||= await api.get("/api/watchable-platforms");
     setHTML($("#watch-platform"), html`<optgroup label="Full profile (name, bio, links, picture)">${watchable.detailed.map((p) => html`<option value="${p}">${p}</option>`)}</optgroup>
@@ -800,6 +861,16 @@ export function initCases(el, actions) {
       if (act === "case-scan") return actionsRef.newInvestigation({ caseId: current.id, caseTitle: current.title, egress: current.egress, anonymous: anonymous(current) });
       if (act === "verify-report") return verifyReport();
       if (act === "case-report") return download(`/api/cases/${enc(current.id)}/report.html`, `argus-case-${current.id}-report.html`);
+      if (act === "end-glass") {
+        const mine = current.access === "break_glass";
+        if (!(await confirmDialog({ title: mine ? t("End your break-glass access?") : t("End this break-glass access?"), message: mine ? t("You will no longer be able to open this case.") : t("The administrator will no longer be able to open this case."), confirm: t("End it"), danger: true }))) return;
+        try {
+          await api.del(`/api/cases/${enc(current.id)}/break-glass/${enc(btn.dataset.id)}`);
+          toast(t("Break-glass access ended"), "success");
+          if (mine) { current = null; return refresh(); }
+        } catch (err) { toast(err.message, "error"); }
+        return refresh();
+      }
       if (act === "legal-hold") {
         const holding = !current.legal_hold;
         const ok = await confirmDialog(holding

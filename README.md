@@ -865,6 +865,7 @@ the addresses published on a website) and it follows the money.
 - **Report studio**: write the report from the case with templates; drag findings in and every statement carries numbered citations to its evidence; redact names for sharing; export signed HTML, PDF or Word.
 - **Languages**: English, Arabic (right to left), Spanish and French for the case workspace and the frame, chosen per analyst in Settings; plural forms, dates and lists in each language's own way; a test fails on any untranslated or stale sentence.
 - **Review on a phone**: approvals to decide, alerts that are yours or nobody's, and AI-planned steps waiting in your cases, in one list with thumb-sized decisions; approving and searching a person always ask once more.
+- **Need-to-know access**: each case can record its lawful basis, and a workspace can require one before a person is researched or on every case; restricted cases stay closed even to administrators unless the workspace allows break-glass, which is read only, time-limited, audited, alerted and told to the case's people, who can end it; a legal hold stops every deletion inside the case. Reviewed in [`docs/security-reviews/`](docs/security-reviews/README.md).
   Select someone on the link chart and **Show in Map** centres them; filter by a word and every view narrows to it
   ([`docs/explained/229-linked-case-views.md`](docs/explained/229-linked-case-views.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only

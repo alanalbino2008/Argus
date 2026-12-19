@@ -3,7 +3,9 @@
 **Who can see a case.** Every member of the workspace, unless the case is *restricted*: then only
 its owner and the people listed as members. There is no administrator exception, because a
 journalist protecting a source needs the case to be invisible even to colleagues. A restricted
-case someone may not open answers "not found", exactly like a case that does not exist.
+case someone may not open answers "not found", exactly like a case that does not exist. Since
+1.241.0 a workspace can allow break-glass: an administrator's read-only access for a few hours,
+audited, alerted and told to the case's people (see :mod:`argus.security.case_access`).
 
 **Chain of custody.** Every action on a piece of evidence (captured, viewed, downloaded,
 exported, verified) is an entry whose hash covers the previous entry's hash. Altering or
@@ -44,6 +46,7 @@ CASE_FIELDS = (
     "egress",
     "opsec_mode",
     "authorization",
+    "lawful_basis",
 )
 ITEM_FIELDS = ("title", "body", "data", "occurred_at")
 
@@ -66,7 +69,7 @@ def _case(row: CaseRow) -> dict[str, Any]:
         "opsec_mode": row.opsec_mode or "standard", "created_by": row.created_by,
         "created_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
         "legal_hold": bool(row.legal_hold), "legal_hold_note": row.legal_hold_note, "legal_hold_by": row.legal_hold_by,
-        "authorization": row.authorization or "",
+        "authorization": row.authorization or "", "lawful_basis": row.lawful_basis or "",
     }  # fmt: skip
 
 
@@ -113,6 +116,7 @@ class CaseRepository:
         self.quotas: Any = None  # set at start-up: evidence storage is held to the workspace's quota
         self.objects: EvidenceObjects | None = None  # 1.206.0: set at start-up when object storage is configured
         self.write_objects = False  # ARGUS_EVIDENCE_STORE=s3: new files go there
+        self.glass: Any = None  # 1.241.0: set at start-up, the break-glass grants (argus.security.case_access)
 
     @property
     def to_objects(self) -> bool:
@@ -145,7 +149,9 @@ class CaseRepository:
         async with self.db.session() as s:
             rows = (await s.scalars(select(CaseRow).where(CaseRow.workspace_id == workspace_id)
                                     .order_by(CaseRow.updated_at.desc()))).all()  # fmt: skip
-            cases = [_case(r) for r in rows if visible(r, who)]
+            hidden = [r.id for r in rows if not visible(r, who)]
+            granted = await self._granted(workspace_id, who, hidden)
+            cases = [self._as_seen(r, who, granted) for r in rows if visible(r, who) or r.id in granted]
             ids = [c["id"] for c in cases]
             counts: dict[str, dict[str, int]] = {i: {} for i in ids}
             if ids:
@@ -162,9 +168,32 @@ class CaseRepository:
     async def get(self, case_id: str, *, workspace_id: str, who: str) -> dict[str, Any] | None:
         async with self.db.session() as s:
             row = await s.get(CaseRow, case_id)
-        if row is None or row.workspace_id != workspace_id or not visible(row, who):
+        if row is None or row.workspace_id != workspace_id:
             return None
-        return _case(row)
+        granted = {} if visible(row, who) else await self._granted(workspace_id, who, [row.id])
+        if not visible(row, who) and row.id not in granted:
+            return None
+        return self._as_seen(row, who, granted)
+
+    async def _granted(self, workspace_id: str, who: str, case_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Break-glass grants ``who`` holds now on these (otherwise hidden) cases."""
+        if self.glass is None or not case_ids:
+            return {}
+        return dict(await self.glass.active(workspace_id, who, case_ids))
+
+    @staticmethod
+    def _as_seen(row: CaseRow, who: str, granted: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """The case with how ``who`` reaches it: owner, member, workspace (not restricted) or break-glass."""
+        case = _case(row)
+        if who == row.created_by:
+            case["access"] = "owner"
+        elif row.restricted and who in (row.members or []):
+            case["access"] = "member"
+        elif not row.restricted:
+            case["access"] = "workspace"
+        else:
+            case["access"], case["break_glass"] = "break_glass", granted[row.id]
+        return case
 
     async def info(self, case_id: str) -> dict[str, Any] | None:
         """The case without a visibility check: for Argus's own background work, never for a person."""
@@ -351,9 +380,12 @@ class CaseRepository:
         async with self.db.session() as s:
             row = await s.get(EvidenceCaptureRow, capture_id)
             case = await s.get(CaseRow, row.case_id) if row else None
-        if row is None or case is None or case.workspace_id != workspace_id or not visible(case, who):
+        if row is None or case is None or case.workspace_id != workspace_id:
             return None
-        return {**_capture(row), "manifest": row.manifest}, _case(case)
+        granted = {} if visible(case, who) else await self._granted(workspace_id, who, [case.id])
+        if not visible(case, who) and case.id not in granted:
+            return None
+        return {**_capture(row), "manifest": row.manifest}, self._as_seen(case, who, granted)
 
     async def file(self, capture_id: str, name: str, *, by: str, action: str) -> tuple[str, bytes] | None:
         async with self.db.session() as s:

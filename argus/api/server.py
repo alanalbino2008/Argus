@@ -76,6 +76,7 @@ from argus.api.brand_watch_routes import router as brand_watch_router
 from argus.api.business_routes import router as business_router
 from argus.api.campaign_routes import issue_brand_report
 from argus.api.campaign_routes import router as campaign_router
+from argus.api.case_access_routes import router as case_access_router
 from argus.api.case_report_routes import router as case_report_router
 from argus.api.case_routes import router as case_router
 from argus.api.closure_routes import router as closure_router
@@ -370,6 +371,10 @@ async def lifespan(app: FastAPI):
     app.state.exposure = ExposureRepository(db)
     app.state.remediation = RemediationRepository(db)
     app.state.cases = CaseRepository(db)
+    from argus.security.case_access import BreakGlass, CasePolicies
+
+    app.state.case_policies = CasePolicies(db)
+    app.state.cases.glass = app.state.break_glass = BreakGlass(db)
     from argus.security.quotas import Quotas
 
     app.state.quotas = Quotas(db, settings)
@@ -922,6 +927,7 @@ app.include_router(case_report_router)
 app.include_router(playbook_router)
 app.include_router(planner_router)
 app.include_router(review_router)
+app.include_router(case_access_router)
 app.include_router(subject_router)
 app.include_router(import_router)
 app.include_router(vault_router)
@@ -1702,6 +1708,9 @@ async def start_scan(req: StartScanRequest, request: Request, ws: WorkspaceConte
         case = await request.app.state.cases.get(req.case_id, workspace_id=ws.id, who=principal.name)
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found")
+        if case.get("access") == "break_glass":
+            raise HTTPException(status_code=403, detail="Break-glass access is read only: ask the case's owner to "
+                                                        "add you as a member to search in it")  # fmt: skip
     route = route_for(settings, case, req.egress)
     anonymous = bool(case and case["opsec_mode"] == "anonymous")
     passive_only = req.passive_only or anonymous  # an anonymous case never touches its subjects' own systems

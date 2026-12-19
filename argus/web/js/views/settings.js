@@ -7,6 +7,7 @@ import { empty, ico } from "../components.js";
 import { $, confirmDialog, copyText, formatDate, html, on, openModal, setHTML, timeAgo, toast, trusted } from "../dom.js";
 import { emit, on as onState, state } from "../state.js";
 import { verifyFile } from "./reports.js";
+import { openBreakGlass } from "./cases.js";
 import { countryOptions, planCards, wirePlanButtons } from "../onboarding.js";
 
 let pendingLogo; // undefined = keep, "" = remove, "data:..." = replace
@@ -208,6 +209,9 @@ export function initSettings(el) {
         const on = btn.dataset.enabled === "true";
         await api.put("/api/v2/scoring/calibration", { enabled: on });
         toast(on ? "Scores use this workspace's adjustment" : "Scores use the default weights", "success");
+      } else if (act === "break-glass") {
+        openBreakGlass(id);
+        return;
       } else if (act === "integrity-check") {
         btn.disabled = true;
         btn.textContent = "Checking…";
@@ -438,6 +442,17 @@ export function initSettings(el) {
       await refresh();
       return;
     }
+    if (e.target.id === "case-policy-form") {
+      e.preventDefault();
+      const breakGlass = $("#cp-glass").checked;
+      if (breakGlass && !data.casePolicy?.break_glass && !(await confirmDialog({ title: "Allow break-glass?", message: "Administrators will be able to open restricted cases they are not on, read only, for a few hours, by giving a reason. Every opening is audited, raises a high alert and is told to the case's people, who can end it.", confirm: "Allow" }))) return;
+      try {
+        await api.put("/api/case-access/policy", { require_basis: $("#cp-basis").value, break_glass: breakGlass, break_glass_hours: Number($("#cp-hours").value) });
+        toast("Case access saved", "success");
+      } catch (err) { toast(err.message, "error", 6000); }
+      await refresh();
+      return;
+    }
     if (e.target.id === "approval-policy-form") {
       e.preventDefault();
       const actions = [...e.target.querySelectorAll("[name=approval-action]:checked")].map((i) => i.value);
@@ -501,9 +516,11 @@ export async function refresh() {
     wsAdmin ? api.get("/api/v2/scoring/calibration").catch(() => null) : null,
     wsAdmin ? api.get("/api/v2/scoring/quality").catch(() => null) : null,
     wsAdmin ? api.get("/api/ai/policy").catch(() => null) : null,
+    wsAdmin ? api.get("/api/case-access/policy").catch(() => null) : null,
   ];
-  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure, calibration, quality, aiPolicy] = await Promise.all(tasks);
-  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure, calibration, quality, aiPolicy };
+  const [health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, mySessions, accessPolicy, siemChannels, scim, integrity, quota, account, plan, details, closure, calibration, quality, aiPolicy, casePolicy] = await Promise.all(tasks);
+  data = { ...data, health, keys, audit, plugins, users, members, branding, opsec, vault, backups, approvalPolicy, approvals, retention, auditStreams, siemChannels, mySessions, accessPolicy, scim, integrity, integrityLoaded: platform, quota, account, plan, details, closure, calibration, quality, aiPolicy, casePolicy,
+    sealed: casePolicy?.break_glass ? await api.get("/api/case-access/restricted").catch(() => []) : [] };
   if (logoUrl) URL.revokeObjectURL(logoUrl);
   logoUrl = null;
   if (branding?.has_logo) {
@@ -791,6 +808,29 @@ function aiCard() {
 }
 
 // Phase 90: actions that need a second administrator, and the requests waiting for one.
+// 1.241.0: need-to-know access: a lawful basis on cases, and break-glass into restricted cases.
+function caseAccessCard() {
+  const p = data.casePolicy;
+  if (!p) return "";
+  const levels = { off: "Optional", people: "Before a person is researched in the case", all: "For every case" };
+  return html`<div class="card card-pad" style="margin-top:16px">
+    <div class="card-head"><div><h2>Case access</h2><p class="muted small">Every case states its purpose. Choose when it must also record its lawful basis. Restricted cases are open only to their owner and members; break-glass lets an administrator in, read only and for a few hours, never silently.</p></div></div>
+    <form id="case-policy-form" class="filters" style="flex-wrap:wrap;gap:14px;margin-bottom:12px">
+      <label class="small">Lawful basis needed <select id="cp-basis" class="select">${p.levels.map((l) => html`<option value="${l}" ${p.require_basis === l ? "selected" : ""}>${levels[l] || l}</option>`)}</select></label>
+      <label class="check small"><input type="checkbox" id="cp-glass" ${p.break_glass ? "checked" : ""}> Allow break-glass into restricted cases</label>
+      <label class="small">for at most <input id="cp-hours" class="input" type="number" min="1" max="${p.max_hours}" value="${p.break_glass_hours}" style="width:5em"> hours</label>
+      <button class="btn sm" type="submit">Save</button>
+    </form>
+    ${p.break_glass ? html`<h3 class="small" style="margin:6px 0">Restricted cases you are not on</h3>
+      ${data.sealed.length ? html`<table class="table"><thead><tr><th>Case</th><th>Owner</th><th>Status</th><th></th></tr></thead><tbody>${data.sealed.map((c) => html`<tr>
+        <td><code>${c.id}</code><div class="muted small">${c.members} member(s) · opened ${timeAgo(c.created_at)}${c.legal_hold ? " · on legal hold" : ""}</div></td>
+        <td>${c.owner}</td><td>${c.status}</td>
+        <td>${c.break_glass ? html`<span class="pill high">open to you until ${formatDate(c.break_glass.expires_at)}</span>` : html`<button class="btn sm danger" data-act="break-glass" data-id="${c.id}">${ico("shield")}Break glass…</button>`}</td>
+      </tr>`)}</tbody></table>` : html`<p class="muted small">There is none.</p>`}` : ""}
+    <p class="muted small">Changes are in the audit log.</p>
+  </div>`;
+}
+
 function approvalsCard() {
   const policy = data.approvalPolicy;
   if (!policy) return "";
@@ -1183,7 +1223,7 @@ function render() {
     ${apiCard()}
     ${brandingCard()}
     ${verifyCard()}
-    ${admin ? html`${platform ? usersCard() : ""}${platform ? scimCard() : ""}${platform ? integrityCard() : ""}${approvalsCard()}${accessCard()}${retentionCard()}${scoringCard()}${aiCard()}${keysCard()}${auditCard()}${platform ? pluginsCard() : ""}`
+    ${admin ? html`${platform ? usersCard() : ""}${platform ? scimCard() : ""}${platform ? integrityCard() : ""}${approvalsCard()}${caseAccessCard()}${accessCard()}${retentionCard()}${scoringCard()}${aiCard()}${keysCard()}${auditCard()}${platform ? pluginsCard() : ""}`
       : html`<div class="card" style="margin-top:16px">${empty("shield", "Administration", "API keys and the audit log are available to this workspace's administrators.")}</div>`}
   </div>`);
   buildSettingsIndex(root);

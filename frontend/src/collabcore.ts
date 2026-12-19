@@ -62,7 +62,7 @@ export function say(p: Phrase): string {
 
 export interface Notification {
   id: string;
-  kind: "mention" | "reply" | "assigned";
+  kind: "mention" | "reply" | "assigned" | "break_glass";
   case_id: string;
   case_title: string;
   comment_id: string;

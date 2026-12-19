@@ -479,7 +479,7 @@ function InboxList({ box, onOpen, onAllRead }: { box: InboxReply; onOpen: (n: No
           {box.notifications.map((n) => (
             <li key={n.id}>
               <button type="button" class={`inbox-item${n.read ? "" : " unread"}`} onClick={() => onOpen(n)}>
-                <span class="small"><b>{n.actor_name ?? n.actor}</b> {n.kind === "mention" ? t("mentioned you in") : n.kind === "assigned" ? t("gave you a card in") : t("replied in")} <b>{n.case_title}</b>{n.read ? "" : <span class="sr-only"> {t("(unread)")}</span>}</span>
+                <span class="small"><b>{n.actor_name ?? n.actor}</b> {n.kind === "mention" ? t("mentioned you in") : n.kind === "assigned" ? t("gave you a card in") : n.kind === "break_glass" ? t("opened by break-glass") : t("replied in")} <b>{n.case_title}</b>{n.read ? "" : <span class="sr-only"> {t("(unread)")}</span>}</span>
                 <span class="inbox-excerpt">{n.excerpt}</span>
                 <span class="muted small">{timeAgo(n.created_at)}</span>
               </button>

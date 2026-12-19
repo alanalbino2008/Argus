@@ -28,7 +28,7 @@ from sqlalchemy import select
 
 from argus.accounts import web_search
 from argus.accounts.connect_client import SEARCH_ENGINES, available, own_key
-from argus.api.case_routes import _case
+from argus.api.case_routes import _basis, _case, _check_basis
 from argus.api.deps import WorkspaceContext, ai_gate, audit, in_workspace, require_approval
 from argus.api.opsec_routes import route_for
 from argus.api.playbook_routes import RUNS, ScanFn, _available
@@ -140,6 +140,7 @@ async def create_subject(case_id: str, body: SubjectCreate, request: Request, ws
     _open(case)
     if not body.confirmed:
         raise HTTPException(status_code=422, detail="Confirm there is a legitimate purpose for researching this person")
+    await _basis(request, ws, case, for_people=True)
     known = _clean(body.known.model_dump())
     subject = await request.app.state.subjects.create(workspace_id=ws.id, case_id=case_id, name=body.name.strip(),
                                                       known=known, by=ws.principal.name)  # fmt: skip
@@ -532,6 +533,7 @@ async def run_subject(case_id: str, subject_id: str, body: RunRequest, request: 
     case, subject = await _subject(request, ws, case_id, subject_id)
     if not body.confirmed:
         raise HTTPException(status_code=422, detail="Confirm there is a legitimate purpose for researching this person")
+    await _basis(request, ws, case, for_people=True)
     return await start(request.app, case, subject, ws.principal, ws.id, rounds=body.rounds, fresh=body.fresh,
                        reason="manual", request=request)  # fmt: skip
 
@@ -1705,6 +1707,7 @@ class InvestigateRequest(BaseModel):
     authorization: str = Field(
         default="", max_length=300, description="The legal authorisation (warrant, order, ticket)"
     )
+    lawful_basis: str = Field(default="", max_length=32, description="The lawful basis (see POST /api/cases)")
     rounds: int = Field(default=2, ge=1, le=3)
     confirmed: bool = Field(description="Confirms there is a legitimate purpose and the person is not a child")
 
@@ -1746,9 +1749,12 @@ async def investigate(body: InvestigateRequest, request: Request, ws: WorkspaceC
     except S.KnownDetailsError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     egress = _safety(request, "", "standard")
+    basis = body.lawful_basis.strip()
+    _check_basis(basis, body.authorization)
+    await _basis(request, ws, {"lawful_basis": basis}, for_people=True)
     case = await request.app.state.cases.create(
         workspace_id=ws.id, by=ws.principal.name, title=f"Investigation: {name}"[:200], purpose=body.purpose.strip(),
-        egress=egress, authorization=body.authorization.strip() or None,
+        egress=egress, authorization=body.authorization.strip() or None, lawful_basis=basis or None,
     )  # fmt: skip
     await audit(request, ws.principal, "case.create", case["id"],
                 details={"title": case["title"], "purpose": case["purpose"], "via": "investigate",

@@ -59,8 +59,8 @@ async def review(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, A
         cases = {c["id"]: c for c in await request.app.state.cases.list_cases(workspace_id=ws.id, who=me)}
         for plan in await request.app.state.case_plans.recent(ws.id):
             case = cases.get(plan["case_id"])
-            if case is None or case.get("status") != "open":
-                continue
+            if case is None or case.get("status") != "open" or case.get("access") == "break_glass":
+                continue  # a break-glass opening is read only, so its steps can't be run from here
             for step in plan.get("steps", []):
                 if step.get("status") != "proposed":
                     continue

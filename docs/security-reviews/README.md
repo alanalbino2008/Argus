@@ -1,0 +1,17 @@
+# Security reviews
+
+Each part of Argus 2.0's trust and ecosystem work (Phase 5) gets a security review before it is released: what it
+protects, who might attack it and how, what stops them, and which tests prove it. A review is updated when the part
+changes.
+
+| Release | Part | Review |
+|---|---|---|
+| 1.241.0 | Need-to-know access: lawful basis, break-glass, legal hold | [241-need-to-know-access.md](241-need-to-know-access.md) |
+
+How a review is written:
+
+- **Assets**: what must stay confidential, intact or available.
+- **Actors**: who uses the part, and who might abuse it (including a careless or compromised insider).
+- **Threats**: grouped by STRIDE (spoofing, tampering, repudiation, information disclosure, denial of service,
+  elevation of privilege), each with its mitigation and the test that covers it.
+- **Residual risk**: what remains, and why it is accepted or how it is handled outside the software.

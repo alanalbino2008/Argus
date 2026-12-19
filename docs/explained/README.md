@@ -234,3 +234,4 @@ designed that way, and how it was tested. Newest last.
 | 233 | [The report studio: writing a report from a case](233-the-report-studio.md) |
 | 234 | [Languages and right to left](234-languages-and-right-to-left.md) |
 | 235 | [Review: what is waiting for you, on a phone](235-review-on-a-phone.md) |
+| 236 | [Need-to-know access: a lawful basis, break-glass and legal hold](236-need-to-know-access.md) |

@@ -388,9 +388,10 @@
         <div class="field"><label class="label" for="case-title">Title</label><input id="case-title" class="input" maxlength="200" placeholder="Fake charity appeal"></div>
         <div class="field"><label class="label" for="case-purpose">Purpose</label><textarea id="case-purpose" class="input" rows="2" maxlength="500" placeholder="Investigating a fundraising appeal suspected of fraud, for a news story"></textarea></div>
         <div class="field"><label class="label" for="case-tags">Tags <span class="muted small">optional</span></label><input id="case-tags" class="input" placeholder="fraud, charity"></div>
-        <label class="check"><input type="checkbox" id="case-restricted"> <span>Restricted: only me and the people below can open it (not even admins)</span></label>
+        <label class="check"><input type="checkbox" id="case-restricted"> <span>Restricted: only me and the people below can open it. Admins only by break-glass, if the workspace allows it, and you are told</span></label>
         <div class="field"><label class="label" for="case-members">Members <span class="muted small">for restricted cases</span></label><input id="case-members" class="input" placeholder="name of a colleague's key or account, comma-separated"></div>
         <div class="field"><label class="label" for="case-authorization">Legal authorisation <span class="muted small">warrant, court order, ticket or assessment reference</span></label><input id="case-authorization" class="input" maxlength="300" placeholder="e.g. Production order 2026/0412, or ticket LEGAL-118"></div>
+        <div class="field"><label class="label" for="case-basis">Lawful basis <span class="muted small" id="case-basis-hint">optional</span></label><select id="case-basis" class="select"></select></div>
         <div class="field"><label class="label" for="case-egress">Route <span class="muted small">how its captures and scans reach the internet</span></label><select id="case-egress" class="select"></select></div>
         <label class="check"><input type="checkbox" id="case-anonymous"> <span><b>Anonymous</b>: never touch the subjects directly. Captures must use an anonymous route and scans are passive.</span></label>
         <label class="check"><input type="checkbox" id="case-confirmed"> <span>There is a legitimate purpose for this investigation.</span></label>
@@ -411,6 +412,29 @@
         <div class="error-text" role="alert"></div>
       </div>
       <div class="modal-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Capture now</button></div>
+    </form>
+  </div>
+  <div id="basis-modal" class="modal-root" aria-hidden="true">
+    <form class="modal" role="dialog" aria-labelledby="basis-modal-h" id="basis-form" novalidate>
+      <div class="modal-head"><div><h2 id="basis-modal-h">Lawful basis</h2><p>The legal ground for processing people's data in this case. Changes are recorded in the audit log.</p></div>
+        <button type="button" class="btn ghost sm icon" data-close aria-label="Close"><svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-x"/></svg></button></div>
+      <div class="modal-body">
+        <div class="field"><label class="label" for="basis-select">Lawful basis</label><select id="basis-select" class="select"></select></div>
+        <div class="field"><label class="label" for="basis-authorization">Legal authorisation <span class="muted small">a warrant, order, ticket or assessment reference; with “Other”, the explanation</span></label><input id="basis-authorization" class="input" maxlength="300"></div>
+        <div class="error-text" role="alert"></div>
+      </div>
+      <div class="modal-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></div>
+    </form>
+  </div>
+  <div id="glass-modal" class="modal-root" aria-hidden="true">
+    <form class="modal" role="dialog" aria-labelledby="glass-modal-h" id="glass-form" novalidate>
+      <div class="modal-head"><div><h2 id="glass-modal-h">Break glass</h2><p>Open a restricted case you are not on. You can read it, not change it, for a few hours. The audit log records it, the workspace gets a high alert, and the case's owner and members are told at once and can end it.</p></div>
+        <button type="button" class="btn ghost sm icon" data-close aria-label="Close"><svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-x"/></svg></button></div>
+      <div class="modal-body">
+        <div class="field"><label class="label" for="glass-reason">Why you need it now</label><textarea id="glass-reason" class="input" rows="3" minlength="20" maxlength="500" placeholder="e.g. Owner unreachable; regulator demand REF-77 is due today"></textarea></div>
+        <div class="error-text" role="alert"></div>
+      </div>
+      <div class="modal-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="submit">Open the case</button></div>
     </form>
   </div>
   <div id="safety-modal" class="modal-root" aria-hidden="true">
@@ -544,6 +568,7 @@
         <div class="field"><label class="label" for="inv-name">How to refer to them <span class="muted small">optional</span></label><input id="inv-name" class="input" maxlength="300" placeholder="Jane Doe"></div>
         <div class="field"><label class="label" for="inv-purpose">Purpose</label><textarea id="inv-purpose" class="input" rows="2" maxlength="500" placeholder="Romance-fraud report R-17"></textarea></div>
         <div class="field"><label class="label" for="inv-authorization">Legal authorisation <span class="muted small">warrant, court order or ticket</span></label><input id="inv-authorization" class="input" maxlength="300" placeholder="e.g. Production order 2026/0412"></div>
+        <div class="field"><label class="label" for="inv-basis">Lawful basis <span class="muted small" id="inv-basis-hint">optional</span></label><select id="inv-basis" class="select"></select></div>
         <div class="field"><label class="label" for="inv-rounds">How far to follow what is found</label><select id="inv-rounds" class="select"><option value="1">the starting point only</option><option value="2" selected>one step further</option><option value="3">two steps further</option></select></div>
         <label class="check"><input type="checkbox" id="inv-confirmed"> <span>There is a legitimate purpose for this, and the person is not a child.</span></label>
         <div class="error-text" role="alert"></div>

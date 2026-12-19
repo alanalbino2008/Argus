@@ -549,6 +549,14 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Need-to-know access (1.241.0).** Migration `0073` adds `cases.lawful_basis` and two tables, `case_policies` and
+`case_access_grants` (the break-glass reason is encrypted with the field key). Existing workspaces keep the lawful
+basis optional, so nothing stops working on upgrade; new workspaces need one before a person is researched. Choose
+the level in Settings → **Case access**. Break-glass into restricted cases is off; if you allow it, consider
+protecting **Open a restricted case by break-glass** in **Two-person approval**, and make sure high alerts reach a
+channel someone watches. Deletions inside a case on legal hold are now refused, including by API clients that
+deleted notes or evidence from held cases before.
+
 **Review (1.240.0).** No migration and nothing to set. The new **Review** page reads what already exists
 (approvals, alerts, AI-planned steps); on phones it takes Exposure's place in the bottom bar, and Exposure is under
 **More**.

@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.engine import CursorResult
 
 from argus.core.models import DEFAULT_WORKSPACE_ID
+from argus.security.case_access import new_workspace_policy
 from argus.storage.db import (
     AlertRow,
     Database,
@@ -92,6 +93,8 @@ class WorkspaceRepository:
                 created_by=created_by,
             )  # fmt: skip
             s.add(row)
+            await s.flush()
+            s.add(new_workspace_policy(row.id, created_by))  # 1.241.0: a lawful basis before researching a person
         return _ws(row)
 
     async def rename(self, workspace_id: str, name: str) -> dict[str, Any] | None:

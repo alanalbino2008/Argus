@@ -51,6 +51,12 @@ class CaseRequest(BaseModel):
         max_length=300,
         description="The legal authorisation the work rests on: a warrant, court order, ticket or assessment reference",
     )
+    lawful_basis: str = Field(
+        default="", max_length=32,
+        description="The lawful basis for processing people's data in the case: consent, contract, legal_obligation, "
+                    "vital_interests, public_task, legitimate_interests, journalism, law_enforcement, legal_claims or "
+                    "other (explained in the authorisation)",
+    )  # fmt: skip
     confirmed: bool = Field(description="Confirms there is a legitimate purpose for this investigation")
 
 
@@ -65,6 +71,7 @@ class CaseUpdate(BaseModel):
     egress: str | None = Field(default=None, max_length=32)
     opsec_mode: OpsecMode | None = None
     authorization: str | None = Field(default=None, max_length=300)
+    lawful_basis: str | None = Field(default=None, max_length=32, description="Empty to clear it, where allowed")
     close_reason: str | None = Field(
         default=None, max_length=1000,
         description="Closing a case that isn't ready to rely on: why it is closed anyway (kept as a case note)",
@@ -104,7 +111,40 @@ async def _case(request: Request, ws: WorkspaceContext, case_id: str) -> dict[st
     case = await _repo(request).get(case_id, workspace_id=ws.id, who=ws.principal.name)
     if case is None:
         raise HTTPException(status_code=404, detail="Case not found")
+    if case.get("access") == "break_glass" and request.method not in ("GET", "HEAD"):
+        raise HTTPException(status_code=403, detail="Break-glass access is read only: ask the case owner to add you "
+                                                    "as a member to change anything")  # fmt: skip
+    if case.get("legal_hold") and request.method == "DELETE" and _destroys(request.url.path, case_id):
+        raise HTTPException(status_code=409, detail="This case is on legal hold: nothing in it can be deleted until "
+                                                    "an administrator releases the hold")  # fmt: skip
     return case
+
+
+HOLD_EXEMPT = ("live",)  # leaving a case's live view deletes nothing that is kept
+
+
+def _destroys(path: str, case_id: str) -> bool:
+    """Whether a DELETE inside a case removes something kept (1.241.0: legal hold applies to all of it). The
+    case itself is left to its own route, which explains the hold in its own words."""
+    rest = path.split(f"/cases/{case_id}", 1)[-1].strip("/")
+    return bool(rest) and rest.split("/", 1)[0] not in HOLD_EXEMPT
+
+
+async def _basis(request: Request, ws: WorkspaceContext, case: dict[str, Any], *, for_people: bool) -> None:
+    """Refuse (422) what the workspace's case policy needs a lawful basis for, when the case has none."""
+    from argus.security.case_access import BasisMissing
+
+    try:
+        await request.app.state.case_policies.needs_basis(ws.id, case, for_people=for_people)
+    except BasisMissing as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _check_basis(basis: str | None, authorization: str | None) -> None:
+    from argus.security.case_access import basis_problem
+
+    if problem := basis_problem(basis, authorization):
+        raise HTTPException(status_code=422, detail=problem)
 
 
 async def _validate_item(request: Request, ws: WorkspaceContext, case_id: str, kind: str, title: str,
@@ -195,16 +235,20 @@ async def create_case(body: CaseRequest, request: Request, ws: WorkspaceContext 
     if request.app.state.settings.require_case_authorization and not body.authorization.strip():
         raise HTTPException(status_code=422, detail="Give the legal authorisation for this investigation (a warrant, "
                                                     "court order, ticket or assessment reference)")  # fmt: skip
+    basis = body.lawful_basis.strip()
+    _check_basis(basis, body.authorization)
+    await _basis(request, ws, {"lawful_basis": basis}, for_people=False)
     case = await _repo(request).create(
         workspace_id=ws.id, by=ws.principal.name, title=body.title.strip(), purpose=body.purpose.strip(),
         summary=body.summary, restricted=body.restricted, members=_clean_list(body.members), tags=_clean_list(body.tags, 40),
         egress=egress, opsec_mode=body.opsec_mode, authorization=body.authorization.strip() or None,
+        lawful_basis=basis or None,
     )  # fmt: skip
     await audit(request, ws.principal, "case.create", case["id"],
                 details={"title": case["title"], "purpose": case["purpose"], "restricted": case["restricted"],
                          "route": egress or "direct", "opsec_mode": body.opsec_mode,
-                         "authorization": case["authorization"]})  # fmt: skip
-    return case
+                         "authorization": case["authorization"], "lawful_basis": basis})  # fmt: skip
+    return {**case, "access": "owner"}
 
 
 @router.get("/cases/{case_id}")
@@ -212,7 +256,8 @@ async def get_case(case_id: str, request: Request, ws: WorkspaceContext = VIEWER
     """The case with its items and evidence."""
     case = await _case(request, ws, case_id)
     repo = _repo(request)
-    await audit(request, ws.principal, "case.view", case_id)
+    glass = case.get("break_glass")
+    await audit(request, ws.principal, "case.view", case_id, details={"break_glass": glass["id"]} if glass else None)
     return {**case, "items": await repo.items(case_id), "captures": await repo.captures(case_id)}
 
 
@@ -227,6 +272,13 @@ async def update_case(case_id: str, body: CaseUpdate, request: Request, ws: Work
         raise HTTPException(status_code=403, detail="Only the case owner can change who may open it")
     if "members" in changes:
         changes["members"] = _clean_list(changes["members"])
+    if "lawful_basis" in changes:
+        changes["lawful_basis"] = changes["lawful_basis"].strip() or None
+        _check_basis(changes["lawful_basis"], changes.get("authorization", case["authorization"]))
+        await _basis(request, ws, {"lawful_basis": changes["lawful_basis"]}, for_people=bool(
+            await request.app.state.subjects.for_case(case_id)))  # a case with people in it keeps its basis  # fmt: skip
+    elif case.get("lawful_basis") == "other" and "authorization" in changes:
+        _check_basis("other", changes["authorization"])
     if "tags" in changes:
         changes["tags"] = _clean_list(changes["tags"], 40)
     if "egress" in changes or "opsec_mode" in changes:
@@ -234,7 +286,13 @@ async def update_case(case_id: str, body: CaseUpdate, request: Request, ws: Work
                                     changes.setdefault("opsec_mode", case["opsec_mode"]))  # fmt: skip
     updated = await _repo(request).update(case_id, workspace_id=ws.id, who=ws.principal.name, **changes)
     await audit(request, ws.principal, "case.update", case_id, details={k: str(v)[:200] for k, v in changes.items()})
-    return updated
+    if updated is not None and case["restricted"]:  # break-glass grants that have no more purpose end
+        glass = request.app.state.break_glass
+        if not updated["restricted"]:
+            await glass.end_all(case_id, ws.principal.name)
+        elif joined := sorted(set(updated["members"]) - set(case["members"])):
+            await glass.end_all(case_id, ws.principal.name, who=joined)
+    return {**updated, "access": case.get("access")} if updated is not None else updated
 
 
 async def _closing(request: Request, ws: WorkspaceContext, case: dict[str, Any], reason: str) -> None:

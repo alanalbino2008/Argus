@@ -889,6 +889,45 @@ class CaseRow(Base):
     legal_hold_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     # Phase 114: the legal authorisation the work rests on (warrant, court order, ticket, DPIA reference).
     authorization: Mapped[str | None] = mapped_column(EncryptedText(300, label="cases.authorization"), nullable=True)
+    # 1.241.0: the lawful basis for the processing (a code from ``argus.security.case_access.LAWFUL_BASES``)
+    lawful_basis: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class CasePolicyRow(Base):
+    """How a workspace guards its cases (1.241.0): whether a case needs a lawful basis (never, before a
+    person is researched in it, or always), and whether administrators may open a restricted case by
+    break-glass, for how many hours at most. No row: the rules before 1.241.0 (no basis needed, no
+    break-glass)."""
+
+    __tablename__ = "case_policies"
+
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"),
+                                              primary_key=True)  # fmt: skip
+    require_basis: Mapped[str] = mapped_column(String(16), default="off")  # off | people | all
+    break_glass: Mapped[bool] = mapped_column(Boolean, default=False)
+    break_glass_hours: Mapped[int] = mapped_column(Integer, default=4)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
+class CaseAccessGrantRow(Base):
+    """An administrator's break-glass access to a restricted case they are not a member of (1.241.0): read
+    only, for a few hours, with the reason they gave. Kept after it ends, as the case's record of who opened
+    it this way."""
+
+    __tablename__ = "case_access_grants"
+    __table_args__ = (Index("ix_case_access_grants_who", "workspace_id", "who", "expires_at"),
+                      Index("ix_case_access_grants_case", "case_id", "granted_at"))  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32))
+    case_id: Mapped[str] = mapped_column(String(32), ForeignKey("cases.id", ondelete="CASCADE"))
+    who: Mapped[str] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(EncryptedText(500, label="case_access_grants.reason"))
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
 class AccountWatchRow(Base):

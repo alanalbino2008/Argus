@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.241.0] — Need-to-know access
+
+### Added
+- **Lawful basis** on every case: consent, contract, legal obligation, vital interests, public task, legitimate
+  interests, journalism, law enforcement, legal claims, or other (explained in the case's authorisation). Shown under
+  the purpose, set from **More → Lawful basis** or when a case or an Investigate is started, and audited.
+- **Case access** in Settings: a workspace can require a lawful basis before a person is researched in a case, or on
+  every case. New workspaces start at "before a person is researched"; existing workspaces stay optional until an
+  administrator changes it.
+- **Break-glass** into restricted cases, off unless an administrator allows it (which raises an alert). An opening
+  needs a reason, lasts 4 hours unless changed (24 at most), is read only, is audited (and so is each view through
+  it), raises a high alert without the case's title, and tells the owner and members in their inbox at once. The
+  owner, a member or the administrator can end it; it ends by itself when the case stops being restricted or the
+  administrator joins it. It can need a second administrator's approval (`case.break_glass`).
+- API: `lawful_basis` on cases and Investigate; `GET`/`PUT /api/case-access/policy`; `GET /api/case-access/restricted`;
+  `POST`/`GET /api/cases/{id}/break-glass` and `DELETE /api/cases/{id}/break-glass/{grant}`.
+- **Security reviews** (`docs/security-reviews/`): each Phase 5 part gets one; the first covers this release.
+
+### Changed
+- **Legal hold** now covers everything inside a case: notes, evidence, people, comments, board cards, questions,
+  report drafts and watches can't be deleted while it holds (`409`). A test enumerates every deletion route under a
+  case so a new one can't skip it.
+- A restricted case's option now says administrators can open it only by break-glass, if the workspace allows it.
+
 ## [1.240.0] — Review on a phone
 
 ### Added

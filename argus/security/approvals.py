@@ -33,6 +33,7 @@ from argus.storage.db import ApprovalPolicyRow, ApprovalRow, Database
 ACTIONS = {
     "case.delete": "Delete a case",
     "case.export": "Export a case's evidence bundle",
+    "case.break_glass": "Open a restricted case by break-glass",
     "exposure.reveal": "Reveal leaked email addresses in clear",
     "breach.reveal": "Reveal a leaked password in clear",
     "key.create_admin": "Create an admin API key",

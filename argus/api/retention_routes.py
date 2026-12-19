@@ -71,6 +71,8 @@ async def set_legal_hold(case_id: str, body: LegalHold, request: Request, ws: Wo
     case = await cases.get(case_id, workspace_id=ws.id, who=ws.principal.name)
     if case is None:
         raise HTTPException(status_code=404, detail="Case not found")
+    if case.get("access") == "break_glass" and not body.hold:
+        raise HTTPException(status_code=403, detail="Break-glass access can put a hold on, never take one off")
     if case["legal_hold"] and not body.hold:
         await require_approval(request, ws, "case.delete", f"hold:{case_id}",
                                f"Release the legal hold on “{case['title']}”")  # fmt: skip
