@@ -1,6 +1,6 @@
 """Sandboxed plugins: each run of a third-party collector in a child process of its own.
 
-The child (``python -I -m argus.sdk.sandbox``) starts with an empty environment: no database address, no keys, no
+The child (``python -I``, running this module) starts with an empty environment: no database address, no keys, no
 Argus settings, only the settings the plugin itself requires, handed over its stdin. Before it imports the plugin it
 gives itself a network of its own with nothing in it (a Linux network namespace, where the host allows one), limits
 its memory, files and CPU time, and turns its standard output into the channel to Argus. Every request the plugin
@@ -118,7 +118,7 @@ async def run_in_sandbox(
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": workdir, "TMPDIR": workdir, "LANG": "C.UTF-8",
            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "random"}  # fmt: skip
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-I", "-m", "argus.sdk.sandbox",
+        *_python("import runpy\nrunpy.run_module('argus.sdk.sandbox', run_name='__main__', alter_sys=True)"),
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         env=env, cwd=workdir, limit=MAX_LINE, start_new_session=True,
     )  # fmt: skip
@@ -226,12 +226,24 @@ def protect_server() -> bool:
         return False
 
 
+# ``-I`` ignores PYTHONPATH and the working directory, so the child is told where Argus itself lives: the directory
+# that holds the ``argus`` package (site-packages when installed, the checkout when run from source). It goes at the
+# end of the path, after the standard library and the installed packages, so it can shadow nothing.
+_ARGUS_HOME = str(Path(__file__).resolve().parents[2])
+
+
+def _python(code: str) -> list[str]:
+    """The command line of an isolated child interpreter that can import Argus and then runs ``code``."""
+    boot = f"import sys\nif {_ARGUS_HOME!r} not in sys.path: sys.path.append({_ARGUS_HOME!r})\n{code}"
+    return [sys.executable, "-I", "-c", boot]
+
+
 @functools.cache
 def network_isolation_available() -> bool:
     """Whether this host gives a plugin's process a network namespace (asked once, in a throwaway process)."""
     code = "import sys; from argus.sdk.sandbox import _isolate_network; sys.exit(0 if _isolate_network() else 3)"
     try:
-        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, timeout=30, check=False)  # noqa: S603 - our own code
+        done = subprocess.run(_python(code), capture_output=True, timeout=30, check=False)  # noqa: S603 - our own code
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0

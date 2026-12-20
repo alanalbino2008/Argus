@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import argus
 from argus.core.models import Entity, EntityType, ScanConfig
 from argus.core.runctx import ModuleRunReport, current_run
 from argus.core.settings import get_settings
@@ -334,6 +335,21 @@ def test_the_server_hides_its_environment_from_plugins():
     )  # PR_GET_DUMPABLE
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True)  # noqa: S603
     assert out.stdout.split() == ["True", "0"]
+
+
+def test_the_child_finds_argus_when_it_runs_from_a_checkout(tmp_path):
+    """CI runs from the source tree, not an installed package: ``-I`` drops the working directory from the path, so
+    the child must be told where Argus lives. ``-S`` turns off site-packages (and an editable install's finder) to
+    reproduce that here."""
+    import subprocess
+
+    from argus.sdk.sandbox import _python
+
+    argv = _python("import importlib.util; print(importlib.util.find_spec('argus').origin)")  # imports nothing
+    argv.insert(2, "-S")
+    out = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=True, cwd=tmp_path,  # noqa: S603
+                         env={"PATH": "/usr/bin:/bin"})  # fmt: skip
+    assert out.stdout.strip() == str(Path(argus.__file__).resolve())
 
 
 def test_the_stand_in_carries_the_plugins_declarations():

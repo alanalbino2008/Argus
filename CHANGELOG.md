@@ -13,7 +13,8 @@
 - **Sandbox**: each plugin run happens in a child process with a minimal environment (no keys or settings except
   those it declares in `requires_settings`), resource limits and, where the host allows, an empty network namespace;
   every request goes through Argus. The process is killed when the run ends, fails or is cancelled. While
-  sandboxed plugins are loaded, the server process is non-dumpable.
+  sandboxed plugins are loaded, the server process is non-dumpable. The child is told where the `argus` package
+  lives, so sandboxed plugins also run when Argus runs from a source checkout rather than an installed package.
 - `ARGUS_PLUGINS_IN_PROCESS` (plugins trusted to run in the server) and `ARGUS_PLUGIN_NETWORK_ISOLATION`
   (`prefer` or `require`).
 - Plugins with a manifest probe join the daily source health checks.
