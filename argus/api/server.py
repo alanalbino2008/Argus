@@ -132,6 +132,7 @@ from argus.api.report_routes import router as report_router
 from argus.api.research_routes import router as research_router
 from argus.api.retention_routes import router as retention_router
 from argus.api.review_routes import router as review_router
+from argus.api.saml_routes import router as saml_router
 from argus.api.scheduler import SCHEDULER, MonitorScheduler
 from argus.api.scim_routes import register_errors as register_scim_errors
 from argus.api.scim_routes import router as scim_router
@@ -195,6 +196,8 @@ from argus.security.network import validate_scan_target
 from argus.security.oidc import OidcProvider
 from argus.security.quotas import QuotaExceeded
 from argus.security.ratelimit import SlidingWindowLimiter
+from argus.security.saml import SamlProvider
+from argus.security.saml import configured as saml_configured
 from argus.storage import Database, InvestigationRecorder, InvestigationRepository
 from argus.storage import backup as backup_files
 from argus.storage.annotation_repo import AnnotationRepository
@@ -362,6 +365,7 @@ async def lifespan(app: FastAPI):
     app.state.users = UserRepository(db)
     app.state.workspaces = WorkspaceRepository(db)
     app.state.oidc = OidcProvider(settings) if settings.oidc_issuer and settings.oidc_client_id else None
+    app.state.saml = SamlProvider(settings) if saml_configured(settings) else None  # 1.244.0, alongside OIDC
     app.state.audit = AuditLog(db)
     app.state.ws_tickets = TicketStore(db, settings.ws_ticket_ttl_seconds)
     app.state.scan_limiter = SlidingWindowLimiter(settings.scans_per_minute, 60, name="scans_per_minute")
@@ -808,7 +812,7 @@ API_TAGS = [
     {"name": "reports", "description": "Signed PDF reports, verification and schedules."},
     {"name": "workspaces", "description": "Team workspaces and their members."},
     {"name": "security", "description": "API keys, users and the audit log."},
-    {"name": "single sign-on", "description": "OpenID Connect sign-in for the web app."},
+    {"name": "single sign-on", "description": "OpenID Connect and SAML 2.0 sign-in for the web app."},
     {"name": "getting started", "description": "The guided first scan."},
     {"name": "platform", "description": "Health, modules and plugins."},
 ]
@@ -865,6 +869,7 @@ if _cors_origins:
     )
 app.include_router(security_router)
 app.include_router(auth_router)
+app.include_router(saml_router)
 app.include_router(account_auth_router)
 app.include_router(sign_in_buttons_router)
 app.include_router(closure_router)

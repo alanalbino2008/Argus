@@ -465,6 +465,8 @@ details.more ul, details.more ol { margin: 6px 0 0; padding-inline-start: 18px; 
 .provider-btn svg { flex: none; }
 .sso-btn { width: 100%; justify-content: center; text-decoration: none; margin-top: 4px; }
 .sso-btn:hover { text-decoration: none; }
+.sso-btn + .sso-btn { margin-top: 8px; }
+.sso-btn[hidden] { display: none; }
 .divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; color: var(--text-3); font-size: 12.5px; }
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .select.sm { height: 30px; padding: 0 8px; font-size: 12.5px; width: auto; }

@@ -17,6 +17,7 @@ cryptography>=42.0.0
 alembic>=1.13.0
 stix2>=3.0.1
 defusedxml>=0.7.1
+signxml==5.4.0  # SAML signatures; upgrades are read before they ship
 prometheus-client>=0.20.0
 PyJWT[crypto]>=2.8.0
 reportlab>=4.2.0

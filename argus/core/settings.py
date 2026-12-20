@@ -741,6 +741,27 @@ class Settings(BaseSettings):
         description='IdP group -> workspace slug, e.g. {"red-team": "red-team"}. Memberships of mapped '
         "workspaces follow the provider at every sign-in.",
     )
+    # --- Single sign-on (SAML 2.0), alongside OIDC: the same domain, role and workspace rules (ARGUS_OIDC_*) ---
+    saml_metadata_url: str | None = Field(
+        default=None,
+        description="The identity provider's SAML metadata URL (HTTPS; re-read hourly and when its certificate rolls)",
+    )
+    saml_metadata_xml: str | None = Field(
+        default=None, description="The identity provider's SAML metadata itself, when there's no URL to read it from"
+    )
+    saml_entity_id: str | None = Field(
+        default=None, description="Argus's entity id at the provider (default: <public URL>/auth/saml/metadata)"
+    )
+    saml_display_name: str = Field(default="Single sign-on", description="SAML button label, e.g. 'Okta' or 'ADFS'")
+    saml_subject: str = Field(
+        default="nameid",
+        description="Where the stable user id comes from: 'nameid' (persistent NameID) or an attribute name",
+    )
+    saml_email_attribute: str = Field(default="", description="Attribute holding the email (empty: the usual names)")
+    saml_name_attribute: str = Field(default="", description="Attribute holding the display name (empty: usual names)")
+    saml_groups_attribute: str = Field(
+        default="", description="Attribute holding group names for ARGUS_OIDC_*_GROUPS (empty: the usual names)"
+    )
     public_signup: bool = Field(
         default=False,
         description="Anyone may create an Argus account (with their own workspace); needs email (SMTP) to "

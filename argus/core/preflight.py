@@ -112,6 +112,26 @@ def check(settings: Settings, env: Mapping[str, str] | None = None) -> list[Find
             warning("kms_local", "field keys are wrapped with a key derived from ARGUS_ENCRYPTION_KEY, which lives "
                     "with Argus's other settings", "use your own key service: ARGUS_KMS_PROVIDER=aws, gcp, azure or vault")  # fmt: skip
 
+    if settings.saml_metadata_url or settings.saml_metadata_xml:  # 1.244.0: SAML single sign-on
+        from argus.security.saml import SamlError, parse_metadata
+
+        if settings.saml_metadata_url and settings.saml_metadata_xml:
+            error("saml_two_metadata", "both ARGUS_SAML_METADATA_URL and ARGUS_SAML_METADATA_XML are set",
+                  "keep one: the URL (re-read hourly, so certificate rollovers just work) or the XML")  # fmt: skip
+        meta_url = urlsplit(settings.saml_metadata_url or "")
+        if settings.saml_metadata_url and meta_url.scheme != "https" and not _local_host(meta_url.hostname):
+            error("saml_metadata_not_https", "the SAML metadata (which names the certificates Argus trusts) is read "
+                  "over plain http, so anyone on the path could swap them", "use the provider's https:// metadata URL")  # fmt: skip
+        if settings.saml_metadata_xml:
+            try:
+                parse_metadata(settings.saml_metadata_xml.encode())
+            except SamlError as exc:
+                error("saml_metadata_invalid", f"ARGUS_SAML_METADATA_XML can't be used: {exc}",
+                      "paste the identity provider's metadata XML as it downloads")  # fmt: skip
+        if not settings.public_url:
+            error("saml_no_public_url", "SAML needs a fixed address for its ACS URL and entity id (otherwise they "
+                  "follow the request's Host header)", "set ARGUS_PUBLIC_URL=https://argus.example.com")  # fmt: skip
+
     if any(o.strip() == "*" for o in settings.cors_origins):
         error("cors_wildcard", "ARGUS_CORS_ORIGINS contains *: any website could call the API from a visitor's browser",
               "list the exact origins of your own front-ends")  # fmt: skip

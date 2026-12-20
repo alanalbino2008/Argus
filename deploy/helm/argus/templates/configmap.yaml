@@ -131,8 +131,30 @@ data:
   ARGUS_OIDC_CLIENT_ID: {{ required "sso.clientId is required when sso.enabled" .Values.sso.clientId | quote }}
   ARGUS_OIDC_DISPLAY_NAME: {{ .Values.sso.displayName | quote }}
   ARGUS_OIDC_SCOPES: {{ .Values.sso.scopes | quote }}
-  ARGUS_OIDC_ALLOWED_DOMAINS: {{ .Values.sso.allowedDomains | toJson | quote }}
   ARGUS_OIDC_REQUIRE_VERIFIED_EMAIL: {{ .Values.sso.requireVerifiedEmail | quote }}
+  {{- end }}
+  {{- if .Values.saml.enabled }}
+  {{- if and (not .Values.saml.metadataUrl) (not .Values.saml.metadataXml) }}
+  {{- fail "saml.metadataUrl or saml.metadataXml is required when saml.enabled" }}
+  {{- end }}
+  {{- with .Values.saml.metadataUrl }}
+  ARGUS_SAML_METADATA_URL: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.saml.metadataXml }}
+  ARGUS_SAML_METADATA_XML: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.saml.entityId }}
+  ARGUS_SAML_ENTITY_ID: {{ . | quote }}
+  {{- end }}
+  ARGUS_SAML_DISPLAY_NAME: {{ .Values.saml.displayName | quote }}
+  ARGUS_SAML_SUBJECT: {{ .Values.saml.subject | quote }}
+  ARGUS_SAML_EMAIL_ATTRIBUTE: {{ .Values.saml.emailAttribute | quote }}
+  ARGUS_SAML_NAME_ATTRIBUTE: {{ .Values.saml.nameAttribute | quote }}
+  ARGUS_SAML_GROUPS_ATTRIBUTE: {{ .Values.saml.groupsAttribute | quote }}
+  {{- end }}
+  {{- if or .Values.sso.enabled .Values.saml.enabled }}
+  # Who may sign in and with which role: the same rules for OIDC and SAML (values: sso.*)
+  ARGUS_OIDC_ALLOWED_DOMAINS: {{ .Values.sso.allowedDomains | toJson | quote }}
   ARGUS_OIDC_ROLE_CLAIM: {{ .Values.sso.roleClaim | quote }}
   ARGUS_OIDC_ADMIN_GROUPS: {{ .Values.sso.adminGroups | toJson | quote }}
   ARGUS_OIDC_ANALYST_GROUPS: {{ .Values.sso.analystGroups | toJson | quote }}

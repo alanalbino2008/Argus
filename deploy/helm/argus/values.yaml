@@ -65,6 +65,20 @@ sso:
   defaultWorkspace: default  # slug every SSO user joins on first sign-in ("" = none; admins add people)
   workspaceGroups: {}        # IdP group -> workspace slug, e.g. {red-team: red-team}; mirrored at each sign-in
   sessionTtlHours: 8
+  # The domain, group, role and workspace rules above (allowedDomains to sessionTtlHours) apply to SAML too.
+
+# SAML 2.0 single sign-on (1.244.0), on its own or alongside OIDC above. Upload <publicUrl>/auth/saml/metadata
+# to the identity provider; needs publicUrl (or an ingress host).
+saml:
+  enabled: false
+  metadataUrl: ""            # the provider's metadata URL (https; re-read hourly, so certificate rollovers just work)
+  metadataXml: ""            # or the metadata itself
+  entityId: ""               # default <publicUrl>/auth/saml/metadata
+  displayName: Single sign-on   # button label, e.g. "Okta" or "ADFS"
+  subject: nameid            # nameid (a persistent NameID) or the attribute holding a stable user id
+  emailAttribute: ""         # empty: email, mail, the Entra/ADFS claim URI or urn:oid:0.9.2342.19200300.100.1.3
+  nameAttribute: ""
+  groupsAttribute: ""        # empty: groups, memberOf, the Entra groups/role claim URIs or isMemberOf
 
 # External URL users open (builds the OIDC redirect URI). Defaults to the ingress host.
 publicUrl: ""

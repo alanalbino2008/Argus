@@ -270,6 +270,12 @@ const SSO_ERRORS = {
   use_single_sign_on: "This account signs in with your organisation's single sign-on.",
   already_linked: "That sign-in is already linked to another Argus account.",
   one_per_provider: "Your account already has a sign-in from that provider. Remove it first to link a different one.",
+  // SAML (1.244.0)
+  bad_signature: "The identity provider's answer wasn't signed with its known certificate. Contact your administrator.",
+  invalid_assertion: "The identity provider's answer didn't match this sign-in. Please try again; if it keeps happening, contact your administrator.",
+  malformed: "The identity provider's answer couldn't be read. Please try again.",
+  encrypted_assertion: "Single sign-on is misconfigured (encrypted assertions). Contact your administrator.",
+  transient_nameid: "Single sign-on is misconfigured (the user id changes at every sign-in). Contact your administrator.",
 };
 
 // The fictional demo organisation stays until removed; say so wherever it shows, and offer to remove it.
@@ -314,12 +320,18 @@ async function setupSignInOptions() {
     accountConfig = config;
     return;
   }
-  if (!config.sso?.enabled) return;
+  if (!config.sso?.enabled && !config.saml?.enabled) return;
   $("#signin-sso").hidden = false;
-  $("#signin-sso-name").textContent = `Continue with ${config.sso.name || "single sign-on"}`;
   $("#signin-key-hint").textContent = "For automation and break-glass access.";
   const returnTo = location.pathname + location.search.replace(/[?&]sso_error=[^&]*/, "") + location.hash;
-  $("#signin-sso-link").href = `/auth/oidc/login?return_to=${encodeURIComponent(returnTo || "/")}`;
+  const back = `?return_to=${encodeURIComponent(returnTo || "/")}`;
+  $("#signin-sso-link").hidden = !config.sso?.enabled;
+  $("#signin-sso-name").textContent = `Continue with ${config.sso?.name || "single sign-on"}`;
+  $("#signin-sso-link").href = `/auth/oidc/login${back}`;
+  // 1.244.0: SAML, alongside OIDC or on its own
+  $("#signin-saml-link").hidden = !config.saml?.enabled;
+  $("#signin-saml-name").textContent = `Continue with ${config.saml?.name || "single sign-on"}`;
+  $("#signin-saml-link").href = `/auth/saml/login${back}`;
 }
 
 function takeSsoError() {
@@ -346,7 +358,8 @@ async function showSignIn(message = "") {
   }
   $("#signin").hidden = false;
   $("#signin-error").textContent = message;
-  setTimeout(() => ($("#signin-sso").hidden ? $("#signin-key") : $("#signin-sso-link")).focus(), 50);
+  const first = [$("#signin-sso-link"), $("#signin-saml-link")].find((a) => !$("#signin-sso").hidden && !a.hidden);
+  setTimeout(() => (first || $("#signin-key")).focus(), 50);
 }
 
 function chooseWorkspace(me) {

@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.244.0] — SAML single sign-on
+
+### Added
+- **SAML 2.0 single sign-on**, on its own or alongside OIDC: `GET /auth/saml/login` sends the browser to the
+  identity provider, `POST /auth/saml/acs` receives its answer, and `GET /auth/saml/metadata` is Argus's metadata to
+  upload there. Configure with `ARGUS_SAML_METADATA_URL` (re-read hourly and when a signature names an unknown
+  certificate) or `ARGUS_SAML_METADATA_XML`; `ARGUS_SAML_DISPLAY_NAME` labels the button.
+- Who signs in and with which role follows the same rules as OIDC: `ARGUS_OIDC_ALLOWED_DOMAINS`, the
+  `ARGUS_OIDC_*_GROUPS` role mapping, admin emails, the default role and workspace, `ARGUS_OIDC_WORKSPACE_GROUPS`,
+  and the authenticator step. Email, name and groups are found under the usual attribute names (Entra ID, ADFS,
+  Okta, Google, Keycloak, Shibboleth), or the ones `ARGUS_SAML_*_ATTRIBUTE` names; the user id is the persistent
+  NameID or `ARGUS_SAML_SUBJECT`.
+- Checks: signatures against the metadata's certificates only (signxml; SHA-1 refused), reading only what the
+  signature covers (against signature wrapping), exactly one assertion, issuer, audience, recipient, destination,
+  validity with a minute's leeway, answers only to this server's own unanswered requests (no replays, no
+  IdP-initiated sign-ins), a browser-bound RelayState over HTTPS (against login CSRF), no DTDs or entities, size
+  limits, and the provider's `SessionNotOnOrAfter` capping the session.
+- Preflight errors for SAML metadata over plain http, both metadata settings at once, unusable metadata XML and a
+  missing `ARGUS_PUBLIC_URL`. Helm: a `saml` block; the `sso.*` role rules now apply to SAML too.
+- Security review: `docs/security-reviews/244-saml-single-sign-on.md`.
+
+### Changed
+- New dependency: signxml 5.4.0 (with lxml), pinned and hash-locked.
+- OIDC and SAML share one sign-in completion (account, workspaces, authenticator step, session), so both follow
+  exactly the same rules.
+
 ## [1.243.0] — Customer-managed keys
 
 ### Added

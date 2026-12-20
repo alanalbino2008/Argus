@@ -549,6 +549,14 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**SAML single sign-on (1.244.0).** Nothing changes unless you turn it on; no migration. To use it, set
+`ARGUS_PUBLIC_URL`, add Argus at your identity provider from `<public URL>/auth/saml/metadata` (ACS URL
+`<public URL>/auth/saml/acs`, entity id `<public URL>/auth/saml/metadata`), have it send a persistent NameID, email,
+name and groups, turn assertion encryption off, then set `ARGUS_SAML_METADATA_URL` (or `ARGUS_SAML_METADATA_XML`).
+Roles and workspaces follow the existing `ARGUS_OIDC_*` rules. With Helm: `saml.enabled=true` and
+`saml.metadataUrl`; the `sso.*` role settings now also render when only SAML is on. The image gains signxml and
+lxml (hash-locked).
+
 **Customer-managed keys (1.243.0).** Migration `0075` adds the `data_keys` table; on PostgreSQL it also changes
 the encrypted text columns to `TEXT` (a quick catalogue change for `VARCHAR` to `TEXT`) and drops two unused indexes.
 Field encryption stays off until you set `ARGUS_FIELD_ENCRYPTION=true` (Helm: `fieldEncryption.enabled`). Choose who

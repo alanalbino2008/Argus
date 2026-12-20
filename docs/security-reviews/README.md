@@ -9,6 +9,7 @@ changes.
 | 1.241.0 | Need-to-know access: lawful basis, break-glass, legal hold | [241-need-to-know-access.md](241-need-to-know-access.md) |
 | 1.242.0 | Personal-data requests, records of processing, DPIA helper | [242-personal-data-requests.md](242-personal-data-requests.md) |
 | 1.243.0 | Field encryption with customer-managed keys (AWS KMS, Google Cloud KMS, Azure Key Vault, Vault Transit) | [243-customer-managed-keys.md](243-customer-managed-keys.md) |
+| 1.244.0 | SAML 2.0 single sign-on (signatures, replay, wrapping, login CSRF, XML parsing) | [244-saml-single-sign-on.md](244-saml-single-sign-on.md) |
 
 How a review is written:
 

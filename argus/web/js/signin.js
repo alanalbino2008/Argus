@@ -71,7 +71,9 @@ function signIn() {
   const returnTo = location.pathname + location.hash;
   render(html`<h1>Sign in to Argus</h1>
     ${providerButtons("or with your email")}
-    ${config.sso?.enabled ? html`<a class="btn sso-btn" href="/auth/oidc/login?return_to=${encodeURIComponent(returnTo || "/")}">Continue with ${config.sso.name || "single sign-on"}</a><div class="divider"><span>or with your email</span></div>` : ""}
+    ${config.sso?.enabled ? html`<a class="btn sso-btn" href="/auth/oidc/login?return_to=${encodeURIComponent(returnTo || "/")}">Continue with ${config.sso.name || "single sign-on"}</a>` : ""}
+    ${config.saml?.enabled ? html`<a class="btn sso-btn" href="/auth/saml/login?return_to=${encodeURIComponent(returnTo || "/")}">Continue with ${config.saml.name || "single sign-on"}</a>` : ""}
+    ${config.sso?.enabled || config.saml?.enabled ? html`<div class="divider"><span>or with your email</span></div>` : ""}
     <form novalidate>
       ${field("acct-email", "Email", 'type="email" autocomplete="username" maxlength="320" required')}
       ${field("acct-password", "Password", 'type="password" autocomplete="current-password" maxlength="256" required')}

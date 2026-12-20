@@ -1,4 +1,4 @@
-"""Single sign-on (OIDC) endpoints, browser sessions and user management.
+"""Single sign-on (OIDC; SAML in saml_routes) endpoints, browser sessions and user management.
 
 Flow: ``GET /auth/oidc/login`` -> provider -> ``GET /auth/oidc/callback`` -> session
 cookie -> the web app. Failures redirect to ``/?sso_error=<code>`` with a code the UI
@@ -34,7 +34,7 @@ from argus.storage.user_repo import UserRepository
 logger = logging.getLogger("argus.api.sso")
 router = APIRouter(tags=["single sign-on"])
 LOGIN_TTL = timedelta(minutes=10)
-_login_limiter = SlidingWindowLimiter(limit=30, window=60, name="login")  # per client IP
+login_limiter = SlidingWindowLimiter(limit=30, window=60, name="login")  # per client IP (OIDC and SAML)
 
 
 def _provider(request: Request) -> OidcProvider:
@@ -48,9 +48,12 @@ def _redirect_uri(request: Request) -> str:
     return f"{public_base_url(request)}/auth/oidc/callback"
 
 
-def _fail(code: str) -> RedirectResponse:
+def fail_sign_in(code: str) -> RedirectResponse:
     metrics.SSO_LOGINS.labels(code).inc()
     return RedirectResponse(f"/?sso_error={code}", status_code=303)
+
+
+_fail = fail_sign_in
 
 
 @router.get("/api/auth/config")
@@ -61,6 +64,7 @@ async def auth_config(request: Request):
     accounts = bool(settings.owner_email or settings.public_signup)
     return {
         "sso": {"enabled": provider is not None, "name": request.app.state.settings.oidc_display_name},
+        "saml": {"enabled": getattr(request.app.state, "saml", None) is not None, "name": settings.saml_display_name},
         # Argus accounts (email and password, an authenticator for everyone): the sign-in page offers these
         # instead of an API key. Keys stay for programs (Authorization: Bearer), never for the browser.
         "accounts": {
@@ -81,7 +85,7 @@ async def auth_config(request: Request):
 @router.get("/auth/oidc/login")
 async def oidc_login(request: Request, return_to: str | None = Query(None, max_length=512)):
     provider = _provider(request)
-    if not await _login_limiter.allow(client_ip(request) or "unknown"):
+    if not await login_limiter.allow(client_ip(request) or "unknown"):
         metrics.RATE_LIMITED.labels("sso_login").inc()
         raise HTTPException(status_code=429, detail="Too many sign-in attempts")
     state, nonce, verifier = new_login_secrets()
@@ -128,10 +132,29 @@ async def oidc_callback(
         await audit(request, anon, "auth.sso_failed", None, "denied", {"reason": "provider_unreachable"})
         return _fail("provider_unreachable")
 
+    return await complete_sign_in(request, method="oidc", issuer=provider.issuer, subject=str(claims["sub"]),
+                                  claims=claims, email=email, role=role, return_to=login["return_to"])  # fmt: skip
+
+
+async def complete_sign_in(
+    request: Request,
+    *,
+    method: str,
+    issuer: str,
+    subject: str,
+    claims: dict[str, Any],
+    email: str | None,
+    role: str,
+    return_to: str,
+    max_ttl: timedelta | None = None,
+) -> RedirectResponse:
+    """After the identity provider vouched for someone (OIDC or SAML): their account, workspaces and session."""
+    settings = request.app.state.settings
+    users: UserRepository = request.app.state.users
     is_bootstrap_admin = bool(email) and email in {e.lower() for e in settings.oidc_admin_emails}
     user = await users.upsert_from_login(
-        issuer=provider.issuer,
-        subject=str(claims["sub"]),
+        issuer=issuer,
+        subject=subject,
         email=email,
         name=str(claims.get("name") or "")[:255] or None,
         role=role,
@@ -143,10 +166,12 @@ async def oidc_callback(
     if not user["disabled"]:
         await _sync_memberships(request, user, claims, role)
     if user["disabled"]:
-        await audit(request, who, "auth.sso_failed", user["id"], "denied", {"reason": "disabled"})
-        return _fail("disabled")
+        await audit(request, who, "auth.sso_failed", user["id"], "denied", {"reason": "disabled", "method": method})
+        return fail_sign_in("disabled")
 
     ttl = timedelta(hours=settings.session_ttl_hours)
+    if max_ttl is not None:  # the provider's own session ends sooner (SAML SessionNotOnOrAfter)
+        ttl = max(min(ttl, max_ttl), timedelta(minutes=1))
     # Everyone signs in with an authenticator app too (unless the owner leaves that to the identity provider):
     # the provider's sign-in is the first factor, then Argus asks for the code (or sets the app up).
     stage = "full"
@@ -156,9 +181,9 @@ async def oidc_callback(
     token = await users.create_session(user["id"], ttl, client_ip(request), request.headers.get("user-agent"),
                                        stage=stage)  # fmt: skip
     await audit(request, who, "auth.login" if stage == "full" else "auth.first_factor", user["id"],
-                details={"method": "oidc", "role": user["role"]})  # fmt: skip
+                details={"method": method, "role": user["role"]})  # fmt: skip
     metrics.SSO_LOGINS.labels("success").inc()
-    response = RedirectResponse(login["return_to"] if stage == "full" else "/", status_code=303)
+    response = RedirectResponse(return_to if stage == "full" else "/", status_code=303)
     response.set_cookie(
         SESSION_COOKIE,
         token,

@@ -859,6 +859,8 @@ the addresses published on a website) and it follows the money.
   is checked against WCAG 2.2 AA
   ([`docs/explained/228-typed-interface-and-case-table.md`](docs/explained/228-typed-interface-and-case-table.md)).
 - **Linked case views**: the Timeline, Link chart, Map, Table and Overview share one selection and one filter.
+  Select someone on the link chart and **Show in Map** centres them; filter by a word and every view narrows to it
+  ([`docs/explained/229-linked-case-views.md`](docs/explained/229-linked-case-views.md)).
 - **Working together on a case**: see who else has a case open, comment on anything in it, @mention the people who can open it (they get a notification), and follow the case's activity feed.
 - **Case board**: leads and tasks as cards in To do, In progress and Done, each with who has it, a due date and what in the case it is about; drag or move them, and the board updates for everyone.
 - **Competing hypotheses**: weigh the possible answers to a question in a matrix of answers against evidence; Argus ranks them by the evidence against each, flags evidence that tells nothing apart, and names the evidence the leading answer rests on.
@@ -868,8 +870,7 @@ the addresses published on a website) and it follows the money.
 - **Need-to-know access**: each case can record its lawful basis, and a workspace can require one before a person is researched or on every case; restricted cases stay closed even to administrators unless the workspace allows break-glass, which is read only, time-limited, audited, alerted and told to the case's people, who can end it; a legal hold stops every deletion inside the case. Reviewed in [`docs/security-reviews/`](docs/security-reviews/README.md).
 - **Personal-data requests**: find everything the workspace holds about one person by name, email, phone, username or wallet, export it to answer an access request, or erase what is about them while legal holds and restricted cases are respected; download the records of processing (GDPR Article 30) and a draft impact assessment for any case.
 - **Customer-managed keys**: encrypt case data in the database (titles, notes, targets, findings, evidence) with field keys wrapped by your own AWS KMS, Google Cloud KMS, Azure Key Vault or HashiCorp Vault key; each server unwraps them at start and waits, unready, if the key service is down; rotate keys from the owner console while people keep working; each case's evidence files have their own key, deleted with the case.
-  Select someone on the link chart and **Show in Map** centres them; filter by a word and every view narrows to it
-  ([`docs/explained/229-linked-case-views.md`](docs/explained/229-linked-case-views.md)).
+- **SAML single sign-on**: sign in through any SAML 2.0 identity provider (Entra ID, Okta, ADFS, Google, PingFederate, Shibboleth, Keycloak), on its own or alongside OIDC, with the same group-to-role and workspace rules; signatures checked against the provider's metadata (re-read hourly, so certificate rollovers just work), replays, unsolicited answers, signature wrapping and login CSRF refused.
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

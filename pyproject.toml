@@ -42,6 +42,8 @@ dependencies = [
     "alembic>=1.13.0",
     "stix2>=3.0.1",
     "defusedxml>=0.7.1",
+    # SAML signatures (XML-DSig). Pinned: a SAML library's upgrades are read before they ship.
+    "signxml==5.4.0",
     "prometheus-client>=0.20.0",
     "PyJWT[crypto]>=2.8.0",
     "reportlab>=4.2.0",
@@ -130,7 +132,7 @@ strict_equality = true
 show_error_codes = true
 
 [[tool.mypy.overrides]]
-module = ["networkx.*", "dns.*", "rich.*", "stix2.*", "defusedxml.*", "reportlab.*"]
+module = ["networkx.*", "dns.*", "rich.*", "stix2.*", "defusedxml.*", "reportlab.*", "lxml.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
