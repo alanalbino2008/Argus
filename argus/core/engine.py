@@ -52,6 +52,7 @@ from argus.modules.analytics.graph_analyzer import GraphIntelligenceAnalyzer
 from argus.modules.base import BaseModule
 from argus.observability import metrics, tracing
 from argus.observability.logs import investigation_id
+from argus.sdk.egress import guard_for
 from argus.security.network import GuardedResolver, configured_proxy_hosts
 from argus.security.secrets import redact
 
@@ -427,7 +428,8 @@ class ArgusEngine:
         self, module: BaseModule, entity: Entity, stats: ModuleStats, report: ModuleRunReport
     ) -> None:
         current_run.set(report)  # visible to HttpClient and any tasks the module spawns
-        async for item in module.run(entity, self.http, self.config):  # type: ignore[arg-type]
+        http = guard_for(module, entity, self.http)  # 1.245.0: a plugin reaches only its manifest's hosts
+        async for item in module.run(entity, http, self.config):
             if self._cancel_event.is_set():
                 return
             report.items += 1

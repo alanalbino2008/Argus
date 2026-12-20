@@ -683,6 +683,15 @@ class Settings(BaseSettings):
     )
     account_watch_poll_seconds: float = Field(default=60.0, ge=5.0, description="How often due watches are looked for")
     username_catalog_ttl_hours: int = Field(default=168, ge=1, le=2160, description="How long the catalog is cached")
+    plugins_in_process: list[str] = Field(
+        default_factory=list,
+        description="Plugins (entry-point names) trusted to run inside the server process instead of a sandbox",
+    )
+    plugin_network_isolation: Literal["prefer", "require"] = Field(
+        default="prefer",
+        description="Sandboxed plugins get a network of their own with nothing in it where the host allows; "
+        "'require' refuses to run them where it doesn't",
+    )
     plugins: list[str] = Field(
         default_factory=list,
         description='Entry-point names of third-party plugin modules to load, e.g. ["crtsh_plus"]. Empty = none.',

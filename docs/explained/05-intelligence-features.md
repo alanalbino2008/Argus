@@ -79,6 +79,9 @@ the design is **secure by default**:
    fake `dns_recon`), and may only declare real ATT&CK technique IDs.
 3. **Isolated** — a broken plugin is reported at `GET /api/plugins`; Argus still starts.
 4. **Audited** — every plugin loaded or rejected at startup is written to the audit log.
+5. **Declared and sandboxed** (1.245.0) — each plugin carries a manifest naming every host it may contact, and runs
+   in a separate process with no keys and, where the host allows, no network of its own. See
+   [240-plugin-sdk.md](240-plugin-sdk.md).
 
 > **Interview line:** "Plugins are a supply-chain risk, so they're opt-in by explicit allowlist,
 > validated so they can't shadow trusted modules, and recorded in the tamper-evident audit log."

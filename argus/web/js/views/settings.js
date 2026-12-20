@@ -1285,15 +1285,24 @@ function auditCard() {
   </div>`;
 }
 
+function pluginRow(name, src, m) {
+  if (!m) return html`<div class="list-row"><span class="pill ok">loaded</span><div class="list-main"><div class="list-title">${name}</div><div class="list-sub mono">${src}</div></div></div>`;
+  const hosts = (m.hosts || []).join(", ") || "no hosts";
+  const where = m.sandboxed ? html`<span class="pill ok">sandboxed</span>` : html`<span class="pill warn">in process</span>`;
+  return html`<div class="list-row">${where}<div class="list-main"><div class="list-title">${name} <span class="muted small">${m.version}${m.licence ? ` · ${m.licence}` : ""}</span></div>
+    <div class="list-sub mono">${src}</div>
+    <div class="list-sub">May contact: ${hosts}${m.personal_data ? " · collects personal data" : ""}${m.probe ? " · checked daily" : ""}</div></div></div>`;
+}
+
 function pluginsCard() {
   const p = data.plugins;
   if (!p) return "";
   const loaded = Object.entries(p.loaded);
   const errors = Object.entries(p.errors);
   return html`<div class="card card-pad" style="margin-top:16px">
-    <div class="card-head"><div><h2>Plugins</h2><p class="muted small">Third-party collectors load only when allowlisted in <code>ARGUS_PLUGINS</code>.</p></div></div>
+    <div class="card-head"><div><h2>Plugins</h2><p class="muted small">Third-party collectors load only when allowlisted in <code>ARGUS_PLUGINS</code>, and run in a sandbox that may contact only the hosts their manifest lists.</p></div></div>
     ${!loaded.length && !errors.length && !p.available.length ? html`<p class="muted small">No plugins installed.</p>` : html`<div class="list">
-      ${loaded.map(([name, src]) => html`<div class="list-row"><span class="pill ok">loaded</span><div class="list-main"><div class="list-title">${name}</div><div class="list-sub mono">${src}</div></div></div>`)}
+      ${loaded.map(([name, src]) => pluginRow(name, src, (p.manifests || {})[name]))}
       ${errors.map(([name, why]) => html`<div class="list-row"><span class="pill critical">rejected</span><div class="list-main"><div class="list-title">${name}</div><div class="list-sub">${why}</div></div></div>`)}
       ${p.available.map((name) => html`<div class="list-row"><span class="pill">installed</span><div class="list-main"><div class="list-title">${name}</div><div class="list-sub">Not allowlisted</div></div></div>`)}
     </div>`}

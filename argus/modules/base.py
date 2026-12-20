@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, Relation, ScanConfig
@@ -46,6 +46,8 @@ class BaseModule(ABC):
     third_party_safe: ClassVar[bool] = False
     # "builtin", or "plugin:<package:object>" for third-party modules (see argus/modules/plugins.py).
     origin: ClassVar[str] = "builtin"
+    # A plugin's manifest (argus.sdk.PluginManifest): its version, the hosts it may contact, its health probe.
+    manifest: ClassVar[Any] = None
 
     @classmethod
     def is_configured(cls) -> bool:

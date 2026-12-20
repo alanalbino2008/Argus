@@ -30,7 +30,6 @@ import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -38,6 +37,7 @@ from argus.core.http import HttpClient
 from argus.core.models import Entity, EntityType, ScanConfig
 from argus.core.runctx import ModuleRunReport, current_run
 from argus.modules.base import BaseModule
+from argus.sdk.probe import Probe
 from argus.security.secrets import redact
 
 logger = logging.getLogger("argus.source_health")
@@ -67,16 +67,6 @@ def is_paused(entry: dict[str, Any]) -> bool:
     return entry.get("status") == "failing" and int(entry.get("streak") or 0) >= PROBLEM_AFTER
 
 
-@dataclass(frozen=True)
-class Probe:
-    """What a source is asked, and where it puts what it finds."""
-
-    type: EntityType
-    value: str
-    records: str | None = None  # the person's metadata list the source fills, when it adds records
-    expect: str = "finds"  # "finds": must find something; "answers": must answer without error
-
-
 # Public figures whose records each source is known to hold. Never a customer's search.
 PROBES: dict[str, Probe] = {
     "app_publishers": Probe(EntityType.PERSON, "Marco Arment", records="apps"),
@@ -88,6 +78,14 @@ PROBES: dict[str, Probe] = {
     # who owns which aircraft changes: the register only has to be readable
     "aircraft_owners": Probe(EntityType.PERSON, "John Travolta", records="aircraft", expect="answers"),
 }
+
+
+def plugin_probes() -> dict[str, Probe]:
+    """1.245.0: plugins whose manifest names a probe are checked daily like the built-in sources."""
+    from argus.modules import ALL_MODULE_CLASSES
+
+    return {c.name: c.manifest.probe for c in ALL_MODULE_CLASSES
+            if c.origin.startswith("plugin:") and c.manifest is not None and c.manifest.probe is not None}  # fmt: skip
 
 
 def _now() -> datetime:
@@ -107,9 +105,13 @@ async def check_source(
     found = 0
     started = time.monotonic()
 
+    from argus.sdk.egress import guard_for
+
+    guarded = guard_for(module, entity, http)
+
     async def consume() -> None:
         nonlocal found
-        async for item in module.run(entity, http, config):
+        async for item in module.run(entity, guarded, config):
             found += isinstance(item, Entity)
 
     token = current_run.set(report)
@@ -154,7 +156,7 @@ class SourceHealth:
 
     def __init__(self, app: Any, probes: dict[str, Probe] | None = None):
         self.app = app
-        self.probes = PROBES if probes is None else probes
+        self.probes = {**PROBES, **plugin_probes()} if probes is None else probes
 
     @property
     def settings(self) -> Any:

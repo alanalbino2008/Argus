@@ -11,6 +11,7 @@ from argus.core.settings import get_settings
 from argus.modules import get_default_modules, get_module_catalog, plugin_report
 from argus.modules import plugins as plugin_loader
 from argus.modules.base import BaseModule
+from argus.sdk import PluginManifest
 
 
 class GoodPlugin(BaseModule):
@@ -18,6 +19,7 @@ class GoodPlugin(BaseModule):
     description = "Example third-party collector"
     supported_entity_types = [EntityType.DOMAIN]
     attack_techniques = ("T1596.001",)
+    manifest = PluginManifest(version="1.0.0", hosts=(), licence="MIT")
 
     async def run(self, entity, session, config):
         yield Entity.create(EntityType.SUBDOMAIN, f"plugin.{entity.value}", depth=entity.depth + 1)

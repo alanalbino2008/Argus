@@ -476,6 +476,22 @@ async def query_cli(text: str, source: str, as_json: bool) -> int:
     return 0
 
 
+def new_plugin_cli(name: str, folder: str | None) -> int:
+    from pathlib import Path
+
+    from argus.sdk.scaffold import ScaffoldError, write
+
+    target = Path(folder or f"argus-{name.replace('_', '-')}")
+    try:
+        written = write(name, target)
+    except (ScaffoldError, OSError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        return 1
+    console.print(f"[green]Wrote {len(written)} files to {target}[/green]")
+    console.print(f"Next: cd {target} && pip install -e '.[test]' && pytest")
+    return 0
+
+
 def verify_report_cli(path: str, trusted_key: str | None) -> int:
     """0: genuine and unaltered (and signed by the given key, if one was given); 1 otherwise."""
     from pathlib import Path
@@ -873,6 +889,10 @@ def cli_entrypoint():
     parser.add_argument(
         "--replay-source", metavar="FILE", help="Replay a source recording and print what the source finds, then exit"
     )
+    parser.add_argument("--new-plugin", metavar="NAME",
+                        help="Write a working plugin package (collector, manifest, recorded test), then exit")  # fmt: skip
+    parser.add_argument("--plugin-dir", metavar="FOLDER",
+                        help="With --new-plugin: where to write it (default: ./argus-NAME)")  # fmt: skip
     parser.add_argument("--verify-report", metavar="FILE", help="Check a signed case report, then exit")
     parser.add_argument("--verify-audit", metavar="FILE", help="Check an audit log export (JSON Lines), then exit")
     parser.add_argument("--preflight", action="store_true",
@@ -907,6 +927,8 @@ def cli_entrypoint():
         raise SystemExit(asyncio.run(record_source_cli(args.record_source, args.probe, args.recording)))
     if args.replay_source:
         raise SystemExit(asyncio.run(replay_source_cli(args.replay_source)))
+    if args.new_plugin:
+        raise SystemExit(new_plugin_cli(args.new_plugin, args.plugin_dir))
     if args.verify_report:
         raise SystemExit(verify_report_cli(args.verify_report, args.report_key))
     if args.verify_audit:

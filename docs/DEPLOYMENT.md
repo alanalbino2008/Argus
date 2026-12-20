@@ -549,6 +549,16 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Plugin SDK (1.245.0).** No migration, and nothing changes if `ARGUS_PLUGINS` is empty. If you allowlist plugins,
+**each now needs a manifest** (`manifest = argus.sdk.PluginManifest(version=..., hosts=(...))` on its collector
+class) or it is refused at start-up, with the reason under Settings → Plugins and `GET /api/plugins`. Plugins now run
+in a sandboxed child process: they no longer see Argus's settings or keys except those they list in
+`requires_settings`, and may contact only their manifest's hosts. For the network sandbox the host must allow
+unprivileged user namespaces (Docker's default seccomp profile usually doesn't; `--preflight` says so). Choose
+`ARGUS_PLUGIN_NETWORK_ISOLATION=require` to refuse to run plugins without it, and name plugins you trust to run
+inside the server in `ARGUS_PLUGINS_IN_PROCESS`. Plugins are installed into the image, so they need a custom image
+built from Argus's.
+
 **SAML single sign-on (1.244.0).** Nothing changes unless you turn it on; no migration. To use it, set
 `ARGUS_PUBLIC_URL`, add Argus at your identity provider from `<public URL>/auth/saml/metadata` (ACS URL
 `<public URL>/auth/saml/acs`, entity id `<public URL>/auth/saml/metadata`), have it send a persistent NameID, email,

@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.245.0] — Plugin SDK
+
+### Added
+- **`argus.sdk`**, the stable surface for third-party collectors: `Collector`, `Entity`, `EntityType`, `Relation`,
+  `RelationType`, `ScanConfig`, `PluginManifest`, `Probe`, `TARGET`, `SDK_VERSION`.
+- **Manifests**: every plugin declares its version, the plugin SDK it was built for, every host it may contact
+  (exact, `*.` subdomains, or `"<target>"` for active collectors), its licence, whether it collects personal data,
+  and optionally the probe its daily health check asks. Settings → Plugins shows them.
+- **Egress guard**: a plugin's requests reach only its manifest's hosts; redirects are followed hop by hop by Argus
+  and each hop is checked. Applies to scans, health checks and recordings.
+- **Sandbox**: each plugin run happens in a child process with a minimal environment (no keys or settings except
+  those it declares in `requires_settings`), resource limits and, where the host allows, an empty network namespace;
+  every request goes through Argus. The process is killed when the run ends, fails or is cancelled. While
+  sandboxed plugins are loaded, the server process is non-dumpable.
+- `ARGUS_PLUGINS_IN_PROCESS` (plugins trusted to run in the server) and `ARGUS_PLUGIN_NETWORK_ISOLATION`
+  (`prefer` or `require`).
+- Plugins with a manifest probe join the daily source health checks.
+- **`argus --new-plugin NAME [--plugin-dir FOLDER]`** writes a working plugin package (entry point, collector with
+  manifest, recorded offline test). **`argus.sdk.testing`**: `record`, `replay`, `check`, `save`, `load`,
+  `found_count`, all with the same host checks as Argus.
+- Preflight: a warning for each plugin loaded in process; a warning (an error with `require`) where the host gives
+  plugins no network namespace.
+- Security review: `docs/security-reviews/245-plugin-sdk.md`.
+
+### Changed
+- **Breaking for plugin authors**: a plugin without a manifest is refused at start-up, as are plugins that open
+  their own connections (`direct_connections`) and active plugins without `"<target>"` in their hosts. Plugins see
+  only the settings they declare.
+
 ## [1.244.0] — SAML single sign-on
 
 ### Added

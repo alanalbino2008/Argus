@@ -221,11 +221,15 @@ class Replay:
 
 async def run_source(cls: type[BaseModule], kind: EntityType, value: str, http: Any) -> dict[str, Any]:
     """Run one source about one value: the person or account it ran on, what it yielded, and its errors."""
+    from argus.sdk.egress import guard_for
+
     entity = Entity.create(kind, value, depth=0)
     report = ModuleRunReport(module=cls.name, entity=value)
     token = current_run.set(report)
+    module = cls()
     try:
-        items = [item async for item in cls().run(entity, http, ScanConfig(target=value, target_type=kind))]
+        items = [item async for item in module.run(entity, guard_for(module, entity, http),
+                                                   ScanConfig(target=value, target_type=kind))]  # fmt: skip
     finally:
         current_run.reset(token)
     return {"entity": entity, "found": [x for x in items if isinstance(x, Entity)], "errors": report.errors}

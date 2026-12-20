@@ -132,6 +132,20 @@ def check(settings: Settings, env: Mapping[str, str] | None = None) -> list[Find
             error("saml_no_public_url", "SAML needs a fixed address for its ACS URL and entity id (otherwise they "
                   "follow the request's Host header)", "set ARGUS_PUBLIC_URL=https://argus.example.com")  # fmt: skip
 
+    if settings.plugins_in_process:
+        in_process = sorted(set(settings.plugins_in_process) & set(settings.plugins))
+        if in_process:
+            warning("plugins_in_process", f"plugins {', '.join(in_process)} run inside the server process, with its keys "
+                    "and database", "leave ARGUS_PLUGINS_IN_PROCESS empty unless you wrote or audited the plugin")  # fmt: skip
+    if settings.plugins:
+        from argus.sdk.sandbox import network_isolation_available
+
+        if not network_isolation_available():
+            report = error if settings.plugin_network_isolation == "require" else warning
+            report("plugin_network", "this host gives plugins no network namespace: their own sockets aren't blocked "
+                   "(requests through Argus still keep to their manifests)",
+                   "allow unprivileged user namespaces (in a container: a seccomp profile that permits unshare)")  # fmt: skip
+
     if any(o.strip() == "*" for o in settings.cors_origins):
         error("cors_wildcard", "ARGUS_CORS_ORIGINS contains *: any website could call the API from a visitor's browser",
               "list the exact origins of your own front-ends")  # fmt: skip
