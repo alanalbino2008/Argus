@@ -1,5 +1,5 @@
 // Notification destinations (Slack, Teams, email, signed webhooks), integrations (Jira,
-// ServiceNow, Splunk, Microsoft Sentinel) and the delivery log.
+// ServiceNow, Splunk, Microsoft Sentinel, Elastic) and the delivery log.
 // Rendered inside the Monitoring page for workspace administrators.
 
 import { api, enc } from "../api.js";
@@ -29,6 +29,7 @@ const TYPES = {
       ["issue_type", "Issue type", { placeholder: "Task", optional: true }],
       ["email", "Account email (Jira Cloud)", { placeholder: "argus-bot@company.com", optional: true, hint: "Leave empty for a Data Center personal access token." }],
       ["api_token", "API token", { secret: true, hint: "Jira Cloud: id.atlassian.com → Security → API tokens. Use a dedicated account that can create issues in the project." }],
+      ["sync_status", "Sync status back", { checkbox: true, hint: "When the ticket is closed, its Argus alert is resolved; when the alert is closed in Argus, the ticket gets a comment." }],
     ],
   },
   servicenow: {
@@ -38,6 +39,7 @@ const TYPES = {
       ["username", "Integration user", { placeholder: "argus.integration" }],
       ["password", "Password", { secret: true, hint: "Give the user the itil role (or REST access to the incident table) and nothing more." }],
       ["assignment_group", "Assignment group", { placeholder: "Security Operations", optional: true }],
+      ["sync_status", "Sync status back", { checkbox: true, hint: "When the ticket is closed, its Argus alert is resolved; when the alert is closed in Argus, the ticket gets a comment." }],
     ],
   },
   splunk: {
@@ -58,6 +60,14 @@ const TYPES = {
       ["tenant_id", "Tenant ID", { placeholder: "00000000-0000-0000-0000-000000000000" }],
       ["client_id", "Application (client) ID", { placeholder: "00000000-0000-0000-0000-000000000000" }],
       ["client_secret", "Client secret", { secret: true, hint: "The app registration needs the Monitoring Metrics Publisher role on the data collection rule." }],
+    ],
+  },
+  elastic: {
+    label: "Elastic", sub: "Elasticsearch / Elastic Security", url: "Elasticsearch endpoint", placeholder: "https://argus-a1b2c3.es.europe-west1.gcp.cloud.es.io",
+    hint: "Each event becomes one document (Elastic Common Schema), never a duplicate, even when a delivery is retried.",
+    fields: [
+      ["api_key", "API key", { secret: true, hint: "Create an API key with only the create_doc privilege on the index or data stream, and paste its encoded value." }],
+      ["index", "Index or data stream", { placeholder: "logs-argus.events-default", optional: true }],
     ],
   },
 };
@@ -87,8 +97,9 @@ export async function loadNotifications() {
 function destination(c) {
   if (c.type === "email") return (c.recipients || []).join(", ");
   const extra = { jira: c.project_key && `project ${c.project_key} · ${c.issue_type}`, servicenow: c.username && `as ${c.username}`,
-    splunk: c.index && `index ${c.index}`, sentinel: c.stream }[c.type];
-  return extra ? `${c.destination} · ${extra}` : c.destination;
+    splunk: c.index && `index ${c.index}`, sentinel: c.stream, elastic: c.index }[c.type];
+  const sync = TICKETING.has(c.type) && c.sync_status ? " · status synced" : "";
+  return (extra ? `${c.destination} · ${extra}` : c.destination) + sync;
 }
 
 function healthPill(c) {
@@ -156,7 +167,9 @@ function renderTypes() {
     <button type="button" class="channel-type" role="radio" aria-checked="${key === chosen}" data-type="${key}" ${allowed.has(key) ? "" : html`disabled title="${key === "email" ? "Email isn't configured on this server" : "Needs ARGUS_ENCRYPTION_KEY on the server"}"`}>
       <b>${t.label}</b><small>${t.sub}</small></button>`)}`);
   const t = TYPES[chosen];
-  setHTML($("#channel-extra"), html`${(t.fields || []).map(([key, label, o]) => html`<div class="field">
+  setHTML($("#channel-extra"), html`${(t.fields || []).map(([key, label, o]) => o.checkbox ? html`<div class="field">
+    <label class="small"><input id="ch-${key}" data-key="${key}" type="checkbox"> ${label}</label>
+    ${o.hint ? html`<div class="hint">${o.hint}</div>` : ""}</div>` : html`<div class="field">
     <label class="label" for="ch-${key}">${label}${o.optional ? html` <span class="muted small">optional</span>` : ""}</label>
     <input id="ch-${key}" data-key="${key}" class="input ${o.secret ? "mono" : ""}" type="${o.secret ? "password" : "text"}" autocomplete="${o.secret ? "new-password" : "off"}" spellcheck="false" placeholder="${o.placeholder || ""}">
     ${o.hint ? html`<div class="hint">${o.hint}</div>` : ""}</div>`)}`);
@@ -225,6 +238,10 @@ export function initNotifications(refresh) {
     const dest = chosen === "email" ? { recipients: $("#channel-recipients").value } : { [chosen === "sentinel" ? "dce_url" : "url"]: $("#channel-url").value.trim() };
     if (!(dest.url || dest.dce_url || dest.recipients)) return (error.textContent = chosen === "email" ? "Add at least one recipient." : "Paste the URL.");
     for (const [key, label, o] of TYPES[chosen].fields || []) {
+      if (o.checkbox) {
+        dest[key] = $(`#ch-${key}`).checked;
+        continue;
+      }
       const value = $(`#ch-${key}`).value.trim();
       if (!value && !o.optional) return (error.textContent = `Enter the ${label.toLowerCase()}.`);
       if (value) dest[key] = value;

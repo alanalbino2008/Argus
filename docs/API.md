@@ -568,6 +568,24 @@ Each alert becomes **one incident**:
 Give the integration user the `itil` role (or REST access to the `incident` table) and nothing
 more.
 
+### Ticket status sync (Jira and ServiceNow)
+
+Switch on **Sync status back** (`"sync_status": true` in the destination) to keep tickets and alerts in step:
+
+* **Ticket closed → alert resolved.** Every 10 minutes (`ARGUS_TICKET_SYNC_MINUTES`, 0 turns it off) Argus asks
+  for the Argus tickets closed in the last 7 days: Jira issues labelled `argus` in a *Done* status category,
+  ServiceNow incidents whose `correlation_id` starts `argus-` in state Resolved (6) or Closed (7). The alert named
+  by the ticket's key is resolved if it is open or investigating and belongs to the channel's workspace. Its
+  activity says `Ticket SEC-12 closed: Done (Fixed)`, it is audited as `alert.update` by
+  `integration:<channel id>`, and a ticket resolves its alert once: if someone reopens the alert, the same ticket
+  does not close it again.
+* **Alert closed → ticket told.** When someone resolves an alert (or marks it a false positive) in Argus, the
+  channels that created its ticket and have sync on get an `alert.resolved` event: Jira adds a comment, ServiceNow
+  adds a work note, both saying who closed it and their note. The ticket's own workflow is left to your team.
+
+The account then also needs to read the project's issues and comment (Jira), or read and update incidents
+(ServiceNow).
+
 ### Splunk (HTTP Event Collector)
 
 Alerts, scheduled reports and tests are sent to `/services/collector/event` as JSON events
@@ -627,6 +645,23 @@ ArgusEvents_CL
 | where EventType == "alert.raised" and Severity in ("critical", "high")
 | project TimeGenerated, Severity, Target, Headline, Url
 ```
+
+### Elastic (Elasticsearch / Elastic Security)
+
+Each event becomes one document in an index or data stream (`logs-argus.events-default` by default), written with
+`PUT /<index>/_create/<event id>`. A retried delivery therefore can't make a duplicate: Elasticsearch answers
+409 and Argus counts it as delivered. Documents follow the Elastic Common Schema (`@timestamp`, `message`,
+`event.kind`/`id`/`action`/`dataset`/`severity`, `observer`, `log.level`, `url.full`, `labels`), with the full
+Argus event under `argus`.
+
+```json
+{"name": "Elastic", "type": "elastic", "min_severity": "medium",
+ "destination": {"url": "https://argus-a1b2.es.europe-west1.gcp.cloud.es.io", "api_key": "…",
+                 "index": "logs-argus.events-default"}}
+```
+
+Create an API key with only the `create_doc` privilege on that index or data stream (and `auto_configure` if
+the data stream doesn't exist yet), and paste its encoded value. Elastic can also be an audit stream target.
 
 ### Self-hosted systems on private networks
 

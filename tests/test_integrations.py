@@ -50,7 +50,8 @@ def alert_event(alert_id="alt_1", severity="critical"):
 def test_integrations_are_validated_and_credentials_kept_secret():
     public, secrets = validate("jira", JIRA, allow_private=False)
     assert public == {"destination": "https://acme.atlassian.net", "host": "acme.atlassian.net", "project_key": "SEC",
-                      "issue_type": "Task", "auth": "API token of bot@acme.com", "cloud": True}  # fmt: skip
+                      "issue_type": "Task", "auth": "API token of bot@acme.com", "cloud": True,
+                      "sync_status": False}  # fmt: skip
     assert TOKEN not in json.dumps(public) and secrets["api_token"] == TOKEN and secrets["url"] == public["destination"]
 
     sn_public, sn_secrets = validate("servicenow", {"url": "https://acme.service-now.com", "username": "argus",

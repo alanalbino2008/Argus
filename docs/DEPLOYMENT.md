@@ -549,6 +549,14 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Elastic and two-way tickets (1.246.0).** No migration. Elastic destinations need an API key with the
+`create_doc` privilege on their index (and `auto_configure` if the data stream doesn't exist yet); an Elasticsearch
+inside your network needs its host in `ARGUS_INTEGRATION_ALLOWED_HOSTS`, like the other integrations. **Sync status
+back** is off on existing Jira and ServiceNow destinations until an administrator ticks it. With it on, the Jira
+account also needs to browse issues and add comments, and the ServiceNow user to read and update incidents. The sync
+runs on the scheduler every `ARGUS_TICKET_SYNC_MINUTES` (default 10; set 0 to turn it off server-wide) and only when
+notifications are enabled.
+
 **Plugin SDK (1.245.0).** No migration, and nothing changes if `ARGUS_PLUGINS` is empty. If you allowlist plugins,
 **each now needs a manifest** (`manifest = argus.sdk.PluginManifest(version=..., hosts=(...))` on its collector
 class) or it is refused at start-up, with the reason under Settings → Plugins and `GET /api/plugins`. Plugins now run

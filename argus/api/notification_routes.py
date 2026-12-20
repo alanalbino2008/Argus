@@ -25,14 +25,14 @@ router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 ADMIN = Depends(in_workspace(Role.ADMIN))
 VIEWER = Depends(in_workspace(Role.VIEWER))
 
-ChannelType = Literal["slack", "teams", "webhook", "email", "jira", "servicenow", "splunk", "sentinel"]
+ChannelType = Literal["slack", "teams", "webhook", "email", "jira", "servicenow", "splunk", "sentinel", "elastic"]
 Severity = Literal["low", "medium", "high", "critical"]
 
 
 class Destination(BaseModel):
     """Where a channel sends. Which fields apply depends on the channel type (see docs/API.md).
 
-    Credentials (``api_token``, ``password``, ``token``, ``client_secret``) are write-only: they are
+    Credentials (``api_token``, ``password``, ``token``, ``client_secret``, ``api_key``) are write-only: they are
     encrypted and never returned. When editing, leave one out to keep the saved value, which
     works only while the host stays the same.
     """
@@ -44,13 +44,17 @@ class Destination(BaseModel):
     issue_type: str | None = Field(default=None, max_length=64, examples=["Task"])
     email: str | None = Field(default=None, max_length=254, description="Jira Cloud: the API token's account")
     api_token: str | None = Field(default=None, max_length=1024, description="Jira API token or personal access token")
+    sync_status: bool | None = Field(
+        default=None,
+        description="Jira and ServiceNow: closed tickets resolve their alerts, closed alerts comment on tickets",
+    )
     # ServiceNow
     username: str | None = Field(default=None, max_length=128)
     password: str | None = Field(default=None, max_length=1024)
     assignment_group: str | None = Field(default=None, max_length=100)
     # Splunk HTTP Event Collector
     token: str | None = Field(default=None, max_length=1024, description="Splunk HEC token")
-    index: str | None = Field(default=None, max_length=80)
+    index: str | None = Field(default=None, max_length=255, description="Splunk index, or Elastic index/data stream")
     sourcetype: str | None = Field(default=None, max_length=100)
     # Microsoft Sentinel (Logs Ingestion API)
     dce_url: str | None = Field(default=None, max_length=2048, description="Data collection endpoint URL")
@@ -59,6 +63,8 @@ class Destination(BaseModel):
     tenant_id: str | None = Field(default=None, max_length=253)
     client_id: str | None = Field(default=None, max_length=64)
     client_secret: str | None = Field(default=None, max_length=1024)
+    # Elastic
+    api_key: str | None = Field(default=None, max_length=1024, description="Elasticsearch API key (encoded form)")
 
 
 class CreateChannelRequest(BaseModel):

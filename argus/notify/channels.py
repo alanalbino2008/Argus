@@ -11,7 +11,7 @@ exactly the shape of a Server-Side Request Forgery (SSRF) attack. So:
 * the URL is a secret (a Slack webhook URL alone lets anyone post) so it is encrypted at rest
   and only a masked hint is ever shown again.
 
-Integrations (Jira, ServiceNow, Splunk, Microsoft Sentinel) carry credentials, so:
+Integrations (Jira, ServiceNow, Splunk, Microsoft Sentinel, Elastic) carry credentials, so:
 
 * everything needed to send - URL included - is sealed together, so a changed database row
   cannot redirect stored credentials to another host;
@@ -30,8 +30,8 @@ from urllib.parse import urlsplit
 
 from argus.security.network import BlockedDestinationError, assert_allowed_host
 
-TYPES = ("slack", "teams", "webhook", "email", "jira", "servicenow", "splunk", "sentinel")
-INTEGRATIONS = ("jira", "servicenow", "splunk", "sentinel")
+TYPES = ("slack", "teams", "webhook", "email", "jira", "servicenow", "splunk", "sentinel", "elastic")
+INTEGRATIONS = ("jira", "servicenow", "splunk", "sentinel", "elastic")
 TICKETING = ("jira", "servicenow")  # create tickets for alerts; scheduled reports are not tickets
 SEVERITIES = ("low", "medium", "high", "critical")
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -53,6 +53,9 @@ SENTINEL_CLOUDS = {  # DCE host suffix -> (token authority, scope)
     ".ingest.monitor.azure.cn": ("login.chinacloudapi.cn", "https://monitor.azure.cn//.default"),
 }
 SPLUNK_PATH = "/services/collector/event"
+# An Elasticsearch index or data stream: lower case, no leading - _ + or ., no path or wildcard characters.
+_ELASTIC_INDEX = re.compile(r"^[a-z0-9][a-z0-9._-]{0,254}$")
+ELASTIC_DEFAULT_INDEX = "logs-argus.events-default"
 _EMAIL = re.compile(r"^[^@\s<>,;\"']{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$")
 
 
@@ -130,6 +133,13 @@ def _secret(
     raise ChannelConfigError(f"Enter the {label}")
 
 
+def _sync(config: dict[str, Any], current: dict[str, Any] | None) -> bool:
+    """Two-way ticket status (1.246.0): as given, else as it was (an edit that doesn't mention it keeps it)."""
+    if "sync_status" in config:
+        return bool(config["sync_status"])
+    return bool((current or {}).get("sync_status"))
+
+
 def _base_url(config: dict[str, Any], *, allow_private: bool) -> tuple[str, str]:
     url, host = _check_url(str(config.get("url") or ""), allow_private=allow_private)
     parts = urlsplit(url)
@@ -181,7 +191,7 @@ def _integration(
         token = _secret(config, "api_token", "API token", url, current)
         public = {"destination": url, "host": host, "project_key": project, "issue_type": issue_type,
                   "auth": f"API token of {email}" if email else "Personal access token",
-                  "cloud": host.endswith(".atlassian.net")}  # fmt: skip
+                  "cloud": host.endswith(".atlassian.net"), "sync_status": _sync(config, current)}  # fmt: skip
         return public, {**public, "url": url, "email": email, "api_token": token}
     if channel_type == "servicenow":
         _reachable(host, allow_private=allow_private, private_ok=private_ok, what="ServiceNow")
@@ -190,7 +200,8 @@ def _integration(
             raise ChannelConfigError("Enter the ServiceNow integration user's name")
         group = _text(config, "assignment_group", 100)
         password = _secret(config, "password", "password", url, current)
-        public = {"destination": url, "host": host, "username": username, "assignment_group": group}
+        public = {"destination": url, "host": host, "username": username, "assignment_group": group,
+                  "sync_status": _sync(config, current)}  # fmt: skip
         return public, {**public, "url": url, "password": password}
     if channel_type == "splunk":
         _reachable(host, allow_private=allow_private, private_ok=private_ok, what="Splunk")
@@ -203,6 +214,18 @@ def _integration(
         token = _secret(config, "token", "HEC token", url, current)
         public = {"destination": url, "host": host, "index": index, "sourcetype": sourcetype}
         return public, {**public, "url": url, "token": token}
+    if channel_type == "elastic":
+        _reachable(host, allow_private=allow_private, private_ok=private_ok, what="Elasticsearch")
+        if urlsplit(url).path:
+            raise ChannelConfigError(
+                "Enter the Elasticsearch endpoint only (https://<deployment>.es.<region>.cloud.es.io)"
+            )
+        index = _text(config, "index", 255) or ELASTIC_DEFAULT_INDEX
+        if not _ELASTIC_INDEX.match(index) or ".." in index:
+            raise ChannelConfigError("Index or data stream names use lowercase letters, digits, . _ and -")
+        api_key = _secret(config, "api_key", "API key", url, current)
+        public = {"destination": url, "host": host, "index": index}
+        return public, {**public, "url": url, "api_key": api_key}
     raise ChannelConfigError(f"Unknown channel type {channel_type!r}")
 
 

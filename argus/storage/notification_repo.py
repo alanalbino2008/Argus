@@ -24,7 +24,7 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from argus.notify.channels import INTEGRATIONS, SEVERITY_RANK, ChannelConfigError
+from argus.notify.channels import INTEGRATIONS, SEVERITY_RANK, TICKETING, ChannelConfigError
 from argus.notify.render import alert_event
 from argus.notify.signing import new_secret
 from argus.security.crypto import SecretBox, SecretBoxError
@@ -328,6 +328,44 @@ class NotificationRepository:
             await s.execute(delete(NotificationDeliveryRow).where(NotificationDeliveryRow.channel_id == channel_id))
             await s.delete(row)
             return True
+
+    async def sync_channels(self) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """1.246.0: every enabled ticketing channel with status sync on, with its settings (server-side only)."""
+        async with self.db.session() as s:
+            rows = (await s.scalars(select(NotificationChannelRow).where(
+                NotificationChannelRow.type.in_(TICKETING), NotificationChannelRow.enabled.is_(True)))).all()  # fmt: skip
+        found = []
+        for row in rows:
+            if not (row.config or {}).get("sync_status"):
+                continue
+            try:
+                found.append((_channel(row), self.open_secrets(row)))
+            except SecretBoxError:  # the key changed: the channel must be edited; the dispatcher reports it
+                continue
+        return found
+
+    async def enqueue_ticket_update(self, *, workspace_id: str, alert_id: str, event: dict[str, Any]) -> int:
+        """1.246.0: queue ``event`` (an ``alert.resolved``) for each ticketing channel with sync on that received
+        this alert's ticket."""
+        async with self.db.session() as s, s.begin():
+            channel_ids = (await s.scalars(
+                select(NotificationDeliveryRow.channel_id).join(
+                    NotificationChannelRow, NotificationChannelRow.id == NotificationDeliveryRow.channel_id
+                ).where(
+                    NotificationDeliveryRow.workspace_id == workspace_id,
+                    NotificationDeliveryRow.event_type == "alert.raised",
+                    NotificationDeliveryRow.event_id == f"evt_{alert_id}",
+                    NotificationDeliveryRow.status == "delivered",
+                    NotificationChannelRow.type.in_(TICKETING),
+                ).distinct()
+            )).all()  # fmt: skip
+            synced = [cid for cid in channel_ids if await self._syncs(s, cid)]
+            return await enqueue_to_channels(s, workspace_id, synced, event)
+
+    @staticmethod
+    async def _syncs(s: AsyncSession, channel_id: str) -> bool:
+        row = await s.get(NotificationChannelRow, channel_id)
+        return bool(row is not None and (row.config or {}).get("sync_status"))
 
     # ------------------------------------------------------------------ deliveries
     async def enqueue_test(self, channel_id: str, *, workspace_id: str, event: dict[str, Any]) -> dict[str, Any] | None:

@@ -596,6 +596,11 @@ async def lifespan(app: FastAPI):
         start_loop(lambda: integrity_check.run_forever(app), name="integrity-check")
     if settings.monitors_enabled:
         start_loop(lambda: key_expiry.run_forever(app), name="key-expiry")
+    from argus.notify.ticket_sync import TicketSync
+
+    app.state.ticket_sync = TicketSync(app)
+    if settings.notifications_enabled and settings.ticket_sync_minutes > 0:
+        start_loop(lambda: app.state.ticket_sync.run_forever(), name="ticket-sync")
     from argus.intel.source_health import SourceHealth
 
     app.state.source_health = SourceHealth(app)

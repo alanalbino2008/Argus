@@ -11,6 +11,7 @@ changes.
 | 1.243.0 | Field encryption with customer-managed keys (AWS KMS, Google Cloud KMS, Azure Key Vault, Vault Transit) | [243-customer-managed-keys.md](243-customer-managed-keys.md) |
 | 1.244.0 | SAML 2.0 single sign-on (signatures, replay, wrapping, login CSRF, XML parsing) | [244-saml-single-sign-on.md](244-saml-single-sign-on.md) |
 | 1.245.0 | Plugin SDK: manifests, egress guard, process sandbox, health probes | [245-plugin-sdk.md](245-plugin-sdk.md) |
+| 1.246.0 | Elastic channel and two-way Jira/ServiceNow tickets (sync scope, injection, loops) | [246-elastic-and-two-way-tickets.md](246-elastic-and-two-way-tickets.md) |
 
 How a review is written:
 

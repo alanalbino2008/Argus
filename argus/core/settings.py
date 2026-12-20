@@ -874,6 +874,10 @@ class Settings(BaseSettings):
         default=8, ge=1, le=20, description="Delivery attempts before a notification is marked failed (~7 h)"
     )
     notify_timeout_seconds: float = Field(default=10.0, gt=0, le=60, description="Timeout for one delivery attempt")
+    ticket_sync_minutes: int = Field(
+        default=10, ge=0, le=1440,
+        description="How often Jira and ServiceNow channels with status sync on are asked which tickets closed (0 = off)",
+    )  # fmt: skip
     smtp_host: str | None = Field(default=None, description="SMTP server for email notifications (unset = no email)")
     smtp_port: int = Field(default=587, ge=1, le=65535, description="SMTP port (587 STARTTLS, 465 TLS)")
     smtp_security: Literal["starttls", "tls", "none"] = Field(

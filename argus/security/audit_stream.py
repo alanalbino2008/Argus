@@ -27,7 +27,7 @@ from sqlalchemy import select
 from argus.storage.db import AuditStreamRow
 
 logger = logging.getLogger("argus.audit_stream")
-KINDS = ("splunk", "sentinel", "webhook")  # destinations that take structured events
+KINDS = ("splunk", "sentinel", "elastic", "webhook")  # destinations that take structured events
 POLL_SECONDS = 30
 BATCH = 200
 LOCK = 0x4152_4755_4155_4453  # "ARGUAUDS"

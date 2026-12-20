@@ -1243,7 +1243,7 @@ function usersCard() {
 function auditStreams() {
   const streams = data.auditStreams;
   if (!streams) return "";
-  const siem = (data.siemChannels || []).filter((ch) => ["splunk", "sentinel", "webhook"].includes(ch.type));
+  const siem = (data.siemChannels || []).filter((ch) => ["splunk", "sentinel", "elastic", "webhook"].includes(ch.type));
   const name = (id) => (data.siemChannels || []).find((ch) => ch.id === id)?.name || id;
   return html`<div style="margin-bottom:12px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)">
     <b>Streaming to a SIEM</b>

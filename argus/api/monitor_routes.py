@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+import secrets
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -184,7 +186,31 @@ async def update_alert(alert_id: str, body: AlertUpdate, request: Request,
         raise HTTPException(status_code=404, detail="Alert not found")
     await audit(request, ws.principal, "alert.update", alert_id,
                 details={"status": alert["status"], "assignee": alert["assignee"]})  # fmt: skip
+    if body.status in ("resolved", "false_positive") and _closed_now(alert):
+        await _tell_tickets(request, ws, alert, body.note.strip())
     return alert
+
+
+def _closed_now(alert: dict[str, Any]) -> bool:
+    """Whether this request is what closed the alert (its last activity is the status change to closed)."""
+    last = next((e for e in reversed(alert.get("activity") or []) if e.get("event") == "status"), None)
+    return bool(
+        last and last.get("to") == alert.get("status") and last.get("from") not in ("resolved", "false_positive")
+    )
+
+
+async def _tell_tickets(request: Request, ws: WorkspaceContext, alert: dict[str, Any], note: str) -> None:
+    """1.246.0: the alert's Jira issue or ServiceNow incident hears it was closed here (channels with sync on)."""
+    workspace = await request.app.state.workspaces.get(ws.id) or {}
+    event = {
+        "type": "alert.resolved",
+        "id": f"evt_{alert['id']}_closed_{secrets.token_hex(4)}",
+        "occurred_at": datetime.now(UTC).isoformat(),
+        "workspace": {"id": ws.id, "name": workspace.get("name") or ws.id},
+        "alert": {"id": alert["id"], "status": alert["status"], "by": ws.principal.name, "note": note[:2000],
+                  "headline": alert.get("headline"), "severity": alert.get("severity")},
+    }  # fmt: skip
+    await request.app.state.notifications.enqueue_ticket_update(workspace_id=ws.id, alert_id=alert["id"], event=event)
 
 
 @router.post("/alerts/{alert_id}/comments", status_code=201)

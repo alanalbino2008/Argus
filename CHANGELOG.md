@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.246.0] — Elastic and two-way tickets
+
+### Added
+- **Elastic** destination (Elasticsearch / Elastic Security): every event becomes one Elastic Common Schema document
+  in `logs-argus.events-default` or an index you name, written with `_create` under its event id so retries never
+  duplicate it. API key authentication. Also an audit-stream target.
+- **Sync status back** on Jira and ServiceNow destinations (`"sync_status": true`):
+  - a ticket closed by the team (Jira *Done* status category; ServiceNow Resolved or Closed) resolves its alert, if
+    it is open or investigating and in the channel's workspace, once per ticket; audited as `alert.update` by
+    `integration:<channel id>`;
+  - an alert resolved or marked a false positive in Argus adds a comment (Jira) or work note (ServiceNow) to its
+    ticket, on the channels that created it.
+- `ARGUS_TICKET_SYNC_MINUTES` (default 10, 0 turns it off).
+- Security review: `docs/security-reviews/246-elastic-and-two-way-tickets.md`.
+
+### Changed
+- Short texts copied from integrations (ticket status names, names in error messages) drop control and
+  direction-changing characters as well as collapsing whitespace.
+
 ## [1.245.0] — Plugin SDK
 
 ### Added

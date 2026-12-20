@@ -1,4 +1,4 @@
-"""Integrations: alerts become Jira issues or ServiceNow incidents; events flow into Splunk or Sentinel.
+"""Integrations: alerts become Jira issues or ServiceNow incidents; events flow into Splunk, Sentinel or Elastic.
 
 Each sender returns a :class:`~argus.notify.transport.Result`, so integrations get the outbox's
 retries, backoff and delivery log for free.
@@ -32,8 +32,12 @@ SN_PRIORITY = {"critical": ("1", "1"), "high": ("1", "2"), "medium": ("2", "2"),
 TOKEN_MARGIN = 300.0
 
 
+_INVISIBLE = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
 def _clean(text: Any, limit: int) -> str:
-    return re.sub(r"\s+", " ", str(text)).strip()[:limit]
+    """One line of plain text: control and direction-changing characters become spaces, runs of spaces one."""
+    return re.sub(r"\s+", " ", _INVISIBLE.sub(" ", str(text))).strip()[:limit]
 
 
 def correlation_key(event: dict[str, Any]) -> str:
@@ -121,6 +125,8 @@ async def jira(transport: Transport, secrets: dict[str, Any], event: dict[str, A
             return Result(False, False, reply.status, f"Project {secrets['project_key']} has no issue type "
                           f"“{secrets['issue_type']}” (it has: {', '.join(names[:8])})")  # fmt: skip
         return Result(True, status_code=reply.status, reference=f"Connected to project {secrets['project_key']}")
+    if event["type"] == "alert.resolved":
+        return await _jira_resolved(transport, secrets, event, headers, hints)
     if event["type"] != "alert.raised":
         return Result(False, False, error="Jira receives alerts only, not scheduled reports")
 
@@ -155,6 +161,48 @@ async def jira(transport: Transport, secrets: dict[str, Any], event: dict[str, A
     return result
 
 
+def _jira_search(secrets: dict[str, Any], jql: str, fields: str, limit: int, token: str = "", start: int = 0) -> str:
+    params: dict[str, Any] = {"jql": jql, "maxResults": limit, "fields": fields}
+    if secrets.get("cloud"):
+        if token:
+            params["nextPageToken"] = token
+        return f"{secrets['url']}/rest/api/3/search/jql?{urlencode(params)}"
+    return f"{secrets['url']}/rest/api/2/search?{urlencode({**params, 'startAt': start})}"
+
+
+def resolution_note(event: dict[str, Any]) -> str:
+    """What a ticket is told when its alert is closed in Argus (plain text; the caller quotes it)."""
+    alert = event["alert"]
+    status = "a false positive" if alert.get("status") == "false_positive" else "resolved"
+    text = f"Marked {status} in Argus by {_clean(alert.get('by') or 'someone', 128)}."
+    if alert.get("note"):
+        text += f"\n\n{str(alert['note'])[:2000]}"
+    return text
+
+
+_JIRA_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,49}-[0-9]{1,12}$")
+
+
+async def _jira_resolved(transport: Transport, secrets: dict[str, Any], event: dict[str, Any],
+                         headers: dict[str, str], hints: dict[int, str]) -> Result:  # fmt: skip
+    """1.246.0: an alert closed in Argus leaves a comment on its issue (the issue's workflow is the team's own)."""
+    host = secrets["host"]
+    found = await transport.request("GET", _jira_search(secrets, f'labels = "{correlation_key(event)}"', "key", 1),
+                                    headers=headers, read=True)  # fmt: skip
+    result = _outcome(host, found, hints)
+    if not result.ok or not isinstance(found, Reply):
+        return result
+    issues = (found.data or {}).get("issues") or []
+    issue = str(issues[0].get("key") or "") if issues and isinstance(issues[0], dict) else ""
+    if not _JIRA_KEY.match(issue):  # none, or not a key: it goes into a URL path, so nothing else is used
+        return Result(True, status_code=found.status, reference="No issue to update")
+    body = f"{{noformat}}\n{_jira_text(resolution_note(event))}\n{{noformat}}"
+    posted = await transport.request("POST", f"{secrets['url']}/rest/api/2/issue/{quote(issue)}/comment",
+                                     body=_body({"body": body}), headers=headers, read=True)  # fmt: skip
+    result = _outcome(host, posted, hints)
+    return Result(True, status_code=result.status_code, reference=f"Commented on {issue}") if result.ok else result
+
+
 # ---------------------------------------------------------------------------- ServiceNow
 async def servicenow(transport: Transport, secrets: dict[str, Any], event: dict[str, Any]) -> Result:
     base, host = secrets["url"], secrets["host"]
@@ -168,6 +216,8 @@ async def servicenow(transport: Transport, secrets: dict[str, Any], event: dict[
         result = _outcome(host, reply, hints)
         return Result(True, status_code=result.status_code, reference="Connected to the incident table") if (
             result.ok) else result  # fmt: skip
+    if event["type"] == "alert.resolved":
+        return await _servicenow_resolved(transport, secrets, event, headers, hints)
     if event["type"] != "alert.raised":
         return Result(False, False, error="ServiceNow receives alerts only, not scheduled reports")
 
@@ -199,6 +249,28 @@ async def servicenow(transport: Transport, secrets: dict[str, Any], event: dict[
         number = ((created.data or {}).get("result") or {}).get("number")
         return Result(True, status_code=created.status, reference=str(number) if number else None)
     return result
+
+
+async def _servicenow_resolved(transport: Transport, secrets: dict[str, Any], event: dict[str, Any],
+                               headers: dict[str, str], hints: dict[int, str]) -> Result:  # fmt: skip
+    """1.246.0: an alert closed in Argus adds a work note to its incident."""
+    table, host = f"{secrets['url']}/api/now/table/incident", secrets["host"]
+    query = urlencode({"sysparm_query": f"correlation_id={correlation_key(event)}", "sysparm_limit": 1,
+                       "sysparm_fields": "sys_id,number"})  # fmt: skip
+    found = await transport.request("GET", f"{table}?{query}", headers=headers, read=True)
+    result = _outcome(host, found, hints)
+    if not result.ok or not isinstance(found, Reply):
+        return result
+    rows = (found.data or {}).get("result") or []
+    row = rows[0] if rows and isinstance(rows[0], dict) else {}
+    sys_id = str(row.get("sys_id") or "")
+    if not re.fullmatch(r"[0-9a-f]{32}", sys_id):
+        return Result(True, status_code=found.status, reference="No incident to update")
+    patched = await transport.request("PATCH", f"{table}/{sys_id}", body=_body({"work_notes": resolution_note(event)}),
+                                      headers=headers, read=True)  # fmt: skip
+    result = _outcome(host, patched, hints)
+    return Result(True, status_code=result.status_code, reference=f"Noted on {row.get('number') or sys_id}") if (
+        result.ok) else result  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- SIEM records
@@ -288,4 +360,43 @@ async def sentinel(transport: Transport, secrets: dict[str, Any], event: dict[st
     })  # fmt: skip
 
 
-SENDERS = {"jira": jira, "servicenow": servicenow, "splunk": splunk, "sentinel": sentinel}
+ELASTIC_SEVERITY = {"low": 21, "medium": 47, "high": 73, "critical": 99}  # Elastic's risk-score bands
+
+
+def elastic_document(event: dict[str, Any]) -> dict[str, Any]:
+    """The event in Elastic Common Schema terms, the full event under ``argus``."""
+    record = siem_record(event)
+    severity = str(record["Severity"] or "")
+    doc: dict[str, Any] = {
+        "@timestamp": record["TimeGenerated"],
+        "message": record["Headline"],
+        "event": {"kind": "alert" if event["type"] == "alert.raised" else "event", "id": event["id"],
+                  "action": event["type"], "dataset": "argus.events", "module": "argus"},
+        "observer": {"vendor": "Argus", "product": "Argus", "type": "osint"},
+        "labels": {"workspace_id": record["WorkspaceId"], "workspace": record["WorkspaceName"]},
+        "argus": event,
+    }  # fmt: skip
+    if severity:
+        doc["event"]["severity"] = ELASTIC_SEVERITY.get(severity, 0)
+        doc["log"] = {"level": severity}
+    if record["Url"]:
+        doc["url"] = {"full": record["Url"]}
+    return doc
+
+
+async def elastic(transport: Transport, secrets: dict[str, Any], event: dict[str, Any]) -> Result:
+    """1.246.0: one document per event, created with the event's id, so a retried delivery is never a duplicate."""
+    doc_id = re.sub(r"[^A-Za-z0-9_.-]", "_", str(event["id"]))[:200]
+    url = f"{secrets['url']}/{quote(secrets['index'])}/_create/{quote(doc_id)}"
+    reply = await transport.request("PUT", url, body=_body(elastic_document(event)),
+                                    headers={"Authorization": f"ApiKey {secrets['api_key']}"}, read=True)  # fmt: skip
+    if isinstance(reply, Reply) and reply.status == 409:  # created by an earlier attempt whose answer was lost
+        return Result(True, status_code=409, reference=f"{doc_id} (already indexed)")
+    return _outcome(secrets["host"], reply, {
+        401: "the API key is missing or invalid",
+        403: f"the API key needs the create_doc privilege on {secrets['index']}",
+        404: f"{secrets['index']} doesn't exist and can't be created automatically",
+    })  # fmt: skip
+
+
+SENDERS = {"jira": jira, "servicenow": servicenow, "splunk": splunk, "sentinel": sentinel, "elastic": elastic}
