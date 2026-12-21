@@ -493,8 +493,9 @@ def timestamp_granted(reply: bytes) -> bool:
         return False
 
 
-async def trusted_timestamp(digest_hex: str, settings: Settings) -> bytes | None:
-    url = settings.evidence_timestamp_url
+async def trusted_timestamp(digest_hex: str, settings: Settings, *, url: str | None = None) -> bytes | None:
+    """The authority's token for a SHA-256 digest (``url``: another authority than the evidence one)."""
+    url = url or settings.evidence_timestamp_url
     if not url:
         return None
     check_url(url, allow_private=settings.allow_private_targets)

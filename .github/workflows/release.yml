@@ -145,3 +145,21 @@ jobs:
           echo "$GH_TOKEN" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
           helm push chart-dist/*.tgz "oci://ghcr.io/${{ github.repository_owner }}/charts"
           gh release upload "$TAG" chart-dist/*.tgz --clobber
+
+      # 1.248.0: the release's files are signed and attested too, not only the image. Verify before installing:
+      # see docs/explained/98-supply-chain-security.md.
+      - name: Attest how the release files were built (SLSA provenance)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/*
+            chart-dist/*.tgz
+            argus-*-sbom.cdx.json
+      - name: Sign the release files (keyless, Sigstore) and attach the signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in dist/* chart-dist/*.tgz "argus-${VERSION}-sbom.cdx.json"; do
+            cosign sign-blob --yes --bundle "$(basename "$file").sigstore.json" "$file"
+          done
+          gh release upload "$TAG" ./*.sigstore.json --clobber

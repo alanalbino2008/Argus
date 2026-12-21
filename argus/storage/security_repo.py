@@ -17,7 +17,7 @@ from sqlalchemy.engine import CursorResult
 
 from argus.observability import metrics
 from argus.security.auth import Principal, Role, generate_api_key, hash_api_key, key_display_prefix
-from argus.storage.db import ApiKeyRow, AuditEventRow, Database, WsTicketRow
+from argus.storage.db import ApiKeyRow, AuditAnchorRow, AuditEventRow, Database, WsTicketRow
 
 # PostgreSQL advisory-lock key serialising audit-chain appends across every replica.
 AUDIT_CHAIN_LOCK = 0x4152_4755_5341_5544  # "ARGUSAUD"
@@ -369,17 +369,29 @@ class AuditLog:
             return int((await s.execute(select(func.max(AuditEventRow.id)))).scalar_one_or_none() or 0)
 
     async def verify(self) -> dict[str, Any]:
-        """Recompute the whole chain; report the first entry that does not match."""
+        """Recompute the whole chain; report the first entry that does not match. 1.248.0: every anchored entry
+        must still have the hash a timestamp authority signed (a chain rewritten from some point on, every hash
+        recomputed, passes the first test and fails this one)."""
         prev = GENESIS_HASH
         checked = 0
         async with self.db.session() as s:
+            anchored: dict[int, list[tuple[str, str]]] = {}
+            for anchor_id, event_id, anchor_hash in (await s.execute(
+                    select(AuditAnchorRow.id, AuditAnchorRow.event_id, AuditAnchorRow.hash))).all():  # fmt: skip
+                anchored.setdefault(event_id, []).append((anchor_id, anchor_hash))
+            anchors = sum(len(v) for v in anchored.values())
+            broken: list[str] = []
             result = await s.stream(select(AuditEventRow).order_by(AuditEventRow.id))
             async for row in result.scalars():
                 if row.prev_hash != prev or row.hash != self._digest(prev, self._entry(row)):
-                    return {"valid": False, "checked": checked, "first_invalid_id": row.id}
+                    return {"valid": False, "checked": checked, "first_invalid_id": row.id,
+                            "anchors": {"checked": 0, "broken": []}}  # fmt: skip
+                broken += [anchor_id for anchor_id, anchor_hash in anchored.pop(row.id, []) if anchor_hash != row.hash]
                 prev = row.hash
                 checked += 1
-        return {"valid": True, "checked": checked, "first_invalid_id": None}
+        broken += [anchor_id for items in anchored.values() for anchor_id, _ in items]  # their entry is gone
+        return {"valid": not broken, "checked": checked, "first_invalid_id": None,
+                "anchors": {"checked": anchors, "broken": sorted(broken)}}  # fmt: skip
 
 
 class TicketStore:

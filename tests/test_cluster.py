@@ -99,7 +99,12 @@ async def test_concurrent_audit_appends_from_two_pods_keep_the_chain_valid(pods)
     a, b = pods
     logs = [AuditLog(a), AuditLog(b)]
     await asyncio.gather(*(logs[i % 2].record(ALICE, "test.concurrent", f"r{i}") for i in range(40)))
-    assert await AuditLog(a).verify() == {"valid": True, "checked": 40, "first_invalid_id": None}
+    assert await AuditLog(a).verify() == {
+        "valid": True,
+        "checked": 40,
+        "first_invalid_id": None,
+        "anchors": {"checked": 0, "broken": []},
+    }
 
 
 # ------------------------------------------------------------------ ownership, heartbeat, cancel

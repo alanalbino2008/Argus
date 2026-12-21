@@ -607,6 +607,16 @@ FIELDS: list[Setting] = [
         pattern=r"^https?://[^\s/$.?#][^\s]*$",
         placeholder="https://freetsa.org/tsr",
     ),
+    Setting(
+        "audit_timestamp_url",
+        "security",
+        "Audit timestamp authority",
+        "An RFC 3161 timestamp authority that anchors the audit log every day, so a rewritten log can be told apart. "
+        "Only the newest entry's hash is sent. Empty: the evidence authority, if set.",
+        "url",
+        pattern=r"^https?://[^\s/$.?#][^\s]*$",
+        placeholder="https://freetsa.org/tsr",
+    ),
     Setting("legal_company_name", "legal", "Business legal name", "As registered, e.g. Argus Intelligence Ltd."),
     Setting("legal_company_number", "legal", "Company number", "If registered (e.g. at Companies House)."),
     Setting("legal_company_address", "legal", "Registered address", "One line."),

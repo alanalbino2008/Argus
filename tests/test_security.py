@@ -103,7 +103,12 @@ def test_audit_chain_detects_tampering(client):
     client.portal.call(tamper)
 
     result = client.get("/api/audit/verify").json()
-    assert result == {"valid": False, "checked": 1, "first_invalid_id": 2}
+    assert result == {
+        "valid": False,
+        "checked": 1,
+        "first_invalid_id": 2,
+        "anchors": {"checked": 0, "broken": [], "latest": None},
+    }
 
 
 def test_bootstrap_is_audited(client):

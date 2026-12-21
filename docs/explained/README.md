@@ -241,3 +241,4 @@ designed that way, and how it was tested. Newest last.
 | 240 | [The plugin SDK: manifests, sandbox, recorded tests and a scaffold](240-plugin-sdk.md) |
 | 241 | [Elastic, and tickets that stay in step with alerts](241-elastic-and-two-way-tickets.md) |
 | 242 | [MISP and OpenCTI: asking your threat-intelligence platform, and telling it](242-misp-and-opencti.md) |
+| 243 | [Audit timestamps: proof the audit log wasn't rewritten, and signed release files](243-audit-timestamps-and-signed-releases.md) |

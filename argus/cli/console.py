@@ -751,6 +751,11 @@ def verify_audit_cli(path: str, trusted_key: str | None) -> int:
         console.print(f"{result['gaps']} gap(s) between entries: entries of other workspaces or outside the filters.")
     head = result.get("head") or {}
     console.print(f"Chain head at export: entry {head.get('id')}, hash {head.get('hash')}")
+    anchors = result.get("anchors") or {}
+    if anchors.get("in_manifest"):
+        console.print(f"Trusted timestamps: {anchors['checked']} anchored entr{'y' if anchors['checked'] == 1 else 'ies'} "
+                      f"in this export still match (of {anchors['in_manifest']} anchors in the manifest; newest "
+                      f"{anchors['latest']}). Check a token's signature with openssl ts -verify.")  # fmt: skip
     return 0
 
 

@@ -13,6 +13,7 @@ changes.
 | 1.245.0 | Plugin SDK: manifests, egress guard, process sandbox, health probes | [245-plugin-sdk.md](245-plugin-sdk.md) |
 | 1.246.0 | Elastic channel and two-way Jira/ServiceNow tickets (sync scope, injection, loops) | [246-elastic-and-two-way-tickets.md](246-elastic-and-two-way-tickets.md) |
 | 1.247.0 | MISP and OpenCTI connections: lookups, sightings, sending cases to MISP | [247-misp-and-opencti.md](247-misp-and-opencti.md) |
+| 1.248.0 | RFC 3161 timestamps on the audit chain; Sigstore signatures and provenance for release files | [248-audit-timestamps-and-signed-releases.md](248-audit-timestamps-and-signed-releases.md) |
 
 How a review is written:
 

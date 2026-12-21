@@ -160,6 +160,17 @@ class Settings(BaseSettings):
         default=None,
         description="RFC 3161 timestamp authority for evidence (e.g. https://freetsa.org/tsr); only digests are sent",
     )
+    audit_timestamp_url: str | None = Field(
+        default=None,
+        description="RFC 3161 timestamp authority that anchors the audit chain's head (unset: the evidence authority); "
+        "only the head's hash is sent",
+    )
+    audit_timestamp_hours: int = Field(
+        default=24,
+        ge=0,
+        le=168,
+        description="How often the audit chain's head is timestamped when it has grown (0 = off)",
+    )
     evidence_max_upload_mb: int = Field(default=25, ge=1, le=200, description="Largest evidence file accepted")
     max_request_kb: int = Field(
         default=4096,

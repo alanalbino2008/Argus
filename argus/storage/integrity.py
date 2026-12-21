@@ -71,8 +71,10 @@ async def references(db: Database) -> dict[str, Any]:
 async def audit_chain(audit: Any) -> dict[str, Any]:
     started = time.monotonic()
     result = await audit.verify()
-    problems = [] if result["valid"] else [f"Entry {result['first_invalid_id']} does not match the chain"]
-    return _check("audit_chain", problems, f"{result['checked']} entries", started)
+    anchors = result.get("anchors") or {"checked": 0, "broken": []}
+    problems = [f"Entry {result['first_invalid_id']} does not match the chain"] if result["first_invalid_id"] else []
+    problems += [f"Anchor {a} no longer matches its entry: the chain was rewritten" for a in anchors["broken"]]
+    return _check("audit_chain", problems, f"{result['checked']} entries, {anchors['checked']} anchors", started)
 
 
 async def evidence(db: Database, cases: Any) -> dict[str, Any]:

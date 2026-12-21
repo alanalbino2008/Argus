@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.248.0] — Audit chain timestamps and signed release files
+
+### Added
+- **Trusted timestamps on the audit log.** Every `ARGUS_AUDIT_TIMESTAMP_HOURS` (default 24), when the log has grown,
+  the hash of its newest entry is sent to an RFC 3161 timestamp authority (`ARGUS_AUDIT_TIMESTAMP_URL`, else the
+  evidence one; also in the owner console under Security). The signed token is kept with the entry, and the anchor
+  is itself an audit entry (`audit.anchor`), so it also reaches exports and SIEM audit streams.
+- `GET /api/audit/verify`, the weekly integrity check and `argus --check` now also check every anchor: a log
+  rewritten from some point on, with every hash recomputed, no longer matches the hash the authority signed.
+- `GET /api/audit/anchors`, `POST /api/audit/anchors` (anchor now) and `GET /api/audit/anchors/{id}/token` (the
+  token, for `openssl ts -verify`), for platform administrators.
+- Audit exports list the anchors over their span, with their tokens; `argus --verify-audit` checks them.
+- Metrics `argus_audit_anchor_last_timestamp_seconds` and `argus_audit_anchor_failures_total`.
+- **Signed release files.** The wheel, the source archive, the Helm chart and the SBOM are signed with Sigstore
+  (keyless; a `<file>.sigstore.json` bundle on the release next to each) and each has a build-provenance attestation.
+  Until now only the image was.
+- Migration 0077 (`audit_anchors`).
+- Security review: `docs/security-reviews/248-audit-timestamps-and-signed-releases.md`.
+
+### Fixed
+- The image verification command in `docs/explained/98-supply-chain-security.md` now also accepts releases started
+  from Actions → Release (signed as `refs/heads/main`), not only those made from a tag.
+
 ## [1.247.0] — MISP and OpenCTI
 
 ### Added

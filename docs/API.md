@@ -735,6 +735,10 @@ The reference at `/docs` documents every operation. Areas without their own sect
 * Treat keys like passwords: one key per automation, the lowest role that works, revoke on
   rotation. *Last used* in Settings shows stale keys.
 * Every write is recorded in the workspace's audit log with the key's name. Platform
-  administrators can check the log's hash chain with `GET /api/audit/verify`.
+  administrators can check the log's hash chain with `GET /api/audit/verify`. Since 1.248.0 the chain's head is
+  also timestamped by an RFC 3161 authority every day (`ARGUS_AUDIT_TIMESTAMP_URL`), and the check covers those
+  anchors (`anchors.broken` lists any that no longer match). `GET /api/audit/anchors` lists them,
+  `POST /api/audit/anchors` takes one now, and `GET /api/audit/anchors/{id}/token` downloads the authority's token
+  for `openssl ts -verify`. Audit exports carry the anchors over their span, and `argus --verify-audit` checks them.
 * `/docs`, `/redoc` and `/openapi.json` describe the API but expose no data. To hide them, set
   `ARGUS_API_DOCS_ENABLED=false` or block them at the ingress.

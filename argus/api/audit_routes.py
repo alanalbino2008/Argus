@@ -6,20 +6,24 @@ See :mod:`argus.security.audit_export` and :mod:`argus.security.audit_stream`.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
-from argus.api.deps import WorkspaceContext, audit, in_workspace, require_approval, throttle
+from argus.api.deps import WorkspaceContext, audit, in_workspace, require_approval, require_platform_admin, throttle
 from argus.security import audit_export
+from argus.security.audit_anchor import authority_url
 from argus.security.audit_stream import KINDS
-from argus.security.auth import Role
+from argus.security.auth import Principal, Role
 from argus.security.ratelimit import SlidingWindowLimiter
 
 router = APIRouter(prefix="/api", tags=["security"])
 ADMIN = Depends(in_workspace(Role.ADMIN))
 _export_limiter = SlidingWindowLimiter(limit=10, window=60, name="audit_export")  # each reads up to 100,000 entries
+MAX_EXPORT_ANCHORS = 400  # about a year of daily anchors
+_anchor_limiter = SlidingWindowLimiter(limit=5, window=60, name="audit_anchor")  # each asks a third party
 
 
 class NewStream(BaseModel):
@@ -67,14 +71,53 @@ async def export_audit(
     if format == "csv":
         return Response(audit_export.to_csv(rows), media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="argus-audit-{stamp}.csv"'})  # fmt: skip
+    head = await log.head()
+    anchors = request.app.state.audit_anchors
+    covering = await anchors.list(limit=MAX_EXPORT_ANCHORS, up_to=head["id"], from_id=rows[0]["id"] if rows else None,
+                                  tokens=True)  # fmt: skip
     manifest = {
         "exported_at": now.isoformat(), "exported_by": ws.principal.name, "scope": scope,
-        "workspace_id": None if scope == "all" else ws.id, "head": await log.head(),
+        "workspace_id": None if scope == "all" else ws.id, "head": head,
         "filters": {"since": since, "until": until, "action": action, "actor_id": actor_id},
+        # 1.248.0: the trusted timestamps on the chain over this export's span, with their tokens
+        "anchors": covering,
     }  # fmt: skip
     data = audit_export.jsonl(rows, manifest, await report_signer(request))
     return Response(data, media_type="application/x-ndjson",
                     headers={"Content-Disposition": f'attachment; filename="argus-audit-{stamp}.jsonl"'})  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- anchors (1.248.0)
+@router.get("/audit/anchors")
+async def list_anchors(request: Request, limit: int = Query(100, ge=1, le=1000),
+                       _: Principal = Depends(require_platform_admin)) -> dict[str, Any]:  # fmt: skip
+    """Trusted (RFC 3161) timestamps on the audit chain, newest first, and whether anchoring is set up."""
+    anchors = request.app.state.audit_anchors
+    settings = request.app.state.settings
+    return {"authority": urlsplit(authority_url(settings) or "").hostname, "every_hours": settings.audit_timestamp_hours,
+            "anchors": await anchors.list(limit=limit)}  # fmt: skip
+
+
+@router.post("/audit/anchors")
+async def anchor_now(request: Request, principal: Principal = Depends(require_platform_admin)) -> dict[str, Any]:
+    """Timestamp the chain's head now (when anything was written since the last anchor)."""
+    await throttle(_anchor_limiter, principal.key_id, "Too many anchors; wait a minute")
+    result = await request.app.state.audit_anchors.anchor(force=True, principal=principal)
+    if not result["anchored"] and result["reason"] != "nothing new since the last anchor":
+        raise HTTPException(status_code=409 if "configured" in result["reason"] else 502, detail=result["reason"])
+    return result
+
+
+@router.get("/audit/anchors/{anchor_id}/token")
+async def anchor_token(request: Request, anchor_id: str, _: Principal = Depends(require_platform_admin)) -> Response:
+    """The authority's signed reply (DER ``TimeStampResp``): ``openssl ts -verify -in anchor.tsr -digest <hash>``."""
+    found = await request.app.state.audit_anchors.token(anchor_id[:40])
+    if found is None:
+        raise HTTPException(status_code=404, detail="Anchor not found")
+    anchor, token = found
+    return Response(token, media_type="application/timestamp-reply", headers={
+        "Content-Disposition": f'attachment; filename="argus-audit-{anchor["event_id"]}.tsr"',
+        "Argus-Anchored-Hash": anchor["hash"]})  # fmt: skip
 
 
 @router.get("/audit/streams")

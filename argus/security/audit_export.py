@@ -127,10 +127,33 @@ def verify(data: bytes, trusted_key: str | None = None) -> dict[str, Any]:
         previous = line
     if len(lines) - 1 != manifest.get("entries"):
         raise VerificationError("The number of entries does not match the manifest")
+    anchors = check_anchors(lines[:-1], manifest.get("anchors") or [])
     return {
         "valid": True, "entries": manifest["entries"], "first_id": manifest.get("first_id"),
         "last_id": manifest.get("last_id"), "gaps": gaps, "complete_chain": gaps == 0,
         "head": manifest.get("head"), "exported_at": manifest.get("exported_at"),
         "exported_by": manifest.get("exported_by"), "scope": manifest.get("scope"), "filters": manifest.get("filters"),
-        "key_id": manifest.get("key_id"), "trusted_key_checked": bool(trusted_key),
+        "key_id": manifest.get("key_id"), "trusted_key_checked": bool(trusted_key), "anchors": anchors,
     }  # fmt: skip
+
+
+def check_anchors(lines: list[bytes], anchors: list[dict[str, Any]]) -> dict[str, Any]:
+    """1.248.0: every anchored entry in the export has the hash its trusted timestamp was given, and each token is
+    for that hash. (Checking the authority's signature on a token needs its certificate: ``openssl ts -verify``.)"""
+    hashes = {}
+    for raw in lines:
+        line = json.loads(raw)
+        hashes[line["id"]] = line["hash"]
+    checked = 0
+    for anchor in anchors:
+        event_id, anchored = anchor.get("event_id"), str(anchor.get("hash") or "")
+        token = base64.b64decode(anchor.get("token") or "")
+        if token and bytes.fromhex(anchored) not in token:
+            raise VerificationError(f"Anchor {anchor.get('id')}'s timestamp token is not for the hash it claims")
+        if event_id in hashes:
+            if hashes[event_id] != anchored:
+                raise VerificationError(f"Entry {event_id} no longer has the hash that was timestamped: the chain was "
+                                        "rewritten after it was anchored")  # fmt: skip
+            checked += 1
+    return {"in_manifest": len(anchors), "checked": checked,
+            "latest": max((a.get("stamped_at") or a.get("created_at") or "" for a in anchors), default=None)}  # fmt: skip

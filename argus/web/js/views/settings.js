@@ -344,7 +344,9 @@ export function initSettings(el) {
         toast("Key revoked", "success");
       } else if (act === "verify") {
         data.verify = await api.get("/api/audit/verify");
-        toast(data.verify.valid ? `Audit log intact — ${data.verify.checked} entries verified` : "Audit log has been tampered with!", data.verify.valid ? "success" : "error", 6000);
+        const anchors = data.verify.anchors || { checked: 0, broken: [] };
+        const stamped = anchors.checked ? `, ${anchors.checked} trusted timestamp${anchors.checked === 1 ? "" : "s"} matched` : "";
+        toast(data.verify.valid ? `Audit log intact — ${data.verify.checked} entries verified${stamped}` : (anchors.broken.length ? "Audit log was rewritten: it no longer matches its trusted timestamps!" : "Audit log has been tampered with!"), data.verify.valid ? "success" : "error", 6000);
         render();
         return;
       }
@@ -1266,7 +1268,7 @@ function auditCard() {
   const v = data.verify;
   return html`<div class="card card-pad" style="margin-top:16px">
     <div class="card-head">
-      <div><h2>Audit log</h2><p class="muted small">Every scan, export, deletion and access decision. Each entry is hash-chained to the previous one, so edits are detectable.</p></div>
+      <div><h2>Audit log</h2><p class="muted small">Every scan, export, deletion and access decision. Each entry is hash-chained to the previous one, and the chain is timestamped every day when a timestamp authority is set, so edits are detectable.</p></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" data-act="verify">${ico("shield")}Verify integrity</button>
         <button class="btn" data-act="audit-export" data-format="jsonl" title="Signed: check it offline with argus --verify-audit">${ico("download")}Export (signed)</button>

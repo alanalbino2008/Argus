@@ -535,6 +535,20 @@ class AuditEventRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
+class AuditAnchorRow(Base):
+    """A trusted (RFC 3161) timestamp on the audit chain's head (1.248.0): the authority's signed token for the
+    hash of entry ``event_id``. Not encrypted: it holds only that hash and the authority's certificates."""
+
+    __tablename__ = "audit_anchors"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    event_id: Mapped[int] = mapped_column(Integer, index=True)
+    hash: Mapped[str] = mapped_column(String(64))
+    token: Mapped[bytes] = mapped_column(LargeBinary)
+    authority: Mapped[str] = mapped_column(String(255))
+    stamped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class MonitorRow(Base):
     """A target re-scanned on a schedule; material changes between scans raise alerts."""
 

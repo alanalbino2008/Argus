@@ -198,6 +198,9 @@ and the capture says so.
 * `ARGUS_EVIDENCE_TIMESTAMP_URL` (or the owner console, Data sources → *Evidence timestamp authority*): an RFC 3161 timestamp authority (for example a commercial TSA,
   or `https://freetsa.org/tsr`) for independent proof of when evidence existed. Only digests are
   sent.
+* `ARGUS_AUDIT_TIMESTAMP_URL` (or the owner console, Security → *Audit timestamp authority*; unset: the evidence
+  authority) and `ARGUS_AUDIT_TIMESTAMP_HOURS` (default 24, 0 = off): the audit log's newest hash is timestamped by
+  that authority once per period when the log has grown, so a rewritten log can be told apart (1.248.0).
 * `ARGUS_EVIDENCE_MAX_UPLOAD_MB` (default 25) limits uploaded evidence files.
 * Evidence is stored in the database. Back it up like any other case material, and size the
   database for screenshots (typically 0.2–3 MB per capture).
@@ -548,6 +551,14 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   exporter; a source install needs `pip install ".[otel]"`. JSON logs gain `trace_id` and `span_id`, and the
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
+
+**Audit timestamps and signed release files (1.248.0).** Migration 0077 adds `audit_anchors`. To anchor the audit
+log, set `ARGUS_AUDIT_TIMESTAMP_URL` to an RFC 3161 authority you trust (or leave it unset to use
+`ARGUS_EVIDENCE_TIMESTAMP_URL`); without either, nothing changes and nothing is sent. Only the 32-byte hash of the
+newest entry leaves the server, once a day (`ARGUS_AUDIT_TIMESTAMP_HOURS`, 0 = off). The authority's host must be
+reachable from the scheduler process. Alert on `argus_audit_anchor_last_timestamp_seconds` growing older than two
+days. Release files now come with `.sigstore.json` signature bundles; verify them before installing
+(`docs/explained/98-supply-chain-security.md`).
 
 **MISP and OpenCTI (1.247.0).** Migration 0076 adds `intel_matches`; it runs at start-up like the others. MISP and
 OpenCTI connections are added by workspace administrators and need `ARGUS_ENCRYPTION_KEY` (their keys are sealed

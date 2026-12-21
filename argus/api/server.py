@@ -605,6 +605,11 @@ async def lifespan(app: FastAPI):
     app.state.ticket_sync = TicketSync(app)
     if settings.notifications_enabled and settings.ticket_sync_minutes > 0:
         start_loop(lambda: app.state.ticket_sync.run_forever(), name="ticket-sync")
+    from argus.security.audit_anchor import AuditAnchors
+
+    app.state.audit_anchors = AuditAnchors(db, app.state.audit, settings)  # 1.248.0: trusted timestamps on the chain
+    if settings.audit_timestamp_hours > 0:
+        start_loop(lambda: app.state.audit_anchors.run_forever(), name="audit-anchors")
     from argus.intel.source_health import SourceHealth
 
     app.state.source_health = SourceHealth(app)

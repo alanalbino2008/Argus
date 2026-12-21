@@ -158,6 +158,14 @@ ALERTS_RAISED = Counter(
     "argus_drift_alerts_total", "Attack-surface drift alerts raised", ["severity"], registry=REGISTRY
 )
 AUDIT_EVENTS = Counter("argus_audit_events_total", "Audit-log entries written", ["outcome"], registry=REGISTRY)
+AUDIT_ANCHOR_LAST = Gauge(
+    "argus_audit_anchor_last_timestamp_seconds",
+    "Unix time of the newest trusted timestamp on the audit chain (1.248.0)",
+    registry=REGISTRY,
+)
+AUDIT_ANCHOR_FAILURES = Counter(
+    "argus_audit_anchor_failures_total", "Audit anchors the timestamp authority didn't grant", registry=REGISTRY
+)
 
 REPORTS_GENERATED = Counter(
     "argus_reports_generated_total", "PDF reports issued (manual, scheduled)", ["trigger"], registry=REGISTRY

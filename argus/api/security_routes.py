@@ -236,5 +236,8 @@ async def list_audit_events(
 
 @router.get("/audit/verify")
 async def verify_audit_chain(request: Request, _: Principal = Depends(require_platform_admin)):
-    """Recompute the (platform-wide) audit hash chain to detect tampering."""
-    return await request.app.state.audit.verify()
+    """Recompute the (platform-wide) audit hash chain to detect tampering, and check that every anchored entry
+    still has the hash its trusted timestamp was given (``anchors``; 1.248.0)."""
+    result = await request.app.state.audit.verify()
+    result["anchors"]["latest"] = await request.app.state.audit_anchors.latest()
+    return result
