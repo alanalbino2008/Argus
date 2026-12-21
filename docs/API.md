@@ -174,7 +174,11 @@ values they don't know.
 
 ### Official clients
 
-* **Python** (`clients/python`, `argus_client`): `pip install ./clients/python`.
+* **Python** (`clients/python`, `argus_client`): `pip install ./clients/python`. `call("METHOD /path", path=…,
+  query=…, body=…)` checks the operation and its parameters against the API's description before sending, and
+  `pages()` walks a v2 list. It installs **`argus-remote`**, a command line for every operation (`argus-remote ops`
+  lists them, `argus-remote call` calls one), with JSON output, the key from `ARGUS_API_KEY` or a private file, and
+  an exit status per outcome.
 * **TypeScript** (`clients/typescript`, `argus-client`): no dependencies, Node 20.3+, Deno, Bun and browsers. Every
   release attaches `argus-client-X.Y.Z.tgz` with its Sigstore bundle; `gh attestation verify` it, then
   `npm install` the file. `call("METHOD /path", {path, query, body})` is typed from the OpenAPI document, so a wrong

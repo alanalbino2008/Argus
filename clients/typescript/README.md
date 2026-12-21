@@ -8,11 +8,11 @@ so it runs on Node 20.3 or later, Deno, Bun and in browsers.
 Each Argus release attaches the package, with its Sigstore signature and build provenance:
 
 ```bash
-gh attestation verify argus-client-1.250.0.tgz --repo alanalbino2008/Argus
+gh attestation verify argus-client-X.Y.Z.tgz --repo alanalbino2008/Argus
 ```
 
 ```bash
-npm install ./argus-client-1.250.0.tgz
+npm install ./argus-client-X.Y.Z.tgz
 ```
 
 Or build it from a checkout: `cd clients/typescript && npm ci && npm pack`.

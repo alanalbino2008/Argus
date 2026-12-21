@@ -16,6 +16,7 @@ changes.
 | 1.248.0 | RFC 3161 timestamps on the audit chain; Sigstore signatures and provenance for release files | [248-audit-timestamps-and-signed-releases.md](248-audit-timestamps-and-signed-releases.md) |
 | 1.249.0 | API contract: Idempotency-Key replay, ETags and If-Match, deprecation headers, the contract check | [249-api-contract.md](249-api-contract.md) |
 | 1.250.0 | TypeScript client: key handling, redirects, retries with idempotency keys, ETag cache, webhook verification, CORS for browser front ends, signed package | [250-typescript-client.md](250-typescript-client.md) |
+| 1.251.0 | argus-remote and the generated Python client: key handling, terminal escapes, checked calls, offline webhook checks | [251-remote-cli.md](251-remote-cli.md) |
 
 How a review is written:
 

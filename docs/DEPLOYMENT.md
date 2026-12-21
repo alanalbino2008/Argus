@@ -552,6 +552,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**argus-remote (1.251.0).** Nothing to configure on the server. Operators and CI jobs can install the Python
+client (`pip install ./clients/python`) for the `argus-remote` command; give each job its own API key with the least
+role it needs, in `ARGUS_API_KEY` or a private key file.
+
 **The TypeScript client (1.250.0).** Nothing to configure on the server. If a separate browser front end uses
 Argus (`ARGUS_CORS_ORIGINS`), CORS now also allows `PUT`, `PATCH` and the headers the clients send, and exposes
 `ETag`, `Retry-After` and the deprecation headers; credentials (cookies) stay off. The release's

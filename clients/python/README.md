@@ -46,6 +46,61 @@ with ArgusClient("https://argus.example.com", api_key=os.environ["ARGUS_API_KEY"
   again with `If-None-Match`. While nothing changed, the server answers `304` and the remembered
   answer is returned; `argus.not_modified` counts how often.
 
+## Any operation, checked
+
+`call()` reaches every operation by its name in the API's description, and checks the operation, its parameters and
+whether it takes a body before sending anything (a `ValueError` names the mistake, and suggests the operation you
+probably meant). The operations are listed in `argus_client.api.OPERATIONS`, which, like a `TypedDict` for every
+request and response shape, is generated from the server's OpenAPI document.
+
+```python
+from argus_client.api import CaseRequest
+
+case: CaseRequest = {"title": "Phishing kit", "purpose": "Customer report R-1201", "confirmed": True}
+made = argus.call("POST /api/cases", body=case)
+argus.call("GET /api/cases/{case_id}", path={"case_id": made["id"]})
+for entity in argus.pages("/api/v2/entities", type="domain"):  # every page of a v2 list
+    print(entity["value"])
+```
+
+## From a terminal: argus-remote
+
+Installing the client also installs `argus-remote` (or run `python -m argus_client`):
+
+```bash
+export ARGUS_URL=https://argus.example.com ARGUS_API_KEY=argus_…
+```
+
+```bash
+argus-remote scan example.com --purpose "Annual assessment, ticket SEC-42" --wait
+```
+
+```bash
+argus-remote ops cases
+```
+
+```bash
+argus-remote call "GET /api/cases/{case_id}" -p case_id=c_123
+```
+
+```bash
+argus-remote call "POST /api/cases" -d @case.json --idempotency-key order-42
+```
+
+```bash
+argus-remote pages /api/v2/entities -q type=domain > entities.jsonl
+```
+
+```bash
+argus-remote taxii tagged --added-after 2026-12-01T00:00:00Z
+```
+
+Answers are printed as JSON, lists from `pages` and `taxii` as JSON Lines, so they pipe into `jq` or a file. The
+API key comes from `ARGUS_API_KEY` or `--api-key-file`, never from the command line (where other users of the
+machine could read it). Plain `http://` is refused except to this machine. `verify-webhook` checks a saved
+delivery's signature offline. Exit status: `0` done, `1` refused by the server, `2` a mistake in the command, `3`
+the server not reachable, `4` gave up waiting.
+
 ## Reading the TAXII feed
 
 ```python

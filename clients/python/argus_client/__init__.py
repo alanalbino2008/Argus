@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import difflib
 import hashlib
 import hmac
 import time
@@ -34,10 +35,14 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Iterator, Mapping
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
+from argus_client.api import OPERATIONS
+
 __all__ = [
+    "OPERATIONS",
     "ArgusClient",
     "ArgusError",
     "AuthenticationError",
@@ -48,9 +53,10 @@ __all__ = [
     "RateLimited",
     "ValidationError",
     "WebhookVerificationError",
+    "prepare_call",
     "verify_webhook",
 ]
-__version__ = "1.250.0"
+__version__ = "1.251.0"
 
 FINISHED = {"completed", "cancelled", "failed"}
 TAXII_MEDIA_TYPE = "application/taxii+json;version=2.1"
@@ -246,6 +252,30 @@ class ArgusClient:
             while len(self._remembered) > MAX_REMEMBERED:
                 self._remembered.popitem(last=False)
         return body
+
+    def call(self, operation: str, *, path: Mapping[str, Any] | None = None, query: Mapping[str, Any] | None = None,
+             body: Any = None, files: Mapping[str, Any] | None = None, **options: Any) -> Any:  # fmt: skip
+        """Call any operation by its name in the API's description, e.g.
+        ``call("GET /api/cases/{case_id}", path={"case_id": case_id})`` or
+        ``call("GET /api/v2/cases", query={"limit": 50})``.
+
+        The operation, its path and query parameters and its body are checked against the API's description
+        (:data:`OPERATIONS`) before anything is sent: a mistake raises ``ValueError`` naming it. Other keyword
+        arguments go to :meth:`request` (``idempotency_key``, ``if_match``, ``accept``, ``raw``, ``approval``)."""
+        method, url = prepare_call(operation, path or {}, query or {}, body if files is None else files)
+        if files is not None:
+            return self.request(method, url, params=query, files=files, **options)
+        return self.request(method, url, json=body, params=query, **options)
+
+    def pages(self, path: str, **query: Any) -> Iterator[Any]:
+        """Every item of a ``/api/v2`` list, following ``next_cursor`` page by page."""
+        cursor = None
+        while True:
+            page = self.get(path, **query, cursor=cursor)
+            yield from page.get("data") or []
+            cursor = page.get("next_cursor")
+            if not cursor:
+                return
 
     def get(self, path: str, **params: Any) -> Any:
         return self.request("GET", path, params=params)
@@ -896,6 +926,34 @@ def _watch_path(kind: str) -> str:
     if kind not in paths:
         raise ValueError("kind is 'brand' or 'fingerprint'")
     return paths[kind]
+
+
+def prepare_call(operation: str, path: Mapping[str, Any], query: Mapping[str, Any], body: Any) -> tuple[str, str]:
+    """Check a call against the API's description; returns its method and filled-in path. Raises ``ValueError``."""
+    spec = OPERATIONS.get(operation)
+    if spec is None:
+        close = difflib.get_close_matches(operation, OPERATIONS, n=3)
+        hint = f"; did you mean {' or '.join(repr(c) for c in close)}?" if close else ""
+        raise ValueError(f'No operation {operation!r} (as "METHOD /path", e.g. "GET /api/cases"){hint}')
+    expected = set(spec["path"])
+    if missing := sorted(expected - {k for k, v in path.items() if v not in (None, "")}):
+        raise ValueError(f"{operation}: missing path parameter(s) {', '.join(missing)}")
+    if unknown := sorted(set(path) - expected):
+        raise ValueError(f"{operation}: no path parameter(s) {', '.join(unknown)}")
+    if unknown := sorted(set(query) - set(spec["query"])):
+        known = ", ".join(spec["query"]) or "none"
+        raise ValueError(f"{operation}: no query parameter(s) {', '.join(unknown)} (it takes: {known})")
+    if missing := sorted(set(spec["required_query"]) - {k for k, v in query.items() if v is not None}):
+        raise ValueError(f"{operation}: missing query parameter(s) {', '.join(missing)}")
+    if body is None and spec["body_required"]:
+        raise ValueError(f"{operation}: needs a body ({spec['body_type'] or spec['body']})")
+    if body is not None and spec["body"] is None:
+        raise ValueError(f"{operation}: takes no body")
+    method, template = operation.split(" ", 1)
+    filled = template
+    for name in spec["path"]:  # every value percent-encoded: a "/" or ".." can't reach another route
+        filled = filled.replace("{" + name + "}", quote(str(path[name]), safe=""))
+    return method, filled
 
 
 def verify_report(report: bytes | str, trusted_key: str | None = None) -> dict[str, Any]:
