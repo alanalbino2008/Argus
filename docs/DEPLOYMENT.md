@@ -552,6 +552,11 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**The TypeScript client (1.250.0).** Nothing to configure on the server. If a separate browser front end uses
+Argus (`ARGUS_CORS_ORIGINS`), CORS now also allows `PUT`, `PATCH` and the headers the clients send, and exposes
+`ETag`, `Retry-After` and the deprecation headers; credentials (cookies) stay off. The release's
+`argus-client-X.Y.Z.tgz` is for your API users: verify it with `gh attestation verify` before installing.
+
 **The API contract (1.249.0).** Migration 0078 adds `idempotency_keys` (a write's answer kept for 24 hours for safe
 retries; encrypted like case data when encryption is on). Every JSON answer to a `GET` now carries an `ETag`; a
 cache or proxy in front of Argus may use it, and nothing needs configuring. `ARGUS_API_V1_DEPRECATED` and

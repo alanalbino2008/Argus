@@ -50,6 +50,17 @@ alerts into the tools a security team already uses.
    print(argus.rating(investigation["id"])["grade"])
    ```
 
+   And in TypeScript ([clients/typescript](../clients/typescript/README.md), attached to every release):
+
+   ```ts
+   import { ArgusClient } from "argus-client";
+
+   const argus = new ArgusClient({ baseUrl: "https://argus.example.com", apiKey: process.env.ARGUS_API_KEY });
+   const scan = await argus.scan("example.com", { purpose: "Annual external assessment, ticket SEC-42" });
+   const investigation = await argus.wait(scan.investigation_id);
+   console.log(await argus.rating(investigation.id));
+   ```
+
 `purpose` and `authorized: true` are required on every scan and monitor: Argus records why each
 target was investigated and who confirmed they were allowed to, in a tamper-evident audit log.
 
@@ -160,6 +171,20 @@ request side is checked). Every change to the API changes that file, and a chang
 parameter or field newly required, a type changed, a response field gone) fails the build unless it is made on
 purpose for a new major version. Within a major version, Argus only adds: clients should ignore fields and enum
 values they don't know.
+
+### Official clients
+
+* **Python** (`clients/python`, `argus_client`): `pip install ./clients/python`.
+* **TypeScript** (`clients/typescript`, `argus-client`): no dependencies, Node 20.3+, Deno, Bun and browsers. Every
+  release attaches `argus-client-X.Y.Z.tgz` with its Sigstore bundle; `gh attestation verify` it, then
+  `npm install` the file. `call("METHOD /path", {path, query, body})` is typed from the OpenAPI document, so a wrong
+  operation, parameter or field fails to compile.
+
+Both retry `429`/`503` after `Retry-After` and retry network errors, send an `Idempotency-Key` with every `POST` and
+`PATCH` (the same across retries), take an ETag for `If-Match`, remember ETags for `If-None-Match`, raise a typed
+error per status, and verify webhook signatures. A browser front end on another origin needs that origin in
+`ARGUS_CORS_ORIGINS`; Argus then allows the clients' headers and exposes `ETag`, `Idempotent-Replayed`,
+`Retry-After`, `Link`, `Deprecation` and `Sunset`.
 
 ### Health checks
 

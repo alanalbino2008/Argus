@@ -69,6 +69,15 @@ jobs:
       - name: Build sdist and wheel
         run: python -m build
 
+      # 1.250.0: the TypeScript client, as a package to install with npm install ./argus-client-X.Y.Z.tgz.
+      - name: Build the TypeScript client
+        working-directory: clients/typescript
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          mkdir -p ../../sdk-dist
+          npm pack --pack-destination ../../sdk-dist
+
       - name: Extract release notes from CHANGELOG.md
         run: |
           awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
@@ -79,12 +88,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${RESUME:-}" = "1" ]; then
-            gh release upload "$TAG" dist/* --clobber
+            gh release upload "$TAG" dist/* sdk-dist/* --clobber
           elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             # Creates the tag on exactly the commit that was tested and built.
-            gh release create "$TAG" dist/* --title "Argus $TAG" --notes-file notes.md --target "$GITHUB_SHA"
+            gh release create "$TAG" dist/* sdk-dist/* --title "Argus $TAG" --notes-file notes.md --target "$GITHUB_SHA"
           else
-            gh release create "$TAG" dist/* --title "Argus $TAG" --notes-file notes.md --verify-tag
+            gh release create "$TAG" dist/* sdk-dist/* --title "Argus $TAG" --notes-file notes.md --verify-tag
           fi
 
       # Intel/AMD and ARM (e.g. Oracle Cloud's free Ampere VMs, AWS Graviton, Raspberry Pi 4/5).
@@ -153,13 +162,14 @@ jobs:
         with:
           subject-path: |
             dist/*
+            sdk-dist/*.tgz
             chart-dist/*.tgz
             argus-*-sbom.cdx.json
       - name: Sign the release files (keyless, Sigstore) and attach the signatures
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for file in dist/* chart-dist/*.tgz "argus-${VERSION}-sbom.cdx.json"; do
+          for file in dist/* sdk-dist/*.tgz chart-dist/*.tgz "argus-${VERSION}-sbom.cdx.json"; do
             cosign sign-blob --yes --bundle "$(basename "$file").sigstore.json" "$file"
           done
           gh release upload "$TAG" ./*.sigstore.json --clobber

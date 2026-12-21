@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.250.0] — The TypeScript client
+
+### Added
+- **Official TypeScript client** (`clients/typescript`, package `argus-client`): no runtime dependencies (the
+  platform's `fetch`), for Node 20.3+, Deno, Bun and browsers.
+  - `call("METHOD /path", { path, query, body })` is typed from the OpenAPI document: types for every schema and all
+    531 operations are generated into `src/api.ts` by `python -m argus.api.sdk_typescript --write`, and a test
+    fails while they are out of date.
+  - Retries `429`/`503` after `Retry-After`, network errors and timed-out attempts; an `Idempotency-Key` on every
+    `POST`/`PATCH`, kept across retries; `ifMatch`; remembered ETags with `If-None-Match`; errors per status
+    (`NotFound`, `Conflict`, `PreconditionFailed`, `ValidationError`, `RateLimited`…); `paginate()` for v2 lists;
+    TAXII 2.1 objects; `verifyWebhook()` for Standard Webhooks signatures.
+  - Refuses plain `http` to another host and credentials in the URL, and never follows redirects.
+- Releases attach `argus-client-X.Y.Z.tgz`, signed (Sigstore) and with build provenance like the other files.
+- CI job "TypeScript client": type checks (including compile-time checks of the typed calls), unit tests, `npm audit`,
+  and the built client against a real Argus.
+- Security review: `docs/security-reviews/250-typescript-client.md`.
+
+### Changed
+- With `ARGUS_CORS_ORIGINS` set, CORS also allows `PUT` and `PATCH`, the headers `X-Argus-Workspace`,
+  `X-Argus-Approval`, `Idempotency-Key`, `If-Match` and `If-None-Match`, and exposes `ETag`, `Idempotent-Replayed`,
+  `Retry-After`, `Link`, `Deprecation` and `Sunset`, so a browser front end can use the client. Credentials stay off.
+
 ## [1.249.0] — The API contract: safe retries, conditional requests, deprecation
 
 ### Added

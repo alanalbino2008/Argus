@@ -54,6 +54,35 @@ jobs:
       - name: Known vulnerabilities in the interface's dependencies
         run: npm audit --audit-level=high
 
+  typescript-client:
+    name: TypeScript client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Install (exactly what package-lock.json records)
+        working-directory: clients/typescript
+        run: npm ci --no-audit --no-fund
+      - name: Type check, including the compile-time checks of the typed calls
+        working-directory: clients/typescript
+        run: npm run check
+      - name: Unit tests (builds dist/)
+        working-directory: clients/typescript
+        run: npm test
+      # Generated types match the API, and the built client works against a real server.
+      - name: Against a real Argus
+        env:
+          ARGUS_REQUIRE_TS_CLIENT: "1"
+        run: pytest -q tests/test_typescript_client.py
+      - name: Known vulnerabilities in the client's dependencies
+        working-directory: clients/typescript
+        run: npm audit --audit-level=high
+
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest

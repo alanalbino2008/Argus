@@ -47,6 +47,13 @@ MAX_KEY = 255
 REPLAYED_HEADERS = {b"content-type", b"location", b"etag", b"argus-api-version", b"link", b"deprecation", b"sunset"}
 NO_REPLAY = ("/api/auth", "/api/account", "/api/keys", "/api/vault", "/api/sso", "/api/saml", "/api/users",
              "/api/invitations", "/api/totp", "/api/mfa", "/api/owner/console/recovery")  # fmt: skip
+# What a separate front-end (ARGUS_CORS_ORIGINS) may send and read, so the TypeScript client works from a browser:
+# the writes it makes, the headers this middleware understands, and the ones it answers with.
+CORS_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+CORS_HEADERS = ("Authorization", "X-API-Key", "Content-Type", "X-Argus-Workspace", "X-Argus-Approval",
+                "Idempotency-Key", "If-Match", "If-None-Match")  # fmt: skip
+CORS_EXPOSED = ("ETag", "Idempotent-Replayed", "Retry-After", "Link", "Deprecation", "Sunset")
+
 SUCCESSORS = {  # v1 route (method, path template) → its v2 replacement
     ("GET", "/api/cases"): "/api/v2/cases",
     ("GET", "/api/investigations"): "/api/v2/investigations",

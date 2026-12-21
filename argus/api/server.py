@@ -97,7 +97,7 @@ from argus.api.executive_routes import router as executive_router
 from argus.api.executive_service import issue_board_report
 from argus.api.exposure_routes import router as exposure_router
 from argus.api.fingerprint_watch_routes import router as fingerprint_watch_router
-from argus.api.http_contract import HttpContractMiddleware
+from argus.api.http_contract import CORS_EXPOSED, CORS_HEADERS, CORS_METHODS, HttpContractMiddleware
 from argus.api.import_routes import router as import_router
 from argus.api.inspect_routes import router as inspect_router
 from argus.api.integrity_routes import router as integrity_router
@@ -882,8 +882,9 @@ if _cors_origins:
         CORSMiddleware,
         allow_origins=_cors_origins,
         allow_credentials=False,  # auth is via header, not cookies
-        allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Authorization", "X-API-Key", "Content-Type"],
+        allow_methods=list(CORS_METHODS),
+        allow_headers=list(CORS_HEADERS),
+        expose_headers=list(CORS_EXPOSED),  # what the TypeScript client reads in a browser
     )
 app.include_router(security_router)
 app.include_router(auth_router)
