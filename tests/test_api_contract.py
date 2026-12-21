@@ -361,6 +361,7 @@ def _client(c):
 def test_the_python_client_retries_writes_once_and_refuses_stale_edits(client, monkeypatch):
     argus = _client(client)
     from argus_client import PreconditionFailed
+
     sent = []
     real = client.request
     lost = {"once": True}
