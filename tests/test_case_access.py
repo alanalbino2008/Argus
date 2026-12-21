@@ -139,6 +139,8 @@ def test_break_glass_is_read_only_alerted_told_and_ended_by_the_owner(client, te
     assert [i["title"] for i in seen["items"]] == ["Source"]
     assert any(c["id"] == case["id"] and c["access"] == "break_glass"
                for c in client.get("/api/cases", headers=ada).json())  # fmt: skip
+    (v2,) = [c for c in client.get("/api/v2/cases", headers=ada).json()["data"] if c["id"] == case["id"]]
+    assert v2["access"] == "break_glass" and v2["break_glass"]["id"] == grant["id"] and v2["counts"]["note"] == 1
 
     # read only: no edits, no additions, no deletions
     assert client.patch(f"/api/cases/{case['id']}", json={"title": "Mine now"}, headers=ada).status_code == 403
@@ -172,6 +174,7 @@ def test_break_glass_is_read_only_alerted_told_and_ended_by_the_owner(client, te
     assert client.delete(f"{url}/{grant['id']}", headers=team["bea"]).status_code == 404
     assert client.delete(f"{url}/{grant['id']}", headers=cy).status_code == 204
     assert client.get(f"/api/cases/{case['id']}", headers=ada).status_code == 404
+    assert case["id"] not in {c["id"] for c in client.get("/api/v2/cases", headers=ada).json()["data"]}
     assert client.get(url, headers=cy).json()[0]["ended_by"] == "cy"
     assert client.delete(f"{url}/{grant['id']}", headers=cy).status_code == 404
 

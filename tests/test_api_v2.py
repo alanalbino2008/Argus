@@ -55,8 +55,9 @@ def test_investigations_come_in_cursor_pages(client):
     assert len(first["data"]) == 10 and first["next_cursor"]
     seen = walk(client, "/api/v2/investigations?limit=10")
     assert [i["id"] for i in seen] == sorted(ids, reverse=True)  # every scan once, newest first, ties by id
-    assert seen[0] == {"id": "inv_022", "target": "t22.example", "target_type": "domain", "status": "failed",
-                       "created_at": seen[0]["created_at"], "completed_at": None, "entities": 22, "links": 0}  # fmt: skip
+    assert seen[0] == {"id": "inv_022", "name": None, "target": "t22.example", "target_type": "domain",
+                       "status": "failed", "created_at": seen[0]["created_at"], "completed_at": None, "entities": 22,
+                       "links": 0, "threat_exposure_score": None}  # fmt: skip
 
     # A scan started while paging doesn't shift the pages: the next page carries on from where it was.
     second = client.get("/api/v2/investigations", params={"limit": 10, "cursor": first["next_cursor"]}).json()
@@ -73,6 +74,38 @@ def test_investigations_come_in_cursor_pages(client):
     assert {i["status"] for i in failed} == {"failed"} and len(failed) == 12
 
 
+def test_investigations_by_target(client, monkeypatch):
+    seed_investigations(client, 23)
+    ones = walk(client, "/api/v2/investigations?target=T1&limit=3")  # any case, any part of the target
+    assert sorted(i["target"] for i in ones) == sorted(f"t{i}.example" for i in (1, *range(10, 20)))
+    assert (
+        walk(client, "/api/v2/investigations?target=%") == walk(client, "/api/v2/investigations?target=t_") == []
+    )  # literal
+    assert walk(client, "/api/v2/investigations?target=t2&status=completed") == [
+        i for i in walk(client, "/api/v2/investigations?target=t2") if i["status"] == "completed"]  # fmt: skip
+
+    from argus.security import vault
+
+    monkeypatch.setattr(vault, "values_encrypted", lambda: True)  # targets matched after reading them, page by page
+    assert walk(client, "/api/v2/investigations?target=T1&limit=3") == ones
+
+
+def test_a_running_scan_shows_its_live_numbers(client):
+    from types import SimpleNamespace
+
+    from argus.api import server
+
+    seed_investigations(client, 1)
+    live = SimpleNamespace(investigation=SimpleNamespace(status=SimpleNamespace(value="running")),
+                           graph=SimpleNamespace(node_count=7, edge_count=5))  # fmt: skip
+    server.INVESTIGATIONS["inv_000"] = live
+    try:
+        (item,) = client.get("/api/v2/investigations").json()["data"]
+    finally:
+        server.INVESTIGATIONS.pop("inv_000", None)
+    assert (item["status"], item["entities"], item["links"]) == ("running", 7, 5)
+
+
 def test_cases_leave_out_restricted_ones(client):
     for i in range(7):
         assert new_case(client, title=f"Case {i}").status_code == 201
@@ -87,7 +120,8 @@ def test_cases_leave_out_restricted_ones(client):
     client.portal.call(restrict)
     listed = walk(client, "/api/v2/cases?limit=2")
     assert len(listed) == 3 and len({c["id"] for c in listed}) == 3
-    assert all(not c["restricted"] for c in listed)
+    assert all(not c["restricted"] and c["access"] in ("owner", "workspace") for c in listed)
+    assert all(set(c) >= {"title", "purpose", "status", "tags", "counts", "created_by", "updated_at"} for c in listed)
     assert [c["created_at"] for c in listed] == sorted((c["created_at"] for c in listed), reverse=True)
 
 

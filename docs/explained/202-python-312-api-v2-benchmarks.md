@@ -66,8 +66,8 @@ Each v2 response carries `Argus-API-Version: 2`, errors included.
 | | |
 |---|---|
 | `GET /api/v2` | What v2 offers, and whether it is a preview (stable from 2.0.0) |
-| `GET /api/v2/investigations` | Scans, newest first; `limit` (1–200), `cursor`, `status` |
-| `GET /api/v2/cases` | Cases you may see, newest first; `limit`, `cursor` |
+| `GET /api/v2/investigations` | Scans, newest first; `limit` (1–200), `cursor`, `status`, `target` (2.1.0) |
+| `GET /api/v2/cases` | Cases you may see (break-glass grants included from 2.1.0), newest first; `limit`, `cursor` |
 
 Sign-in, API keys, workspaces, roles and need-to-know are the same as in v1. A restricted case you aren't on
 doesn't appear in v2 either, and pages stay full when some cases are left out.

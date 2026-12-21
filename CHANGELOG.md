@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.1.0] — The clients read API v2
+
+### Changed
+- The Python and TypeScript clients' **`investigations()` and `cases()`** read `/api/v2/investigations` and
+  `/api/v2/cases`, page by page, instead of the deprecated v1 routes. They still return a list:
+  - scans have `entities` and `links` where v1 had `nodes_count` and `edges_count`;
+  - cases come newest first by creation (v1: by last update), with `access` and `counts`.
+
+  `investigations()` takes `status`, and `limit=None` (TypeScript: `null`) for every scan. `argus-remote cases`
+  follows.
+- `docs/API.md` has a table from each replaced v1 route to its v2 successor.
+
+### Added
+- `GET /api/v2/investigations`: a `target` filter (contains, any case; `%` and `_` matched as written), and
+  `name`, `threat_exposure_score` and live numbers for running scans.
+- `GET /api/v2/cases`: `purpose`, `access`, `counts`, and `review_due` when case reviews are on.
+
+### Fixed
+- `GET /api/v2/cases` now lists a restricted case to someone holding a break-glass grant on it, as v1 does
+  (with `access: "break_glass"` and the grant); v1 and v2 share one visibility check.
+- Security review: `docs/security-reviews/254-clients-on-v2.md`.
+
 ## [2.0.0] — Argus 2.0
 
 What the 1.2xx releases built as previews is now how Argus works. Nothing is removed and no stored data changes

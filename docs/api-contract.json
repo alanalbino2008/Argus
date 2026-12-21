@@ -4018,6 +4018,12 @@
      "type": {
       "nullable": "string"
      }
+    },
+    "query:target": {
+     "required": false,
+     "type": {
+      "nullable": "string"
+     }
     }
    },
    "responses": {

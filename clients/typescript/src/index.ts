@@ -27,7 +27,7 @@ import type { OperationKey, Operations } from "./api.js";
 
 export type * from "./api.js";
 
-export const VERSION = "2.0.0";
+export const VERSION = "2.1.0";
 export const TAXII_MEDIA_TYPE = "application/taxii+json;version=2.1";
 const MAX_REMEMBERED = 256; // answers kept for conditional requests
 const FINISHED = new Set(["completed", "cancelled", "failed"]);
@@ -159,6 +159,37 @@ export interface Investigation {
   id: string;
   status: string;
   target?: string;
+  [key: string]: unknown;
+}
+
+/** One scan in a list (/api/v2/investigations). */
+export interface InvestigationSummary extends Investigation {
+  target: string;
+  target_type: string;
+  name: string | null;
+  created_at: string;
+  completed_at: string | null;
+  /** v1 called these nodes_count and edges_count. */
+  entities: number;
+  links: number;
+  threat_exposure_score: number | null;
+}
+
+/** One case in a list (/api/v2/cases). */
+export interface CaseSummary {
+  id: string;
+  title: string;
+  purpose: string;
+  status: string;
+  restricted: boolean;
+  tags: string[];
+  /** How you reach it: owner, member, workspace or break_glass. */
+  access: string;
+  /** How many items of each kind it holds (note, person, evidence...). */
+  counts: Record<string, number>;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
   [key: string]: unknown;
 }
 
@@ -405,8 +436,16 @@ export class ArgusClient {
     if (targetType) body.target_type = targetType;
     return this.post("/api/scan", body);
   }
-  investigations(options: { target?: string; limit?: number } = {}): Promise<Investigation[]> {
-    return this.get("/api/investigations", { target: options.target, limit: options.limit ?? 50 });
+  /** Scans, newest first, from /api/v2/investigations (2.1.0): up to `limit` (default 50; `null`: every one). */
+  async investigations(options: { target?: string; status?: string; limit?: number | null } = {}): Promise<InvestigationSummary[]> {
+    const limit = options.limit === undefined ? 50 : options.limit;
+    const found: InvestigationSummary[] = [];
+    const query = { target: options.target, status: options.status, limit: Math.min(limit ?? 200, 200) };
+    for await (const item of this.paginate<InvestigationSummary>("/api/v2/investigations", query)) {
+      found.push(item);
+      if (limit !== null && found.length >= limit) break;
+    }
+    return found;
   }
   investigation(id: string): Promise<Investigation> {
     return this.get(fillPath("/api/investigation/{id}", { id }));
@@ -437,8 +476,11 @@ export class ArgusClient {
   }
 
   // -------------------------------------------------------------------------------------------- cases and alerts
-  cases(): Promise<Record<string, unknown>[]> {
-    return this.get("/api/cases");
+  /** Every case you may see, newest first, from /api/v2/cases (2.1.0). */
+  async cases(): Promise<CaseSummary[]> {
+    const found: CaseSummary[] = [];
+    for await (const item of this.paginate<CaseSummary>("/api/v2/cases", { limit: 200 })) found.push(item);
+    return found;
   }
   /** Open a case. Calling this confirms there is a legitimate purpose for the investigation. */
   createCase(title: string, options: { purpose: string; restricted?: boolean; members?: string[]; tags?: string[] }): Promise<Record<string, unknown>> {

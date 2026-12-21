@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -161,12 +162,18 @@ class CaseRepository:
         async with self.db.session() as s:
             rows = (await s.scalars(select(CaseRow).where(CaseRow.workspace_id == workspace_id)
                                     .order_by(CaseRow.updated_at.desc()))).all()  # fmt: skip
-            hidden = [r.id for r in rows if not visible(r, who)]
-            granted = await self._granted(workspace_id, who, hidden)
-            cases = [self._as_seen(r, who, granted) for r in rows if visible(r, who) or r.id in granted]
-            ids = [c["id"] for c in cases]
-            counts: dict[str, dict[str, int]] = {i: {} for i in ids}
-            if ids:
+        return await self.as_seen_by(rows, workspace_id=workspace_id, who=who)
+
+    async def as_seen_by(self, rows: Sequence[CaseRow], *, workspace_id: str, who: str) -> list[dict[str, Any]]:
+        """These cases as ``who`` sees them, in the same order, with how many items of each kind they hold: the
+        restricted ones they aren't on are left out, unless they hold a break-glass grant now (v1 and v2 lists)."""
+        hidden = [r.id for r in rows if not visible(r, who)]
+        granted = await self._granted(workspace_id, who, hidden)
+        cases = [self._as_seen(r, who, granted) for r in rows if visible(r, who) or r.id in granted]
+        ids = [c["id"] for c in cases]
+        counts: dict[str, dict[str, int]] = {i: {} for i in ids}
+        if ids:
+            async with self.db.session() as s:
                 for case_id, kind, n in (await s.execute(select(CaseItemRow.case_id, CaseItemRow.kind, func.count())
                                                          .where(CaseItemRow.case_id.in_(ids))
                                                          .group_by(CaseItemRow.case_id, CaseItemRow.kind))).all():  # fmt: skip

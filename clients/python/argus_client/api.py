@@ -2156,7 +2156,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     'GET /api/v2/index/export': {'path': (), 'query': ('url',), 'required_query': ('url',), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Index Export', 'deprecated': False},
     'GET /api/v2/index/history': {'path': (), 'query': ('url',), 'required_query': ('url',), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Index History', 'deprecated': False},
     'GET /api/v2/index/status': {'path': (), 'query': (), 'required_query': (), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Index Status', 'deprecated': False},
-    'GET /api/v2/investigations': {'path': (), 'query': ('limit', 'cursor', 'status'), 'required_query': (), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Investigations', 'deprecated': False},
+    'GET /api/v2/investigations': {'path': (), 'query': ('limit', 'cursor', 'status', 'target'), 'required_query': (), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Investigations', 'deprecated': False},
     'POST /api/v2/merges/{merge_id}/undo': {'path': ('merge_id',), 'query': (), 'required_query': (), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Undo Merge', 'deprecated': False},
     'GET /api/v2/names': {'path': (), 'query': ('q', 'compare'), 'required_query': ('q',), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Name Lookup', 'deprecated': False},
     'GET /api/v2/places': {'path': (), 'query': ('q',), 'required_query': ('q',), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Place Lookup', 'deprecated': False},

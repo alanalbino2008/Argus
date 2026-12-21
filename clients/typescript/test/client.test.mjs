@@ -235,3 +235,21 @@ test("rejects tampered, replayed and unsigned deliveries", async () => {
   await assert.rejects(verifyWebhook(secret, { ...good, "webhook-timestamp": "12abc" }, body), /malformed/);
   await assert.rejects(verifyWebhook("whsec_another", good, body), WebhookVerificationError);
 });
+
+test("investigations() and cases() read the v2 lists, page by page", async () => {
+  const { fetch, calls } = fake(
+    json({ data: [{ id: "inv_2" }, { id: "inv_1" }], next_cursor: "c1" }),
+    json({ data: [{ id: "inv_0" }], next_cursor: null }),
+    json({ data: [{ id: "inv_9" }, { id: "inv_8" }], next_cursor: "c2" }),
+    json({ data: [{ id: "case_1", access: "owner" }], next_cursor: null }),
+  );
+  const argus = client(fetch);
+  assert.deepEqual((await argus.investigations({ target: "acme", limit: null })).map((i) => i.id), ["inv_2", "inv_1", "inv_0"]);
+  assert.equal(calls[0].url, "https://argus.example.com/api/v2/investigations?target=acme&limit=200");
+  assert.equal(calls[1].url, "https://argus.example.com/api/v2/investigations?target=acme&limit=200&cursor=c1");
+  assert.deepEqual((await argus.investigations({ limit: 1 })).map((i) => i.id), ["inv_9"]);  // stops at the limit
+  assert.equal(calls[2].url, "https://argus.example.com/api/v2/investigations?limit=1");
+  assert.deepEqual(await argus.cases(), [{ id: "case_1", access: "owner" }]);
+  assert.equal(calls[3].url, "https://argus.example.com/api/v2/cases?limit=200");
+  assert.equal(calls.length, 4);  // nothing read past the limit
+});

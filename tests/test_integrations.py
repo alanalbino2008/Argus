@@ -447,6 +447,12 @@ def test_the_python_client_against_the_real_api(make_client):
     client.post("/api/demo")
     inv = argus.investigations()[0]
     assert argus.wait(inv["id"], timeout=1)["status"] == "completed"
+    assert {"entities", "links", "threat_exposure_score"} <= set(inv)  # read from /api/v2/investigations (2.1.0)
+    every = argus.investigations(limit=None)
+    assert inv in every and argus.investigations(limit=1) == every[:1]
+    assert [i["id"] for i in argus.investigations(target=inv["target"].upper())] == [
+        i["id"] for i in every if inv["target"] in i["target"]]  # fmt: skip
+    assert all(i["status"] == "completed" for i in argus.investigations(status="completed", limit=None))
     assert argus.rating(inv["id"])["grade"] in "ABCDF"
     assert argus.graph(inv["id"])["elements"] and argus.stix(inv["id"])["type"] == "bundle"
     assert argus.report_pdf(inv["id"], tlp="GREEN").startswith(b"%PDF")

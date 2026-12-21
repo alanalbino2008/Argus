@@ -48,5 +48,5 @@ review covers what changes when they are on for everyone. Tests: `tests/test_sca
   a scan expire after `ARGUS_DNS_HISTORY_KEEP_DAYS` (365).
 - **Helm.** The chart passes every value to Argus, so upgrading the chart applies its new defaults unless the
   operator's own values file says otherwise. The guide and the chart's comments say so.
-- **The clients' list helpers.** The official clients' `investigations()` and `cases()` still call the v1 routes;
+- **The clients' list helpers.** In 2.0.0 the official clients' `investigations()` and `cases()` still call the v1 routes (they read v2 from 2.1.0);
   they keep working until the sunset date, and new code should read the v2 lists (`pages` / `paginate`).

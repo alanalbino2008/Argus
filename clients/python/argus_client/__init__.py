@@ -56,7 +56,7 @@ __all__ = [
     "prepare_call",
     "verify_webhook",
 ]
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 FINISHED = {"completed", "cancelled", "failed"}
 TAXII_MEDIA_TYPE = "application/taxii+json;version=2.1"
@@ -307,8 +307,18 @@ class ArgusClient:
                 "target_type": target_type, "authorized": authorized, **options}  # fmt: skip
         return self.post("/api/scan", {k: v for k, v in body.items() if v is not None})
 
-    def investigations(self, *, target: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
-        return self.get("/api/investigations", target=target, limit=limit)
+    def investigations(self, *, target: str | None = None, status: str | None = None,
+                       limit: int | None = 50) -> list[dict[str, Any]]:  # fmt: skip
+        """Scans, newest first, read from ``/api/v2/investigations`` (2.1.0): up to ``limit`` of them (``None``:
+        every one). ``target`` keeps those whose target contains it, ``status`` those in that state. Each has
+        ``entities`` and ``links`` (v1 called them ``nodes_count`` and ``edges_count``)."""
+        found: list[dict[str, Any]] = []
+        for item in self.pages("/api/v2/investigations", target=target, status=status,
+                               limit=min(limit or 200, 200)):  # fmt: skip
+            found.append(item)
+            if limit is not None and len(found) >= limit:
+                break
+        return found
 
     def investigation(self, investigation_id: str) -> dict[str, Any]:
         return self.get(f"/api/investigation/{investigation_id}")
@@ -590,7 +600,9 @@ class ArgusClient:
 
     # ------------------------------------------------------------------ cases and evidence
     def cases(self) -> list[dict[str, Any]]:
-        return self.get("/api/cases")
+        """Every case you may see, newest first, read from ``/api/v2/cases`` (2.1.0). Each says how you reach it
+        (``access``) and how many items of each kind it holds (``counts``)."""
+        return list(self.pages("/api/v2/cases", limit=200))
 
     def create_case(self, title: str, *, purpose: str, restricted: bool = False, members: list[str] | None = None,
                     tags: list[str] | None = None, egress: str = "", anonymous: bool = False) -> dict[str, Any]:  # fmt: skip

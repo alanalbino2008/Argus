@@ -163,11 +163,19 @@ Argus 2.0.0 they are deprecated by default: they answer with `Deprecation: @1798
 and `Sunset: Sat, 01 Jan 2028 00:00:00 GMT` (RFC 8594), and are marked deprecated in the OpenAPI document and in
 both SDKs. They keep working until the sunset date: move to the successor before it. An operator can set other
 dates with `ARGUS_API_V1_DEPRECATED` and `ARGUS_API_V1_SUNSET` (ISO dates), or set them empty for no headers.
+Each API key records when it last called one of those routes (`v1_used_at` in the key list, at most hourly), so
+administrators can see which integrations still need moving; `argus --check-upgrade` lists them.
+
+Moving to v2 (each v2 list is `{"data": [...], "next_cursor": ...}`; pass `cursor` until it is null):
+
+| v1 | v2 | What differs |
+|---|---|---|
+| `GET /api/investigations?target=&status=&limit=&offset=` | `GET /api/v2/investigations?target=&status=&limit=&cursor=` | `entities` and `links` for `nodes_count` and `edges_count` |
+| `GET /api/cases` | `GET /api/v2/cases?limit=&cursor=` | Newest first by creation (v1: by last update); each case's list fields, `access` and `counts` (open one with `GET /api/cases/{case_id}` for the rest) |
+| `GET /api/knowledge/entity?type=&value=&investigation_id=` | `GET /api/v2/entities?type=&value=`, then `GET /api/v2/entities/{id}` and `/matches` | Found across the workspace rather than from one scan; the entity lists the scans and cases it was found in, its merges and review items |
 
 v2 is stable from 2.0.0: within v2, changes only add (new resources, fields, optional parameters); anything removed
-is deprecated first, with a sunset date at least a year later. Each API key records when it
-last called one of those routes (`v1_used_at` in the key list, at most hourly), so administrators can see which
-integrations still need moving; `argus --check-upgrade` lists them.
+is deprecated first, with a sunset date at least a year later.
 
 ### The API contract
 

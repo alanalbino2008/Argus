@@ -552,6 +552,9 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Clients on v2 (2.1.0).** Nothing to configure on the server, and no migration. Scripts using the official clients'
+`investigations()` or `cases()` get v2's items: read `entities`/`links` instead of `nodes_count`/`edges_count`.
+
 **Argus 2.0 (2.0.0; Helm chart 1.0.0).** No migration. Four features are on by default: the knowledge graph,
 scans on workers, DNS history and the Argus Index (`ARGUS_KNOWLEDGE_GRAPH`, `ARGUS_SCANS_ON_WORKERS`,
 `ARGUS_DNS_HISTORY`, `ARGUS_PAGE_INDEX`; set any to `false` to keep it off). Servers with `ARGUS_ROLE=api` need

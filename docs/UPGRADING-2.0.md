@@ -57,9 +57,10 @@ the API (`ARGUS_ROLE=api`), scans now wait for `argus --worker` processes, so st
 - The check lists the API keys that called those routes in the last 30 days, so their owners can move. Set your own
   dates with `ARGUS_API_V1_DEPRECATED` and `ARGUS_API_V1_SUNSET`, or leave both empty to send no deprecation
   headers.
-- The official clients' `investigations()` and `cases()` helpers still call those v1 routes, so they keep working
-  until the sunset date. For new code, read the v2 lists, which page with cursors: `client.pages("/api/v2/cases")` in
-  Python, `client.paginate("/api/v2/cases")` in TypeScript.
+- The official clients' `investigations()` and `cases()` helpers read the v2 lists from 2.1.0 (in 2.0.0 they still
+  called the v1 routes). Their items have v2's fields: `entities` and `links` where v1 had `nodes_count` and
+  `edges_count`, and cases come newest first by creation. To page through a list yourself:
+  `client.pages("/api/v2/cases")` in Python, `client.paginate("/api/v2/cases")` in TypeScript.
 
 ### The Helm chart is 1.0.0
 

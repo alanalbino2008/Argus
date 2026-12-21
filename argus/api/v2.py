@@ -23,14 +23,14 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from argus.api.deps import WorkspaceContext, audit, in_workspace
@@ -39,8 +39,8 @@ from argus.core.models import EntityType
 from argus.intel import gazetteer
 from argus.intel.query import QueryError
 from argus.knowledge import access, aql, changes, matching, review
+from argus.security import vault
 from argus.security.auth import Role
-from argus.storage.case_repo import visible
 from argus.storage.db import CaseRow, InvestigationRow
 
 PREFIX = "/api/v2"
@@ -108,47 +108,82 @@ async def index() -> dict[str, Any]:
 @router.get("/investigations")
 async def investigations(request: Request, ws: WorkspaceContext = VIEWER, limit: int = Query(50, ge=1, le=200),
                          cursor: str | None = Query(None, max_length=400),
-                         status: str | None = Query(None, pattern="^[a-z]{1,16}$")) -> dict[str, Any]:  # fmt: skip
-    """Scans, newest first."""
+                         status: str | None = Query(None, pattern="^[a-z]{1,16}$"),
+                         target: str | None = Query(None, min_length=1, max_length=253)) -> dict[str, Any]:  # fmt: skip
+    """Scans, newest first. ``target`` keeps those whose target contains it (any case); running scans show their
+    live status and counts (2.1.0)."""
+    from argus.api import server  # the engines running in this process; server installs this router
+
     row = InvestigationRow
-    stmt = (select(row.id, row.target, row.target_type, row.status, row.created_at, row.completed_at, row.node_count,
-                   row.edge_count).where(row.workspace_id == ws.id)
-            .order_by(row.created_at.desc(), row.id.desc()).limit(limit + 1))  # fmt: skip
-    if (after := _after(row.created_at, row.id, cursor)) is not None:
-        stmt = stmt.where(after)
-    if status:
-        stmt = stmt.where(row.status == status)
+    want = target.lower() if target else None
+    after_decrypting = bool(want) and vault.values_encrypted()  # encrypted targets: matched after reading them
+    found: list[InvestigationRow] = []
+    after = cursor
     async with request.app.state.db.session() as s:
-        rows = (await s.execute(stmt)).all()
-    items = [{"id": r.id, "target": r.target, "target_type": r.target_type, "status": r.status,
-              "created_at": _iso(r.created_at), "completed_at": _iso(r.completed_at),
-              "entities": r.node_count, "links": r.edge_count} for r in rows]  # fmt: skip
-    last = (rows[limit - 1].created_at, rows[limit - 1].id) if len(rows) > limit else None
+        while len(found) <= limit:
+            stmt = (select(row).where(row.workspace_id == ws.id)
+                    .order_by(row.created_at.desc(), row.id.desc()).limit(limit + 1))  # fmt: skip
+            if (where := _after(row.created_at, row.id, after)) is not None:
+                stmt = stmt.where(where)
+            if status:
+                stmt = stmt.where(row.status == status)
+            if want and not after_decrypting:
+                stmt = stmt.where(func.lower(row.target).contains(want, autoescape=True))
+            batch = (await s.scalars(stmt)).all()
+            found += [r for r in batch if not after_decrypting or want in (r.target or "").lower()]
+            if len(batch) <= limit or not after_decrypting:
+                break
+            after = encode_cursor(batch[-1].created_at, batch[-1].id)
+    items = []
+    for r in found:
+        item = {"id": r.id, "name": (r.data or {}).get("name"), "target": r.target, "target_type": r.target_type,
+                "status": r.status, "created_at": _iso(r.created_at), "completed_at": _iso(r.completed_at),
+                "entities": r.node_count, "links": r.edge_count,
+                "threat_exposure_score": ((r.data or {}).get("analytics") or {}).get("threat_exposure_score")}  # fmt: skip
+        if engine := server.INVESTIGATIONS.get(r.id):  # running here: its live numbers
+            item.update(status=engine.investigation.status.value, entities=engine.graph.node_count,
+                        links=engine.graph.edge_count)  # fmt: skip
+        items.append(item)
+    last = (found[limit - 1].created_at, found[limit - 1].id) if len(found) > limit else None
     return page(items, limit, last)
 
 
 @router.get("/cases")
 async def cases(request: Request, ws: WorkspaceContext = VIEWER, limit: int = Query(50, ge=1, le=200),
                 cursor: str | None = Query(None, max_length=400)) -> dict[str, Any]:  # fmt: skip
-    """Cases this person may see, newest first. Restricted cases they aren't on are left out, as in v1."""
-    who = ws.principal.name
-    found: list[CaseRow] = []
+    """Cases this person may see, newest first: restricted cases they aren't on are left out unless they hold a
+    break-glass grant on them now, as in v1. Each says how the caller reaches it (``access``) and what it holds."""
+    repo = request.app.state.cases
+    rows: dict[str, CaseRow] = {}
+    found: list[dict[str, Any]] = []
     after = cursor
-    async with request.app.state.db.session() as s:
-        while len(found) <= limit:  # restricted cases are filtered after reading: read until the page is full
-            stmt = (select(CaseRow).where(CaseRow.workspace_id == ws.id)
-                    .order_by(CaseRow.created_at.desc(), CaseRow.id.desc()).limit(limit + 1))  # fmt: skip
-            if (where := _after(CaseRow.created_at, CaseRow.id, after)) is not None:
-                stmt = stmt.where(where)
+    while len(found) <= limit:  # restricted cases are filtered after reading: read until the page is full
+        stmt = (select(CaseRow).where(CaseRow.workspace_id == ws.id)
+                .order_by(CaseRow.created_at.desc(), CaseRow.id.desc()).limit(limit + 1))  # fmt: skip
+        if (where := _after(CaseRow.created_at, CaseRow.id, after)) is not None:
+            stmt = stmt.where(where)
+        async with request.app.state.db.session() as s:
             batch = (await s.scalars(stmt)).all()
-            found += [c for c in batch if visible(c, who)]
-            if len(batch) <= limit:
-                break
-            after = encode_cursor(batch[-1].created_at, batch[-1].id)
-    items = [{"id": c.id, "title": c.title, "status": c.status, "restricted": bool(c.restricted),
-              "tags": list(c.tags or []), "created_by": c.created_by, "created_at": _iso(c.created_at),
-              "updated_at": _iso(c.updated_at)} for c in found]  # fmt: skip
-    last = (found[limit - 1].created_at, found[limit - 1].id) if len(found) > limit else None
+        rows.update((r.id, r) for r in batch)
+        found += await repo.as_seen_by(batch, workspace_id=ws.id, who=ws.principal.name)
+        if len(batch) <= limit:
+            break
+        after = encode_cursor(batch[-1].created_at, batch[-1].id)
+    months = request.app.state.settings.case_review_months
+    cutoff = (datetime.now(UTC) - timedelta(days=months * 30)).isoformat() if months else None
+    items = []
+    for c in found:
+        item = {k: c[k] for k in ("id", "title", "purpose", "status", "restricted", "tags", "access", "counts",
+                                  "created_by", "created_at", "updated_at")}  # fmt: skip
+        if c.get("break_glass"):
+            item["break_glass"] = c["break_glass"]
+        if cutoff:  # untouched for months, a case is due for review (as in v1)
+            item["review_due"] = bool(c.get("updated_at") and c["updated_at"] < cutoff)
+        items.append(item)
+    last = None
+    if len(found) > limit:
+        at = rows[found[limit - 1]["id"]]
+        last = (at.created_at, at.id)
     return page(items, limit, last)
 
 
