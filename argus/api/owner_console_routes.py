@@ -339,6 +339,16 @@ async def knowledge_graph(request: Request):
             "last": view(last) if last else None}  # fmt: skip
 
 
+@router.get("/upgrade-check")
+async def upgrade_check(request: Request):
+    """What upgrading to Argus 2.0 changes on this installation and what to do first (1.252.0); changes nothing."""
+    await require_owner(request)
+    from argus.storage import upgrade_check as check
+
+    state = request.app.state
+    return await check.run(state.settings, state.db, state.keys)
+
+
 @router.get("/ct")
 async def ct_follower(request: Request):
     """The Certificate Transparency follower (1.214.0): each log it reads, how far, and whether it is current."""

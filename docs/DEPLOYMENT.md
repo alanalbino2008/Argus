@@ -552,6 +552,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Getting ready for 2.0 (1.252.0).** Migration 0079 adds `api_keys.v1_used_at`. Run `argus --check-upgrade`
+(or open the owner console's Overview) to see what Argus 2.0 changes on this installation, and read
+[UPGRADING-2.0.md](UPGRADING-2.0.md) before upgrading.
+
 **argus-remote (1.251.0).** Nothing to configure on the server. Operators and CI jobs can install the Python
 client (`pip install ./clients/python`) for the `argus-remote` command; give each job its own API key with the least
 role it needs, in `ARGUS_API_KEY` or a private key file.

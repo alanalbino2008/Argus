@@ -120,6 +120,8 @@ class ApiKeyRow(Base):
     allowed_networks: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     replaced_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
     expiry_warned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 1.252.0: when it last called a v1 route that v2 replaces (hourly resolution), for the 2.0 upgrade check.
+    v1_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class WsTicketRow(Base):

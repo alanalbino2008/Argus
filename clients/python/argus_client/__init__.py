@@ -56,7 +56,7 @@ __all__ = [
     "prepare_call",
     "verify_webhook",
 ]
-__version__ = "1.251.0"
+__version__ = "1.252.0"
 
 FINISHED = {"completed", "cancelled", "failed"}
 TAXII_MEDIA_TYPE = "application/taxii+json;version=2.1"

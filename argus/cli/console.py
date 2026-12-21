@@ -780,6 +780,41 @@ def preflight_cli() -> int:
     return 1 if errors else 0
 
 
+async def check_upgrade_cli(as_json: bool) -> int:
+    """What Argus 2.0 changes on this installation and what to do first (1.252.0). 0: ready; 1: something to do."""
+    from argus.core.settings import get_settings
+    from argus.storage import upgrade_check
+    from argus.storage.db import Database
+    from argus.storage.security_repo import ApiKeyRepository
+
+    settings = get_settings()
+    db = Database(settings.database_url)
+    try:
+        report = await upgrade_check.run(settings, db, ApiKeyRepository(db))
+    finally:
+        await db.dispose()
+    if as_json:
+        import json
+
+        print(json.dumps(report, indent=2))
+        return 0 if report["ready"] else 1
+    console.print(f"Argus {report['version']} → {report['target']}\n")
+    marks = {"action": "[red]ACTION [/red]", "changes": "[yellow]CHANGES[/yellow]", "ok": "[green]OK     [/green]"}
+    for item in report["items"]:
+        console.print(f"{marks[item['status']]} {item['title']}", highlight=False)
+        console.print(f"        {item['detail']}", highlight=False, markup=False)
+        if item["fix"] and item["status"] != "ok":
+            console.print(f"        → {item['fix']}", highlight=False, markup=False)
+    console.print("")
+    if report["ready"]:
+        console.print(f"[green]Ready for {report['target']}[/green] ({report['changes']} change(s) to know about; "
+                      "see docs/UPGRADING-2.0.md).")  # fmt: skip
+        return 0
+    console.print(f"[red]{report['actions']} thing(s) to do[/red] before upgrading to {report['target']} "
+                  "(see docs/UPGRADING-2.0.md).")  # fmt: skip
+    return 1
+
+
 def cli_entrypoint():
     """Command line parser."""
     parser = argparse.ArgumentParser(
@@ -904,6 +939,10 @@ def cli_entrypoint():
                         help="Check this configuration is safe for production (exit 1 on errors), then exit")  # fmt: skip
     parser.add_argument("--check", action="store_true",
                         help="Check the database, its references, the audit chain and all evidence, then exit")  # fmt: skip
+    parser.add_argument("--check-upgrade", action="store_true",
+                        help="Say what upgrading to Argus 2.0 changes here and what to do first (exit 1 if "
+                             "something must be done), then exit")  # fmt: skip
+    parser.add_argument("--json", action="store_true", help="With --check-upgrade: print the report as JSON")
     parser.add_argument("--knowledge-backfill", action="store_true",
                         help="Add every completed scan to the knowledge graph and check each is complete (exit 1 if "
                              "any is not), then exit: rehearse it on a copy of production first")  # fmt: skip
@@ -942,6 +981,8 @@ def cli_entrypoint():
         raise SystemExit(preflight_cli())
     if args.check:
         raise SystemExit(asyncio.run(integrity_cli()))
+    if args.check_upgrade:
+        raise SystemExit(asyncio.run(check_upgrade_cli(args.json)))
     if args.knowledge_backfill:
         raise SystemExit(asyncio.run(knowledge_backfill_cli(args.check_only)))
 

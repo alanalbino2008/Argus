@@ -24,6 +24,7 @@ AUDIT_CHAIN_LOCK = 0x4152_4755_5341_5544  # "ARGUSAUD"
 
 GENESIS_HASH = "0" * 64
 LAST_USED_RESOLUTION = timedelta(seconds=60)
+V1_USED_RESOLUTION = timedelta(hours=1)
 STALE_AFTER = timedelta(days=90)  # a key nobody used for this long is reported
 MAX_NETWORKS = 20
 
@@ -105,8 +106,10 @@ class ApiKeyRepository:
     async def authenticate(self, key: str, client_ip: str | None = None) -> Principal | None:
         return (await self.check(key, client_ip))[0]
 
-    async def check(self, key: str, client_ip: str | None = None) -> tuple[Principal | None, str | None]:
-        """The key's principal, or None and why: ``invalid`` (unknown or revoked), ``expired``, ``network``."""
+    async def check(self, key: str, client_ip: str | None = None, *,
+                    v1: bool = False) -> tuple[Principal | None, str | None]:  # fmt: skip
+        """The key's principal, or None and why: ``invalid`` (unknown or revoked), ``expired``, ``network``.
+        ``v1``: the request is for a v1 route that v2 replaces (recorded, at most once an hour)."""
         if not key:
             return None, "invalid"
         async with self.db.session() as s:
@@ -125,8 +128,14 @@ class ApiKeyRepository:
             last = row.last_used_at
             if last is not None and last.tzinfo is None:
                 last = last.replace(tzinfo=UTC)
+            changes: dict[str, Any] = {}
             if last is None or _now() - last > LAST_USED_RESOLUTION:  # avoid a write per request
-                await s.execute(update(ApiKeyRow).where(ApiKeyRow.id == row.id).values(last_used_at=_now()))
+                changes["last_used_at"] = _now()
+            v1_last = _aware(row.v1_used_at)
+            if v1 and (v1_last is None or _now() - v1_last > V1_USED_RESOLUTION):
+                changes["v1_used_at"] = _now()
+            if changes:
+                await s.execute(update(ApiKeyRow).where(ApiKeyRow.id == row.id).values(**changes))
                 await s.commit()
         return Principal(key_id=row.id, name=row.name, role=Role(row.role), workspace_id=row.workspace_id), None
 
@@ -198,6 +207,15 @@ class ApiKeyRepository:
             result = await s.execute(stmt.values(revoked_at=_now()))
         return (cast("CursorResult[Any]", result).rowcount or 0) > 0
 
+    async def v1_users(self, since: datetime) -> builtins.list[dict[str, Any]]:
+        """Keys still in use that called a v1 route v2 replaces since ``since``, most recent first."""
+        stmt = (select(ApiKeyRow).where(ApiKeyRow.revoked_at.is_(None), ApiKeyRow.v1_used_at >= since)
+                .order_by(ApiKeyRow.v1_used_at.desc()))  # fmt: skip
+        async with self.db.session() as s:
+            rows = (await s.execute(stmt)).scalars().all()
+        return [{"id": r.id, "name": r.name, "prefix": r.prefix, "workspace_id": r.workspace_id,
+                 "v1_used_at": _iso(r.v1_used_at)} for r in rows]  # fmt: skip
+
     async def count_active(self, role: Role | None = None) -> int:
         stmt = select(func.count()).select_from(ApiKeyRow).where(ApiKeyRow.revoked_at.is_(None))
         if role:
@@ -215,6 +233,7 @@ class ApiKeyRepository:
             "created_at": _iso(row.created_at),
             "created_by": row.created_by,
             "last_used_at": _iso(row.last_used_at),
+            "v1_used_at": _iso(row.v1_used_at),
             "revoked": row.revoked_at is not None,
             "workspace_id": row.workspace_id,
             **_policy(row),

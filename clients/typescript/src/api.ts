@@ -3860,6 +3860,10 @@ export interface Operations {
   "POST /api/owner/console/test-stripe": {
     response: unknown;
   };
+  /** Upgrade Check */
+  "GET /api/owner/console/upgrade-check": {
+    response: unknown;
+  };
   /** Owner Login */
   "POST /api/owner/login": {
     body: Login;

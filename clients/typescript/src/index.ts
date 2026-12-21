@@ -27,7 +27,7 @@ import type { OperationKey, Operations } from "./api.js";
 
 export type * from "./api.js";
 
-export const VERSION = "1.251.0";
+export const VERSION = "1.252.0";
 export const TAXII_MEDIA_TYPE = "application/taxii+json;version=2.1";
 const MAX_REMEMBERED = 256; // answers kept for conditional requests
 const FINISHED = new Set(["completed", "cancelled", "failed"]);

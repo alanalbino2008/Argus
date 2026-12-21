@@ -161,7 +161,9 @@ v1 routes that v2 replaces say so with `Link: </api/v2/...>; rel="successor-vers
 the OpenAPI document): today `GET /api/cases`, `GET /api/investigations` and `GET /api/knowledge/entity`. Nothing
 is deprecated yet. When an operator sets `ARGUS_API_V1_DEPRECATED` and `ARGUS_API_V1_SUNSET`, those routes also
 answer with `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers and are marked deprecated in the OpenAPI
-document: keep working until the sunset date, and move to the successor before it.
+document: keep working until the sunset date, and move to the successor before it. Each API key records when it
+last called one of those routes (`v1_used_at` in the key list, at most hourly), so administrators can see which
+integrations still need moving; `argus --check-upgrade` lists them.
 
 ### The API contract
 

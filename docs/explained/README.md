@@ -245,3 +245,4 @@ designed that way, and how it was tested. Newest last.
 | 244 | [The API contract: retries that happen once, edits that don't collide, and a promise kept](244-api-contract.md) |
 | 245 | [The TypeScript client: Argus from JavaScript, with mistakes caught before they run](245-typescript-client.md) |
 | 246 | [argus-remote: Argus from a terminal, and a Python client that checks your calls](246-remote-cli.md) |
+| 247 | [Getting ready for Argus 2.0: a check that knows your installation](247-upgrade-check.md) |

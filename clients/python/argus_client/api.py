@@ -2047,6 +2047,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     'GET /api/owner/console/sources/usage': {'path': (), 'query': (), 'required_query': (), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Paid Source Usage', 'deprecated': False},
     'POST /api/owner/console/test-email': {'path': (), 'query': (), 'required_query': (), 'body': 'json', 'body_required': False, 'body_type': 'TestEmail | None', 'summary': 'Console Test Email', 'deprecated': False},
     'POST /api/owner/console/test-stripe': {'path': (), 'query': (), 'required_query': (), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Console Test Stripe', 'deprecated': False},
+    'GET /api/owner/console/upgrade-check': {'path': (), 'query': (), 'required_query': (), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Upgrade Check', 'deprecated': False},
     'POST /api/owner/login': {'path': (), 'query': (), 'required_query': (), 'body': 'json', 'body_required': True, 'body_type': 'Login', 'summary': 'Owner Login', 'deprecated': False},
     'POST /api/owner/logout': {'path': (), 'query': (), 'required_query': (), 'body': None, 'body_required': False, 'body_type': None, 'summary': 'Owner Logout', 'deprecated': False},
     'POST /api/owner/password': {'path': (), 'query': (), 'required_query': (), 'body': 'json', 'body_required': True, 'body_type': 'argus__api__owner_routes__PasswordChange', 'summary': 'Owner Password', 'deprecated': False},

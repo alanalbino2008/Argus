@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.252.0] — Getting ready for Argus 2.0
+
+### Added
+- **`argus --check-upgrade`** (`--json` for scripts): what upgrading to Argus 2.0 changes on this installation and
+  what to do first, as ACTION, CHANGES and OK items. It covers:
+  - the four previews 2.0 turns on (knowledge graph, scans on workers, DNS history, the Argus Index), with this
+    installation's numbers and how to keep each off;
+  - API-only servers with no worker seen in the last day;
+  - migrations not yet applied;
+  - API keys that called v1 routes v2 replaces in the last 30 days.
+
+  Exit status 0 when ready. It changes nothing.
+- The owner console's Overview shows the same check ("Upgrading to Argus 2.0"); `GET /api/owner/console/upgrade-check`.
+- API keys record when they last called a v1 route that v2 replaces (at most once an hour); the key list shows it as
+  `v1_used_at`. Migration 0079.
+- `docs/UPGRADING-2.0.md`: what 2.0 changes, what it costs, how to keep the 1.x behaviour, the steps, and going back.
+- Security review: `docs/security-reviews/252-upgrade-check.md`.
+
 ## [1.251.0] — argus-remote and the generated Python client
 
 ### Added

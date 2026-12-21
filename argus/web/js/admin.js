@@ -155,8 +155,21 @@ function activityTable(events) {
       <td class="small">${e.actor_name || e.actor_id || ""}${e.ip ? html`<div class="muted">${e.ip}</div>` : ""}</td><td><span class="pill ${e.outcome === "success" ? "" : "warn"}">${e.outcome || ""}</span></td></tr>`)}</tbody></table>`;
 }
 
+// 1.252.0: what upgrading to Argus 2.0 changes on this server, and what to do first (argus --check-upgrade).
+const UPGRADE_PILL = { action: ["critical", "To do"], changes: ["warn", "Changes"], ok: ["ok", "OK"] };
+function upgradeCard(u) {
+  if (!u || !u.items) return "";
+  const pill = (s) => { const [cls, label] = UPGRADE_PILL[s] || ["", s]; return html`<span class="pill ${cls}">${label}</span>`; };
+  const summary = u.ready ? `Ready: ${plural(u.changes, "change")} to know about.` : `${plural(u.actions, "thing")} to do before upgrading.`;
+  return html`<div class="card card-pad" style="grid-column:1/-1"><h2>Upgrading to Argus ${u.target}</h2>
+    <p class="muted small">Argus ${u.version}. ${summary} The same check runs from the command line: <code>argus --check-upgrade</code>. Nothing is changed by it.</p>
+    <ul class="plain-list" style="gap:10px;margin-top:8px">${u.items.map((i) => html`<li>${pill(i.status)} <strong>${i.title}</strong>
+      <div class="small">${i.detail}</div>${i.fix && i.status !== "ok" ? html`<div class="muted small">${i.fix}</div>` : ""}</li>`)}</ul></div>`;
+}
+
 async function viewOverview() {
-  const d = cache.overview = await call("GET", "/api/owner/console/overview");
+  const [d, upgrade] = await Promise.all([call("GET", "/api/owner/console/overview"), call("GET", "/api/owner/console/upgrade-check").catch(() => null)]);
+  cache.overview = d;
   const problems = d.health.filter((h) => h.status === "error" || h.status === "warn").length;
   const b = d.business;
   shell(html`<div class="owner-grid">
@@ -166,6 +179,7 @@ async function viewOverview() {
       <dl class="kv"><dt>Accounts</dt><dd>${b.customers.accounts}</dd><dt>Paying</dt><dd>${b.customers.paying}</dd><dt>On trial</dt><dd>${b.customers.trialing}</dd>
         <dt>Payment due</dt><dd>${b.customers.past_due}</dd><dt>Need attention</dt><dd>${b.attention}</dd></dl>
       <a class="btn sm" href="/#/business" target="_blank" rel="noopener" style="margin-top:10px">Open the Business page</a></div>` : ""}
+    ${upgradeCard(upgrade)}
     <div class="card card-pad" style="grid-column:1/-1"><h2>Recent activity</h2>${activityTable(d.activity)}</div></div>`);
 }
 

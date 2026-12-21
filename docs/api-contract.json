@@ -3198,6 +3198,12 @@
     "200": "any"
    }
   },
+  "GET /api/owner/console/upgrade-check": {
+   "params": {},
+   "responses": {
+    "200": "any"
+   }
+  },
   "GET /api/owner/security": {
    "params": {},
    "responses": {

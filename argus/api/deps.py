@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request, status
 
+from argus.api.http_contract import SUCCESSORS
 from argus.core.models import DEFAULT_WORKSPACE_ID
 from argus.observability import metrics
 from argus.security.auth import ANONYMOUS_ADMIN, Principal, Role
@@ -138,7 +139,9 @@ async def get_principal(request: Request) -> Principal:
     ip = client_ip(request)
     if key and _key_failures.remaining(ip or "unknown") <= 0:
         raise _key_lockout(ip or "unknown")
-    principal, why = await keys.check(key, ip) if key else (None, None)
+    route = request.scope.get("route")
+    v1 = (request.method, getattr(route, "path_format", "")) in SUCCESSORS  # recorded for the 2.0 upgrade check
+    principal, why = await keys.check(key, ip, v1=v1) if key else (None, None)
     if principal is None:
         # An expired key, or a key used from outside its networks, is refused like a wrong one:
         # the caller learns nothing; the audit log and the metric say why.
