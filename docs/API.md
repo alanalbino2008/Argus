@@ -111,9 +111,55 @@ and a `msg` (what). `409` means a conflict, such as a duplicate or a scan still 
 | `404` | Not found, or not in your workspace |
 | `409` | Conflict |
 | `413` | Request body too large |
-| `422` | Validation failed |
+| `412` | `If-Match` didn't match: the resource changed since you read it |
+| `422` | Validation failed (or an `Idempotency-Key` reused for a different request) |
 | `423` | The case vault is locked |
 | `429` | Rate limit or key-guessing lockout; see `Retry-After` |
+
+Send `Accept: application/problem+json` to get errors from the conventions below as problem details (RFC 9457);
+v2 (`/api/v2`) always answers that way.
+
+### Retrying writes safely (Idempotency-Key)
+
+A `POST` or `PATCH` that lost its answer (a timeout, a dropped connection) can be retried without doing it twice:
+send an `Idempotency-Key` header, any 1 to 255 printable characters you choose (a UUID is usual), and send the same
+key with the retry. Within 24 hours, the same key with the same credential and the same request gets the first
+answer back, marked `Idempotent-Replayed: true`.
+
+* The same key with a different request (another path, query or body) is refused with `422`.
+* While the first request is still running, the retry gets `409` with `Retry-After: 1`.
+* Answers of `500` and above, `429`, and answers over 1 MiB aren't kept: the retry runs again.
+* Keys belong to the credential that sent them; another API key using the same key string starts afresh.
+* Routes that hand out secrets (API keys, sign-in, SSO, the case vault, invitations) ignore the header: nothing secret
+  is ever kept for replay.
+
+The official Python client sends a fresh key with every `POST` and `PATCH` and keeps it across its own retries.
+
+### Conditional requests (ETag, If-None-Match, If-Match)
+
+Every JSON answer to a `GET` carries an `ETag`. Ask again with `If-None-Match: <that ETag>` and, while nothing changed,
+the answer is `304 Not Modified` with no body: cheap polling.
+
+To avoid overwriting someone else's change, send `If-Match: <the ETag you read>` with a `PUT`, `PATCH` or `DELETE`. If
+the resource's `GET` no longer has that ETag, the write is refused with `412` and the current `ETag`; read it again,
+reapply your change, retry. `If-Match: *` only checks that the resource exists.
+
+### Versions, successors and deprecation
+
+v1 routes that v2 replaces say so with `Link: </api/v2/...>; rel="successor-version"` (and `x-argus-successor` in
+the OpenAPI document): today `GET /api/cases`, `GET /api/investigations` and `GET /api/knowledge/entity`. Nothing
+is deprecated yet. When an operator sets `ARGUS_API_V1_DEPRECATED` and `ARGUS_API_V1_SUNSET`, those routes also
+answer with `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers and are marked deprecated in the OpenAPI
+document: keep working until the sunset date, and move to the successor before it.
+
+### The API contract
+
+`docs/api-contract.json` is a compact, checked summary of every operation: parameters, request fields and response
+fields (where the route declares its response's shape, as v2 routes do; many v1 routes don't, and for those only the
+request side is checked). Every change to the API changes that file, and a change that would break a client (an operation removed, a
+parameter or field newly required, a type changed, a response field gone) fails the build unless it is made on
+purpose for a new major version. Within a major version, Argus only adds: clients should ignore fields and enum
+values they don't know.
 
 ### Health checks
 

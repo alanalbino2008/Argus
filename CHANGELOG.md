@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.249.0] — The API contract: safe retries, conditional requests, deprecation
+
+### Added
+- **Idempotency-Key** on `POST` and `PATCH`: the same key, credential and request within 24 hours returns the first
+  answer (`Idempotent-Replayed: true`); a different request with the key is `422`, one still running `409`. Server
+  errors, `429` and answers over 1 MiB aren't kept. Routes that issue secrets ignore the header.
+- **ETag** on every JSON `GET` answer and `304 Not Modified` for `If-None-Match`; **If-Match** on `PUT`, `PATCH` and
+  `DELETE` (`412` with the current ETag when the resource changed).
+- **Successor and deprecation headers**: v1 routes that v2 replaces send `Link: <...>; rel="successor-version"`;
+  `Deprecation` and `Sunset` once `ARGUS_API_V1_DEPRECATED` / `ARGUS_API_V1_SUNSET` are set (and they are then
+  marked deprecated in the OpenAPI document).
+- Problem details (RFC 9457) for these errors when the client accepts `application/problem+json`.
+- **The API contract**: `docs/api-contract.json` summarises all 531 operations; a test fails on any change that
+  would break a client, and on any change not yet written to it (`python -m argus.api.contract --write`).
+- The OpenAPI document lists `Idempotency-Key` and `If-Match` where they apply.
+- Python client: every `POST`/`PATCH` carries an `Idempotency-Key` kept across retries, network errors are retried,
+  `if_match=` on `request()`, and `Conflict` (409) and `PreconditionFailed` (412) errors.
+- Migration 0078 (`idempotency_keys`).
+- Security review: `docs/security-reviews/249-api-contract.md`.
+
 ## [1.248.0] — Audit chain timestamps and signed release files
 
 ### Added

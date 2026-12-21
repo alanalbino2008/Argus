@@ -552,6 +552,12 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**The API contract (1.249.0).** Migration 0078 adds `idempotency_keys` (a write's answer kept for 24 hours for safe
+retries; encrypted like case data when encryption is on). Every JSON answer to a `GET` now carries an `ETag`; a
+cache or proxy in front of Argus may use it, and nothing needs configuring. `ARGUS_API_V1_DEPRECATED` and
+`ARGUS_API_V1_SUNSET` (dates) announce the end of v1 routes that v2 replaces; leave them unset until you have told
+your API users.
+
 **Audit timestamps and signed release files (1.248.0).** Migration 0077 adds `audit_anchors`. To anchor the audit
 log, set `ARGUS_AUDIT_TIMESTAMP_URL` to an RFC 3161 authority you trust (or leave it unset to use
 `ARGUS_EVIDENCE_TIMESTAMP_URL`); without either, nothing changes and nothing is sent. Only the 32-byte hash of the

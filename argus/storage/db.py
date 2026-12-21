@@ -535,6 +535,19 @@ class AuditEventRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
+class IdempotencyKeyRow(Base):
+    """An Idempotency-Key's first request and its answer, for 24 hours (1.249.0). ``id`` is a hash of the credential
+    and the key; ``status`` is empty while the first request runs. The answer is encrypted like case data."""
+
+    __tablename__ = "idempotency_keys"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    headers: Mapped[list[Any]] = mapped_column(JSON)
+    body: Mapped[bytes | None] = mapped_column(EncryptedBytes(label="idempotency_keys.body"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class AuditAnchorRow(Base):
     """A trusted (RFC 3161) timestamp on the audit chain's head (1.248.0): the authority's signed token for the
     hash of entry ``event_id``. Not encrypted: it holds only that hash and the authority's certificates."""

@@ -16,6 +16,10 @@ asked for again with ``If-None-Match``; while nothing changed the server answers
 remembered answer is returned. :meth:`ArgusClient.taxii_objects` reads a TAXII collection, page by
 page, as a SIEM connector would.
 
+Writes are safe to retry: every ``POST`` and ``PATCH`` carries an ``Idempotency-Key``, kept across the
+client's own retries (which now include network errors), so the server does it once. Pass ``if_match`` with
+an ETag to refuse a write when the resource changed meanwhile (:class:`PreconditionFailed`).
+
 Webhooks: :func:`verify_webhook` checks a delivery's Standard Webhooks signature.
 """
 
@@ -26,6 +30,7 @@ import copy
 import hashlib
 import hmac
 import time
+import uuid
 from collections import OrderedDict
 from collections.abc import Iterator, Mapping
 from typing import Any
@@ -36,14 +41,16 @@ __all__ = [
     "ArgusClient",
     "ArgusError",
     "AuthenticationError",
+    "Conflict",
     "NotFound",
     "PermissionDenied",
+    "PreconditionFailed",
     "RateLimited",
     "ValidationError",
     "WebhookVerificationError",
     "verify_webhook",
 ]
-__version__ = "1.248.0"
+__version__ = "1.249.0"
 
 FINISHED = {"completed", "cancelled", "failed"}
 TAXII_MEDIA_TYPE = "application/taxii+json;version=2.1"
@@ -77,6 +84,14 @@ class ValidationError(ArgusError):
     """422: the request was invalid; ``detail`` explains what to fix."""
 
 
+class Conflict(ArgusError):
+    """409: it clashes with the current state (for example the same Idempotency-Key still being processed)."""
+
+
+class PreconditionFailed(ArgusError):
+    """412: the resource changed since the ETag given as ``if_match`` was read; read it again and retry."""
+
+
 class RateLimited(ArgusError):
     """429: still over the rate limit after retrying. ``retry_after`` is in seconds."""
 
@@ -85,7 +100,15 @@ class RateLimited(ArgusError):
         self.retry_after = _retry_after(response) if response is not None else None
 
 
-_ERRORS = {401: AuthenticationError, 403: PermissionDenied, 404: NotFound, 422: ValidationError, 429: RateLimited}
+_ERRORS = {
+    401: AuthenticationError,
+    403: PermissionDenied,
+    404: NotFound,
+    409: Conflict,
+    412: PreconditionFailed,
+    422: ValidationError,
+    429: RateLimited,
+}
 
 
 def _retry_after(response: httpx.Response) -> float | None:
@@ -163,8 +186,13 @@ class ArgusClient:
 
     def request(self, method: str, path: str, *, json: Any = None, params: Mapping[str, Any] | None = None,
                 raw: bool = False, accept: str | None = None, approval: str | None = None,
-                files: Mapping[str, Any] | None = None) -> Any:  # fmt: skip
-        """Call any endpoint. Returns parsed JSON (or the raw response with ``raw=True``)."""
+                files: Mapping[str, Any] | None = None, idempotency_key: str | None = None,
+                if_match: str | None = None) -> Any:  # fmt: skip
+        """Call any endpoint. Returns parsed JSON (or the raw response with ``raw=True``).
+
+        A ``POST`` or ``PATCH`` carries an ``Idempotency-Key`` (a new one per call unless ``idempotency_key`` is
+        given), kept across this call's retries, so a write retried after a lost answer happens once. ``if_match``:
+        an ETag from an earlier read; the write is refused (:class:`PreconditionFailed`) if the resource changed."""
         url = f"{self.base_url}{path}"
         clean = {k: v for k, v in (params or {}).items() if v is not None}
         headers = self._headers()
@@ -172,15 +200,25 @@ class ArgusClient:
             headers["Accept"] = accept
         if approval:  # a second administrator approved this action (see approvals())
             headers["X-Argus-Approval"] = approval
+        if method in ("POST", "PATCH"):
+            headers["Idempotency-Key"] = idempotency_key or uuid.uuid4().hex
+        if if_match:
+            headers["If-Match"] = if_match
         key = (self.workspace, path, tuple(sorted((k, str(v)) for k, v in clean.items())), accept)
         remembered = self._remembered.get(key) if method == "GET" and not raw else None
         if remembered:
             headers["If-None-Match"] = remembered[0]
         for attempt in range(self.max_retries + 1):
-            if files is not None:  # a file upload (multipart form)
-                response = self._http.request(method, url, files=files, params=clean, headers=headers)
-            else:
-                response = self._http.request(method, url, json=json, params=clean, headers=headers)
+            try:
+                if files is not None:  # a file upload (multipart form)
+                    response = self._http.request(method, url, files=files, params=clean, headers=headers)
+                else:
+                    response = self._http.request(method, url, json=json, params=clean, headers=headers)
+            except httpx.TransportError:  # no answer at all: safe to ask again (writes carry their key)
+                if attempt >= self.max_retries or files is not None:
+                    raise
+                time.sleep(min(self.max_wait, 2.0**attempt))
+                continue
             if response.status_code in (429, 503) and attempt < self.max_retries:
                 wait = _retry_after(response)
                 time.sleep(min(self.max_wait, wait if wait is not None else 2.0**attempt))

@@ -25,6 +25,8 @@ except ImportError:  # pragma: no cover - older FastAPI flattens them into app.r
     iter_route_contexts = None  # type: ignore[assignment]
 
 from argus.api.deps import get_principal
+from argus.api.http_contract import NO_REPLAY, SUCCESSORS
+from argus.core.settings import get_settings
 
 SECURITY: list[dict[str, list[str]]] = [{"ApiKeyBearer": []}, {"ApiKeyHeader": []}]
 WORKSPACE_HEADER = {
@@ -63,6 +65,17 @@ def _walk(dependant: Dependant) -> list[Any]:
     return calls
 
 
+IDEMPOTENCY_HEADER = {
+    "name": "Idempotency-Key", "in": "header", "required": False, "schema": {"type": "string", "maxLength": 255},
+    "description": "Retry safely: the same key (with the same credential and request) returns the first answer, "
+                   "marked `Idempotent-Replayed: true`, for 24 hours",
+}  # fmt: skip
+IF_MATCH_HEADER = {
+    "name": "If-Match", "in": "header", "required": False, "schema": {"type": "string"},
+    "description": "Only if the resource's GET still has this ETag; otherwise 412 Precondition Failed",
+}  # fmt: skip
+
+
 def build_openapi(app: FastAPI) -> dict[str, Any]:
     if app.openapi_schema:
         return app.openapi_schema
@@ -97,10 +110,21 @@ def build_openapi(app: FastAPI) -> dict[str, Any]:
                 continue
             if not op.get("tags"):
                 op["tags"] = [next((t for prefix, t in PATH_TAGS if route.path_format.startswith(prefix)), "platform")]
+            successor = SUCCESSORS.get((method, route.path_format))
+            if successor:
+                op["x-argus-successor"] = successor
+                if get_settings().api_v1_deprecated:
+                    op["deprecated"] = True
             if not authenticated:
                 op["security"] = []
                 continue
             op["security"] = SECURITY
+            params = op.setdefault("parameters", [])
+            if method in ("POST", "PATCH") and not any(route.path_format == p or route.path_format.startswith(p + "/")
+                                                       for p in NO_REPLAY):  # fmt: skip
+                params.append(IDEMPOTENCY_HEADER)
+            if method in ("PUT", "PATCH", "DELETE"):
+                params.append(IF_MATCH_HEADER)
             responses = op.setdefault("responses", {})
             responses.setdefault("401", {**ERROR, "description": "Missing or invalid API key"})
             responses.setdefault("429", {**ERROR, "description": "Rate limit exceeded (see Retry-After)"})

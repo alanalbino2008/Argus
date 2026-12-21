@@ -97,6 +97,7 @@ from argus.api.executive_routes import router as executive_router
 from argus.api.executive_service import issue_board_report
 from argus.api.exposure_routes import router as exposure_router
 from argus.api.fingerprint_watch_routes import router as fingerprint_watch_router
+from argus.api.http_contract import HttpContractMiddleware
 from argus.api.import_routes import router as import_router
 from argus.api.inspect_routes import router as inspect_router
 from argus.api.integrity_routes import router as integrity_router
@@ -861,8 +862,11 @@ app = FastAPI(
 )
 app.openapi = partial(build_openapi, app)  # type: ignore[method-assign]
 
+# 1.249.0: Idempotency-Key, ETags and If-Match, successor/deprecation headers. Innermost of all, so it sees bodies
+# and answers exactly as the routes made them (before compression).
+app.add_middleware(HttpContractMiddleware)
 if get_settings().compress_responses:
-    # Innermost, so security headers and metrics see the final response. Auth is by header, never a
+    # Inside everything but the HTTP contract, so security headers and metrics see the final response. Auth is by header, never a
     # cookie, so a cross-site page cannot make credentialed requests to mount a BREACH-style attack.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 # Inside the function-style middlewares below: their task groups would wrap its 413 in an ExceptionGroup.

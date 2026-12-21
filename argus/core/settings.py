@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import socket
+from datetime import date
 from functools import lru_cache
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -159,6 +160,14 @@ class Settings(BaseSettings):
     evidence_timestamp_url: str | None = Field(
         default=None,
         description="RFC 3161 timestamp authority for evidence (e.g. https://freetsa.org/tsr); only digests are sent",
+    )
+    api_v1_deprecated: date | None = Field(
+        default=None,
+        description="From this date, v1 routes that v2 replaces answer with a Deprecation header (RFC 9745); unset: none",
+    )
+    api_v1_sunset: date | None = Field(
+        default=None,
+        description="The date v1 routes that v2 replaces may stop working, sent as a Sunset header (RFC 8594)",
     )
     audit_timestamp_url: str | None = Field(
         default=None,

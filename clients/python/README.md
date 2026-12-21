@@ -24,18 +24,25 @@ with ArgusClient("https://argus.example.com", api_key=os.environ["ARGUS_API_KEY"
 ```
 
 * **Rate limits**: a `429` or `503` is retried after the server's `Retry-After`, up to
-  `max_retries` times (default 3). After that, `RateLimited` is raised.
+  `max_retries` times (default 3). After that, `RateLimited` is raised. A request that got no answer at all (a
+  timeout, a dropped connection) is retried too.
+* **Safe retries**: every `POST` and `PATCH` carries an `Idempotency-Key`, the same across retries, so the server
+  does each write once (pass your own with `argus.request(..., idempotency_key=...)`).
+* **No lost updates**: `argus.request("PATCH", path, json=..., if_match=etag)` is refused with
+  `PreconditionFailed` if the resource changed since you read that ETag.
 * **Errors**: each error raises a subclass of `ArgusError` carrying `status_code` and the server's
   human-readable `detail`:
   * `AuthenticationError` (401);
   * `PermissionDenied` (403);
   * `NotFound` (404, also for anything in another workspace);
+  * `Conflict` (409);
+  * `PreconditionFailed` (412);
   * `ValidationError` (422);
   * `RateLimited` (429).
 * **Anything else**: `argus.get(path, **params)`, `argus.post(path, body)`, `argus.patch(…)`, `argus.put(…)` and
   `argus.delete(…)` call any endpoint in the [reference](../../docs/API.md).
 
-* **Cheap polling**: answers that carry an `ETag` (campaigns, TAXII) are remembered and asked for
+* **Cheap polling**: answers that carry an `ETag` (every JSON read, since 1.249.0) are remembered and asked for
   again with `If-None-Match`. While nothing changed, the server answers `304` and the remembered
   answer is returned; `argus.not_modified` counts how often.
 
