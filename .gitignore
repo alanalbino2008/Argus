@@ -58,4 +58,5 @@ argus.db-shm
 node_modules/
 package-lock.json
 !frontend/package-lock.json
+!clients/typescript/package-lock.json
 benchmarks/results.json
