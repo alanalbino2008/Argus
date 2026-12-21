@@ -60,13 +60,16 @@ async def test_scan_and_module_metrics():
     ok_before = value("argus_module_runs_total", module="fan_out", outcome="success")
     failed_before = value("argus_module_runs_total", module="failing", outcome="failed")
     found_before = value("argus_entities_discovered_total", type="subdomain")
+    # The gauge is shared by the whole test process, and a scan another test started may still be open, so check
+    # this scan's start and end balance rather than that the gauge is zero.
+    running_before = value("argus_scans_running")
     engine = make_engine([FanOutModule(fan=2), FailingModule()], max_depth=2)
     await engine.start()
     assert value("argus_scans_finished_total", status="completed") == started + 1
     assert value("argus_module_runs_total", module="fan_out", outcome="success") == ok_before + 3  # seed + 2 subs
     assert value("argus_module_runs_total", module="failing", outcome="failed") == failed_before + 2
     assert value("argus_entities_discovered_total", type="subdomain") == found_before + 6
-    assert value("argus_scans_running") == 0  # balanced inc/dec
+    assert value("argus_scans_running") == running_before  # balanced inc/dec
     assert value("argus_module_duration_seconds_count", module="fan_out") >= 1
 
 
