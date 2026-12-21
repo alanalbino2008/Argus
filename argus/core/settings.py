@@ -18,6 +18,10 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# 2.0.0: when v1 routes that v2 replaces are deprecated, and the earliest they may stop working (a year later).
+V1_DEPRECATED = date(2027, 1, 1)
+V1_SUNSET = date(2028, 1, 1)
+
 
 class EgressRoute(BaseModel):
     """A way out to the internet that hides where an investigator is (Tor, a VPN or proxy).
@@ -161,14 +165,24 @@ class Settings(BaseSettings):
         default=None,
         description="RFC 3161 timestamp authority for evidence (e.g. https://freetsa.org/tsr); only digests are sent",
     )
+    # 2.0.0: v1 routes that v2 replaces are deprecated from 1 January 2027 and may stop a year later. Empty: no
+    # deprecation headers at all.
     api_v1_deprecated: date | None = Field(
-        default=None,
-        description="From this date, v1 routes that v2 replaces answer with a Deprecation header (RFC 9745); unset: none",
+        default=V1_DEPRECATED,
+        description="From this date, v1 routes that v2 replaces answer with a Deprecation header (RFC 9745); "
+        "empty: none",
     )
     api_v1_sunset: date | None = Field(
-        default=None,
-        description="The date v1 routes that v2 replaces may stop working, sent as a Sunset header (RFC 8594)",
+        default=V1_SUNSET,
+        description="The date v1 routes that v2 replaces may stop working, sent as a Sunset header (RFC 8594); "
+        "empty: none",
     )
+
+    @field_validator("api_v1_deprecated", "api_v1_sunset", mode="before")
+    @classmethod
+    def _empty_date(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
     audit_timestamp_url: str | None = Field(
         default=None,
         description="RFC 3161 timestamp authority that anchors the audit chain's head (unset: the evidence authority); "
@@ -684,7 +698,7 @@ class Settings(BaseSettings):
     )
     # --- DNS history (1.215.0, Argus 2.0) --------------------------------------------------
     dns_history: bool = Field(
-        default=False,
+        default=True,
         description="Keep every DNS answer scans and brand-watch triage see, with when it was first and last "
         "seen, for each workspace (looked up by name, by value or by registered domain)",
     )
@@ -694,7 +708,7 @@ class Settings(BaseSettings):
     )  # fmt: skip
     # --- Argus Index (1.216.0, Argus 2.0) -------------------------------------------------
     page_index: bool = Field(
-        default=False,
+        default=True,
         description="Index the text of every captured page so the workspace's evidence can be searched by word, "
         "with each address's change history and a WARC export",
     )
@@ -986,8 +1000,8 @@ class Settings(BaseSettings):
     s3_prefix: str = Field(default="", max_length=200, description="Keep Argus's objects under this prefix")
     # --- Knowledge graph (1.208.0, Argus 2.0) ----------------------------------------------
     knowledge_graph: bool = Field(
-        default=False,
-        description="Add every finished scan to its workspace's knowledge graph (preview: on by default in 2.0)",
+        default=True,
+        description="Add every finished scan to its workspace's knowledge graph (on by default from 2.0.0)",
     )
     # --- Clustering (several replicas sharing one PostgreSQL database) ---------------------
     instance_id: str = Field(
@@ -1007,7 +1021,7 @@ class Settings(BaseSettings):
         "Turn off on the web servers when separate argus --scheduler processes run them (1.203.0)",
     )
     scans_on_workers: bool = Field(
-        default=False,
+        default=True,
         description="Run scans as queued jobs on workers (1.202.0): a scan whose worker stops carries on with "
         "another worker from where it got to",
     )

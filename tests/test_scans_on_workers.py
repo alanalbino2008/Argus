@@ -96,15 +96,16 @@ def status_of(inv: dict) -> str:
     return inv.get("status") or inv.get("investigation", {}).get("status")
 
 
-def test_off_by_default_scans_run_in_the_web_server(make_client, fan):
-    c = make_client()
+def test_turned_off_scans_run_in_the_web_server(make_client, fan):
+    c = make_client(scans_on_workers="false")
     inv_id = c.post("/api/scan", json=SCAN).json()["investigation_id"]
     assert status_of(settled(c, inv_id)) == "completed"
     assert scan_job(c, inv_id) is None
 
 
-def test_a_scan_runs_as_a_job_on_a_worker(make_client, fan):
-    c = make_client(scans_on_workers="true")
+def test_by_default_a_scan_runs_as_a_job_on_a_worker(make_client, fan):
+    c = make_client()  # 2.0.0: on by default; a single process (role "all") is its own worker
+    assert c.app.state.settings.scans_on_workers is True and c.app.state.settings.role == "all"
     inv_id = c.post("/api/scan", json=SCAN).json()["investigation_id"]
     assert status_of(settled(c, inv_id)) == "completed"
     until = time.monotonic() + 10

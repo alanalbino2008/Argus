@@ -1,4 +1,4 @@
-"""API v2 (preview, 1.207.0): the conventions Argus 2.0's API is built on, with the first resources.
+"""API v2 (stable from 2.0.0; previewed from 1.207.0): the conventions Argus 2.0's API is built on.
 
 v1 (``/api/...``) stays as it is. v2 lives under ``/api/v2`` and differs in three ways, the same for every
 resource added to it from now on:
@@ -52,7 +52,7 @@ def _versioned(response: Response) -> None:
     response.headers["Argus-API-Version"] = VERSION
 
 
-router = APIRouter(prefix=PREFIX, tags=["v2 (preview)"], dependencies=[Depends(_versioned)])
+router = APIRouter(prefix=PREFIX, tags=["v2"], dependencies=[Depends(_versioned)])
 VIEWER = Depends(in_workspace(Role.VIEWER))
 ANALYST = Depends(in_workspace(Role.ANALYST))
 ADMIN = Depends(in_workspace(Role.ADMIN))
@@ -93,9 +93,9 @@ def _iso(value: datetime | None) -> str | None:
 # ---------------------------------------------------------------------------- resources
 @router.get("")
 async def index() -> dict[str, Any]:
-    """What v2 offers so far. v2 is a preview: resources are added through the 1.2xx releases and it is stable
-    from Argus 2.0.0."""
-    return {"version": 2, "status": "preview", "resources": {"cases": f"{PREFIX}/cases",
+    """What v2 offers. v2 is stable from Argus 2.0.0: it changes only by adding, and anything removed is
+    deprecated first, with a Sunset date."""
+    return {"version": 2, "status": "stable", "resources": {"cases": f"{PREFIX}/cases",
             "investigations": f"{PREFIX}/investigations", "entities": f"{PREFIX}/entities",
             "reviews": f"{PREFIX}/reviews", "query": f"{PREFIX}/query",
             "changes": f"{PREFIX}/changes", "dns": f"{PREFIX}/dns",

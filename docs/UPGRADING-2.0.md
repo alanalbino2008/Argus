@@ -4,7 +4,7 @@ Argus 2.0.0 finishes what the 1.2xx releases built in preview. Nothing is remove
 installation on the latest 1.x upgrades like any other release. Most of what is different is which features are
 on when you haven't said, and what the API promises.
 
-Start with one command on the 1.x you run now (1.252.0 or later):
+Start with one command on the 1.x you run now (1.252.0 or later; on 2.0 it confirms the same things):
 
 ```bash
 argus --check-upgrade
@@ -51,14 +51,15 @@ the API (`ARGUS_ROLE=api`), scans now wait for `argus --worker` processes, so st
 - `/api/v2` leaves preview. From 2.0 it changes only by adding: new operations, new optional parameters, new
   fields. Breaking changes wait for 3.0, and the API contract check enforces that.
 - The v1 routes that have a v2 successor (`GET /api/cases`, `GET /api/investigations`,
-  `GET /api/knowledge/entity`) answer with `Deprecation` (the 2.0.0 release date) and `Sunset` (a year later),
-  next to the `Link` header naming the v2 route. **They keep working until the sunset date.** Other v1 routes are
+  `GET /api/knowledge/entity`) answer with `Deprecation` (1 January 2027) and `Sunset` (1 January 2028), next to
+  the `Link` header naming the v2 route, and are marked deprecated in the OpenAPI document and both SDKs' types. **They keep working until the sunset date.** Other v1 routes are
   unaffected.
 - The check lists the API keys that called those routes in the last 30 days, so their owners can move. Set your own
   dates with `ARGUS_API_V1_DEPRECATED` and `ARGUS_API_V1_SUNSET`, or leave both empty to send no deprecation
   headers.
-- The official clients (Python `argus_client`, TypeScript `argus-client`, `argus-remote`) already use v2 where it
-  exists.
+- The official clients' `investigations()` and `cases()` helpers still call those v1 routes, so they keep working
+  until the sunset date. For new code, read the v2 lists, which page with cursors: `client.pages("/api/v2/cases")` in
+  Python, `client.paginate("/api/v2/cases")` in TypeScript.
 
 ### The Helm chart is 1.0.0
 

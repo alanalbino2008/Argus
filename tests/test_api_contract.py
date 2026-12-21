@@ -125,7 +125,8 @@ def test_the_openapi_document_describes_the_conventions(client):
     assert "Idempotency-Key" not in names(paths["/api/keys"]["post"])  # hands out a secret
     assert "If-Match" in names(paths["/api/cases/{case_id}"]["patch"])
     assert paths["/api/cases"]["get"]["x-argus-successor"] == "/api/v2/cases"
-    assert "deprecated" not in paths["/api/cases"]["get"]
+    assert paths["/api/cases"]["get"]["deprecated"] is True  # from 2.0.0, by default
+    assert "deprecated" not in paths["/api/v2/cases"]["get"]
 
 
 # ---------------------------------------------------------------------------- Idempotency-Key
@@ -317,23 +318,28 @@ def test_streamed_answers_pass_through_untouched():
 
 
 # ---------------------------------------------------------------------------- successors and deprecation
-def test_v1_routes_name_their_successor_and_deprecation_once_set(make_client):
-    plain = make_client()
-    r = plain.get("/api/cases")
-    assert r.headers["link"] == '</api/v2/cases>; rel="successor-version"'
-    assert "deprecation" not in r.headers and "sunset" not in r.headers
-    assert "link" not in plain.get("/api/v2/cases").headers
-
-    dated = make_client(api_v1_deprecated="2027-01-01", api_v1_sunset="2028-01-01")
+def test_v1_routes_name_their_successor_and_are_deprecated_by_default(make_client):
+    dated = make_client()  # 2.0.0: deprecated on 1 January 2027, sunset on 1 January 2028
     r = dated.get("/api/investigations")
     assert r.headers["deprecation"] == "@1798761600"
     assert r.headers["sunset"] == "Sat, 01 Jan 2028 00:00:00 GMT"
     assert r.headers["link"] == '</api/v2/investigations>; rel="successor-version"'
+    assert not {"link", "deprecation", "sunset"} & set(dated.get("/api/v2/cases").headers)
     dated.app.openapi_schema = None
     try:
         assert dated.get("/openapi.json").json()["paths"]["/api/investigations"]["get"]["deprecated"] is True
     finally:
         dated.app.openapi_schema = None
+
+    plain = make_client(api_v1_deprecated="", api_v1_sunset="")  # empty: no dates, only the successor
+    r = plain.get("/api/cases")
+    assert r.headers["link"] == '</api/v2/cases>; rel="successor-version"'
+    assert "deprecation" not in r.headers and "sunset" not in r.headers
+    plain.app.openapi_schema = None
+    try:
+        assert "deprecated" not in plain.get("/openapi.json").json()["paths"]["/api/cases"]["get"]
+    finally:
+        plain.app.openapi_schema = None
 
 
 def test_problem_details_when_asked_for(client):

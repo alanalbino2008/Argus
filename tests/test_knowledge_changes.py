@@ -115,8 +115,13 @@ def test_need_to_know(client):
     assert client.get(f"/api/v2/entities/{person['id']}/changes", headers=jo).status_code == 404
 
 
-def test_off_until_turned_on(make_client):
-    off = make_client(monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false")
+def test_off_when_the_graph_is_off(make_client):
+    off = make_client(
+        monitors_enabled="false",
+        notifications_enabled="false",
+        report_schedules_enabled="false",
+        knowledge_graph="false",
+    )
     assert off.get("/api/v2/changes").status_code == 404
 
 

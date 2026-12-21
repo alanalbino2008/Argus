@@ -1,7 +1,8 @@
 """Is this installation ready for Argus 2.0? (1.252.0)
 
-``argus --check-upgrade`` (and ``GET /api/upgrade-check`` for platform administrators) reads this installation's
-settings and database and says, before anyone upgrades, what Argus 2.0.0 will change here and what to do first:
+``argus --check-upgrade`` (and ``GET /api/owner/console/upgrade-check`` for the owner) reads this installation's
+settings and database and says, before anyone upgrades, what Argus 2.0.0 will change here and what to do first.
+Run on 2.0 itself it confirms the same things: which of the four are on, workers, keys still on v1, migrations.
 
 * **Defaults that change.** Four features that were previews in 1.2xx are on by default in 2.0: the knowledge
   graph, scans on workers, DNS history and the Argus Index. For each: whether it is on now, whether this

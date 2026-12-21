@@ -782,11 +782,11 @@ the addresses published on a website) and it follows the money.
   ([`docs/explained/209-ct-follower.md`](docs/explained/209-ct-follower.md)).
 - **DNS history**: every DNS answer your scans and brand watches see is kept for the workspace, with when it
   was first and last seen. Select a domain or an address to see what it pointed to, or what pointed to it, or ask
-  `GET /api/v2/dns`. Need-to-know applies; off by default (`ARGUS_DNS_HISTORY=true`)
+  `GET /api/v2/dns`. Need-to-know applies; on by default from 2.0.0 (`ARGUS_DNS_HISTORY=false` turns it off)
   ([`docs/explained/210-dns-history.md`](docs/explained/210-dns-history.md)).
 - **Argus Index**: search every page captured as evidence across your cases, by words, "exact phrases" and
   -left-out words; see one address's history (what changed between captures) and export its captures as one WARC
-  file. Restricted cases stay private; off by default (`ARGUS_PAGE_INDEX=true`)
+  file. Restricted cases stay private; on by default from 2.0.0 (`ARGUS_PAGE_INDEX=false` turns it off)
   ([`docs/explained/211-argus-index.md`](docs/explained/211-argus-index.md)).
 - **Seven sanctions lists**: the EU, Canadian, Swiss and Australian lists join the US, UK and UN, straight from
   each government's file, with the publisher and licence shown under every match
@@ -879,6 +879,7 @@ the addresses published on a website) and it follows the money.
 - **The TypeScript client**: an official, dependency-free client typed from the OpenAPI document (a wrong operation, parameter or field fails to compile), with safe retries, `If-Match`, ETag polling, v2 paging, TAXII feeds and webhook verification; signed and attached to every release, and tested against a real server.
 - **argus-remote**: every API operation from a terminal or script, checked before it is sent (a typo gets "did you mean"), with JSON output, safe retries, the key kept out of the command line and server text unable to drive the terminal; the Python client gains the same checked `call()`, v2 paging and generated types.
 - **Ready for 2.0**: `argus --check-upgrade` (and the owner console) says what Argus 2.0 changes on this installation, with its own numbers, and what to do first, including which API keys still call v1 routes; [docs/UPGRADING-2.0.md](docs/UPGRADING-2.0.md) walks through the upgrade.
+- **Argus 2.0**: the knowledge graph, scans on workers, DNS history and the Argus Index are on by default; API v2 is stable, and the three v1 routes it replaces announce their deprecation (1 January 2027) and sunset (1 January 2028); Helm chart 1.0.0 ([`docs/explained/248-argus-2.md`](docs/explained/248-argus-2.md)).
 - **Owner console** (account menu → Owner console, at `/owner`): hidden from everyone else, and only
   you (your email, password and authenticator code) can open it. Health checks, payments, email, plans, data-source keys, security and the activity
   log, all from the browser, applied live

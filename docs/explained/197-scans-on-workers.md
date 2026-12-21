@@ -15,7 +15,7 @@ Set `ARGUS_SCANS_ON_WORKERS=true`. Starting a scan then saves it and queues it; 
 - **Several servers** run `ARGUS_ROLE=api` web servers and `argus --worker` processes. With Helm, set
   `workers.enabled: true`; see [the deployment guide](../DEPLOYMENT.md).
 
-It is off by default for now. It will become the default when Argus 2.0 is released.
+It was off by default at first; from Argus 2.0.0 it is on by default (`ARGUS_SCANS_ON_WORKERS=false` turns it off).
 
 ## When a worker stops
 

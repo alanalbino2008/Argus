@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.0.0] — Argus 2.0
+
+What the 1.2xx releases built as previews is now how Argus works. Nothing is removed and no stored data changes
+shape; read [docs/UPGRADING-2.0.md](docs/UPGRADING-2.0.md) and run `argus --check-upgrade` on 1.252.0 first.
+
+### Changed
+- **On by default** (each turned off with its variable set to `false`, which stays off across the upgrade):
+  - the **knowledge graph** (`ARGUS_KNOWLEDGE_GRAPH`): every finished scan joins its workspace's graph;
+  - **scans on workers** (`ARGUS_SCANS_ON_WORKERS`): scans are queued jobs that another worker carries on if
+    theirs stops; a single `ARGUS_ROLE=all` server is its own worker, API-only servers need `argus --worker`;
+  - **DNS history** (`ARGUS_DNS_HISTORY`);
+  - the **Argus Index** (`ARGUS_PAGE_INDEX`).
+
+  The CT follower stays off, and the person search keeps scoring v1.
+- **API v2 is stable.** `GET /api/v2` says `"status": "stable"`; from now on v2 changes only by adding, and
+  anything removed is deprecated first with a sunset at least a year later. Its OpenAPI tag is `v2`.
+- **v1 routes that v2 replaces are deprecated by default**: `GET /api/cases`, `GET /api/investigations` and
+  `GET /api/knowledge/entity` answer with `Deprecation: @1798761600` (1 January 2027) and
+  `Sunset: Sat, 01 Jan 2028 00:00:00 GMT`, and are marked deprecated in the OpenAPI document and both SDKs. They
+  keep working until the sunset. `ARGUS_API_V1_DEPRECATED` / `ARGUS_API_V1_SUNSET` set other dates; empty means
+  none.
+- **Helm chart 1.0.0**: `knowledgeGraph.enabled`, `dnsHistory.enabled` and `pageIndex.enabled` default to `true`;
+  `workers.scans` now applies whether or not worker pods run.
+- `argus --check-upgrade` also runs on 2.0, where it confirms the same things.
+- Security review: `docs/security-reviews/253-argus-2.md`.
+
 ## [1.252.0] — Getting ready for Argus 2.0
 
 ### Added

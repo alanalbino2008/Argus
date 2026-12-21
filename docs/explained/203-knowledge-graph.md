@@ -5,8 +5,8 @@ next unless someone searches for it again, and Argus can say a person was an off
 "from 2004 to 2012".
 
 1.208.0 lays the base of Argus 2.0's **knowledge graph**: one graph per workspace, built from all of its scans,
-in which every fact says where it came from and when it was true. It is a preview, off unless you turn it on
-(`ARGUS_KNOWLEDGE_GRAPH=true`). Later 1.2xx releases add the earlier scans (the backfill), lookups across cases,
+in which every fact says where it came from and when it was true. It started as a preview, off unless you turned it on;
+from Argus 2.0.0 it is on by default (`ARGUS_KNOWLEDGE_GRAPH=false` turns it off). Later 1.2xx releases add the earlier scans (the backfill), lookups across cases,
 matching and AQL over it. It is on by default from Argus 2.0.
 
 ## What's in it

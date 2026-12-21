@@ -153,8 +153,16 @@ def test_history_and_export_of_one_address(client):
     assert [c["action"] for c in custody].count("exported") == 2
 
 
-def test_off_by_default(make_client):
-    off = make_client(monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false")
+def test_on_by_default_and_can_be_turned_off(make_client):
+    assert (
+        make_client(
+            monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false"
+        ).app.state.settings.page_index
+        is True
+    )  # from 2.0.0
+    off = make_client(
+        monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false", page_index="false"
+    )
     assert off.app.state.settings.page_index is False
     for path in ("/api/v2/index?q=a", "/api/v2/index/history?url=https://a.example"):
         assert off.get(path).status_code == 404

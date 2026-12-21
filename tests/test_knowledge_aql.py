@@ -140,8 +140,13 @@ def test_a_query_that_reaches_a_limit_says_so(client, scans, monkeypatch):
     assert result["count"] == 1 and result["incomplete_because"] == ["it reached the most it reads at once"]
 
 
-def test_off_until_turned_on(make_client):
-    off = make_client(monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false")
+def test_off_when_the_graph_is_off(make_client):
+    off = make_client(
+        monitors_enabled="false",
+        notifications_enabled="false",
+        report_schedules_enabled="false",
+        knowledge_graph="false",
+    )
     assert off.post("/api/v2/query", json={"query": "*"}).status_code == 404
     assert off.get("/api/v2/query").status_code == 404
 

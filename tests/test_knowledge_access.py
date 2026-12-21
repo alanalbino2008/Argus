@@ -193,7 +193,7 @@ def test_other_workspaces_and_bad_input(client, world):
 
 
 def test_while_off_the_view_keeps_v1s_search(make_client):
-    client = make_client()
+    client = make_client(knowledge_graph="false")
     r = client.get("/api/knowledge/sightings", params={"type": "email", "value": "a@example.com"})
     assert r.json() == {"enabled": False, "scans": [], "total": 0}
     off = client.get("/api/v2/entities")

@@ -158,10 +158,14 @@ reapply your change, retry. `If-Match: *` only checks that the resource exists.
 ### Versions, successors and deprecation
 
 v1 routes that v2 replaces say so with `Link: </api/v2/...>; rel="successor-version"` (and `x-argus-successor` in
-the OpenAPI document): today `GET /api/cases`, `GET /api/investigations` and `GET /api/knowledge/entity`. Nothing
-is deprecated yet. When an operator sets `ARGUS_API_V1_DEPRECATED` and `ARGUS_API_V1_SUNSET`, those routes also
-answer with `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers and are marked deprecated in the OpenAPI
-document: keep working until the sunset date, and move to the successor before it. Each API key records when it
+the OpenAPI document): today `GET /api/cases`, `GET /api/investigations` and `GET /api/knowledge/entity`. From
+Argus 2.0.0 they are deprecated by default: they answer with `Deprecation: @1798761600` (RFC 9745; 1 January 2027)
+and `Sunset: Sat, 01 Jan 2028 00:00:00 GMT` (RFC 8594), and are marked deprecated in the OpenAPI document and in
+both SDKs. They keep working until the sunset date: move to the successor before it. An operator can set other
+dates with `ARGUS_API_V1_DEPRECATED` and `ARGUS_API_V1_SUNSET` (ISO dates), or set them empty for no headers.
+
+v2 is stable from 2.0.0: within v2, changes only add (new resources, fields, optional parameters); anything removed
+is deprecated first, with a sunset date at least a year later. Each API key records when it
 last called one of those routes (`v1_used_at` in the key list, at most hourly), so administrators can see which
 integrations still need moving; `argus --check-upgrade` lists them.
 

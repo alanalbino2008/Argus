@@ -1,4 +1,4 @@
-"""1.207.0: API v2 (preview): cursor pages, problem-details errors, the version header."""
+"""1.207.0: API v2 (stable from 2.0.0): cursor pages, problem-details errors, the version header."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def walk(client, url: str) -> list[dict]:
 def test_the_index(client):
     r = client.get("/api/v2")
     assert r.status_code == 200 and r.headers["Argus-API-Version"] == "2"
-    assert r.json()["status"] == "preview" and r.json()["resources"]["cases"] == "/api/v2/cases"
+    assert r.json()["status"] == "stable" and r.json()["resources"]["cases"] == "/api/v2/cases"
 
 
 def test_investigations_come_in_cursor_pages(client):

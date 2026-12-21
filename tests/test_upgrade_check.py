@@ -34,8 +34,13 @@ def _items(report):
     return {i["code"]: i for i in report["items"]}
 
 
+PREVIEWS_OFF = {"knowledge_graph": False, "scans_on_workers": False, "dns_history": False, "page_index": False}
+
+
 def test_previews_that_2_0_turns_on_are_named_with_how_to_keep_them_off(client):
-    report = _run(client)
+    on = _items(_run(client))  # 2.0.0's own defaults
+    assert all(on[code]["status"] == "ok" and on[code]["title"].endswith("already on") for code in PREVIEWS_OFF)
+    report = _run(client, **PREVIEWS_OFF)  # as a 1.2xx installation with the previews off
     items = _items(report)
     assert report["target"] == "2.0.0" and report["version"]
     for code, var in (("knowledge_graph", "ARGUS_KNOWLEDGE_GRAPH"), ("scans_on_workers", "ARGUS_SCANS_ON_WORKERS"),
@@ -45,7 +50,7 @@ def test_previews_that_2_0_turns_on_are_named_with_how_to_keep_them_off(client):
     assert "completed scans are not in the graph yet" in items["knowledge_graph"]["detail"]
     assert "capture(s) will be indexed" in items["page_index"]["detail"]
 
-    kept = _items(_run(client, env={"ARGUS_DNS_HISTORY": "false"}, knowledge_graph=True))
+    kept = _items(_run(client, env={"ARGUS_DNS_HISTORY": "false"}, **{**PREVIEWS_OFF, "knowledge_graph": True}))
     assert kept["dns_history"]["title"].endswith("off by your setting") and "stays off" in kept["dns_history"]["detail"]
     assert kept["knowledge_graph"]["status"] == "ok"
 
@@ -74,7 +79,8 @@ def test_api_only_servers_need_workers_before_scans_move_to_them(client):
     client.portal.call(forget)
     lonely = _run(client, role="api")
     assert _items(lonely)["workers"]["status"] == "action" and not lonely["ready"]
-    assert _items(_run(client, env={"ARGUS_SCANS_ON_WORKERS": "false"}, role="api"))["workers"]["status"] == "ok"
+    off = _run(client, env={"ARGUS_SCANS_ON_WORKERS": "false"}, role="api", scans_on_workers=False)
+    assert _items(off)["workers"]["status"] == "ok"
 
     async def worker():
         now = datetime.now(UTC)
@@ -132,7 +138,7 @@ def test_the_command_line(client, monkeypatch, capsys):
     assert code == (0 if report["ready"] else 1) and report["target"] == "2.0.0"
     code = asyncio.run(check_upgrade_cli(as_json=False))
     out = capsys.readouterr().out
-    assert "→ 2.0.0" in out and "Knowledge graph" in out and "ARGUS_KNOWLEDGE_GRAPH=false" in out
+    assert "→ 2.0.0" in out and "Knowledge graph: already on" in out
 
 
 def test_the_owner_console_card(console, clock):  # noqa: F811

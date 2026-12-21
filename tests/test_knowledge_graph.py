@@ -242,7 +242,8 @@ def test_finished_scans_go_in_by_a_job_when_it_is_on(make_client):
 def test_nothing_is_added_while_it_is_off(make_client):
     from argus.api import server
 
-    client = make_client()
+    assert make_client().app.state.settings.knowledge_graph is True  # on by default from 2.0.0
+    client = make_client(knowledge_graph="false")
     app = client.app
 
     async def scenario() -> None:

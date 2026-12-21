@@ -552,6 +552,16 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Argus 2.0 (2.0.0; Helm chart 1.0.0).** No migration. Four features are on by default: the knowledge graph,
+scans on workers, DNS history and the Argus Index (`ARGUS_KNOWLEDGE_GRAPH`, `ARGUS_SCANS_ON_WORKERS`,
+`ARGUS_DNS_HISTORY`, `ARGUS_PAGE_INDEX`; set any to `false` to keep it off). Servers with `ARGUS_ROLE=api` need
+`argus --worker` processes (Helm: `workers.enabled: true`), or scans wait in the queue. v1 routes that v2 replaces
+send `Deprecation` (1 January 2027) and `Sunset` (1 January 2028) headers; set `ARGUS_API_V1_DEPRECATED` and
+`ARGUS_API_V1_SUNSET` to other dates, or empty for none. Helm: the chart's `knowledgeGraph.enabled`,
+`dnsHistory.enabled` and `pageIndex.enabled` default to `true`, and `workers.scans` (default `true`) applies with
+or without worker pods. Run `argus --check-upgrade` on the 1.x you have first, and follow
+[UPGRADING-2.0.md](UPGRADING-2.0.md).
+
 **Getting ready for 2.0 (1.252.0).** Migration 0079 adds `api_keys.v1_used_at`. Run `argus --check-upgrade`
 (or open the owner console's Overview) to see what Argus 2.0 changes on this installation, and read
 [UPGRADING-2.0.md](UPGRADING-2.0.md) before upgrading.
@@ -568,8 +578,8 @@ Argus (`ARGUS_CORS_ORIGINS`), CORS now also allows `PUT`, `PATCH` and the header
 **The API contract (1.249.0).** Migration 0078 adds `idempotency_keys` (a write's answer kept for 24 hours for safe
 retries; encrypted like case data when encryption is on). Every JSON answer to a `GET` now carries an `ETag`; a
 cache or proxy in front of Argus may use it, and nothing needs configuring. `ARGUS_API_V1_DEPRECATED` and
-`ARGUS_API_V1_SUNSET` (dates) announce the end of v1 routes that v2 replaces; leave them unset until you have told
-your API users.
+`ARGUS_API_V1_SUNSET` (dates) announce the end of v1 routes that v2 replaces. (From 2.0.0 they default to
+1 January 2027 and 1 January 2028; set them empty for no headers.)
 
 **Audit timestamps and signed release files (1.248.0).** Migration 0077 adds `audit_anchors`. To anchor the audit
 log, set `ARGUS_AUDIT_TIMESTAMP_URL` to an RFC 3161 authority you trust (or leave it unset to use
@@ -765,14 +775,14 @@ that screens. Offline installs: add `eu-sanctions.xml`, `sema-lmes.xml`, `swiss-
 `regulation8_consolidated.xlsx` to the `ARGUS_SANCTIONS_FILE` folder; a missing file turns that list off. No
 migration.
 
-**Argus Index (1.216.0).** Off by default; `ARGUS_PAGE_INDEX=true` (Helm: `pageIndex.enabled`) turns it on. The
+**Argus Index (1.216.0).** On by default from 2.0.0 (off before); `ARGUS_PAGE_INDEX=false` (Helm: `pageIndex.enabled`) turns it off. The
 process holding the scheduler lease reads each capture's text once, 25 at a time, starting with every capture made
 before it was turned on, so the first pass on a large evidence store takes a while (and reads evidence from object
 storage, if you use it). Migration 0062 adds `index_pages`, which holds a second, encrypted copy of each page's text
 (up to 500,000 characters), and `index_terms`, about one row per distinct word per page: plan for the database to
 grow by roughly the size of the captured text again. Nothing new is fetched from the internet.
 
-**DNS history (1.215.0).** Off by default; `ARGUS_DNS_HISTORY=true` (Helm: `dnsHistory.enabled`) turns it on.
+**DNS history (1.215.0).** On by default from 2.0.0 (off before); `ARGUS_DNS_HISTORY=false` (Helm: `dnsHistory.enabled`) turns it off.
 Every process that runs scans (`all` and `worker` roles) buffers the DNS answers it sees and writes them every five
 seconds, and once more on a clean stop; an answer seen in the last few seconds before a crash is lost, which only
 moves its "last seen". Nothing new is sent over the network. Migration 0061 adds the `dns_history` table, about
@@ -819,7 +829,7 @@ complete" (exit 0). Then turn the graph on in production and press **Add N scans
 Background work → Knowledge graph. `argus --knowledge-backfill --check-only` checks the live graph at any time
 without changing it.
 
-**Knowledge graph (1.208.0, preview).** `ARGUS_KNOWLEDGE_GRAPH=true` (Helm: `knowledgeGraph.enabled: true`)
+**Knowledge graph (1.208.0; on by default from 2.0.0).** `ARGUS_KNOWLEDGE_GRAPH` (Helm: `knowledgeGraph.enabled`)
 adds every finished scan to its workspace's knowledge graph, by a background job that any worker runs. It needs
 no other setting. Set `ARGUS_ENCRYPTION_KEY` so each workspace's lookup key is sealed (without one, the key is
 kept unsealed until one is set, and sealed then). Scans from before it was turned on are added by a later
@@ -906,8 +916,8 @@ Replicas share nothing but PostgreSQL:
 work** shows the jobs waiting, running and failed, and every worker. The Overview's health checks warn when jobs
 wait with no worker running.
 
-**Scans on workers (1.202.0).** With `ARGUS_SCANS_ON_WORKERS=true`, starting a scan queues it for a worker
-instead of running it in the web server. A worker that is shutting down hands its scans over at once: what they
+**Scans on workers (1.202.0; on by default from 2.0.0).** With `ARGUS_SCANS_ON_WORKERS=true`, starting a scan
+queues it for a worker instead of running it in the web server (a single `all` server is its own worker). A worker that is shutting down hands its scans over at once: what they
 found is saved and they wait for the next worker. A worker that crashes loses its lease, and another worker
 takes the scan. Either way the next worker carries on from where the scan got to, keeping what it found and
 skipping what it had finished with; the browser's live view follows it. The scans of playbooks and known-details

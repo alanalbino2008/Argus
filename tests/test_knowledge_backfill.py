@@ -123,6 +123,7 @@ def test_the_knowledge_graph_in_the_owner_console(console, clock):  # noqa: F811
     secret, _ = set_up(c, clock)
     sign_in(c, clock, secret)
     state = c.app.state
+    state.settings.knowledge_graph = False  # on by default from 2.0.0: see what the console says when it's off
     off = c.get("/api/owner/console/knowledge-graph").json()
     assert off["enabled"] is False and off["running"] is None and off["last"] is None
     assert c.post("/api/owner/console/knowledge-graph/backfill").status_code == 409

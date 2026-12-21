@@ -18,6 +18,7 @@ changes.
 | 1.250.0 | TypeScript client: key handling, redirects, retries with idempotency keys, ETag cache, webhook verification, CORS for browser front ends, signed package | [250-typescript-client.md](250-typescript-client.md) |
 | 1.251.0 | argus-remote and the generated Python client: key handling, terminal escapes, checked calls, offline webhook checks | [251-remote-cli.md](251-remote-cli.md) |
 | 1.252.0 | The 2.0 upgrade check: what it reveals, who can see it, recording v1 use | [252-upgrade-check.md](252-upgrade-check.md) |
+| 2.0.0 | Argus 2.0 defaults: features on for everyone, v1 deprecation dates, v2 stable, Helm chart 1.0.0 | [253-argus-2.md](253-argus-2.md) |
 
 How a review is written:
 

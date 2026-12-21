@@ -35,8 +35,8 @@ a v1 route that v2 replaces (`api_keys.v1_used_at`, migration 0079, `ApiKeyRepos
 
 - **Helm values.** Helm passes every value to Argus, so the check can't tell a value an operator chose from a chart
   default. It says so, and the guide tells Helm users to set the values they want kept.
-- **Usage only from keys.** Browser sessions and the official clients aren't counted: the browser app doesn't call
-  replaced routes, and the clients use v2 where it exists. Scripts using a person's session cookie wouldn't be
-  listed.
+- **Usage only from keys.** Browser sessions aren't counted: the browser app doesn't call replaced routes. The
+  official clients authenticate with keys, so their `investigations()` and `cases()` helpers (which still call v1)
+  are counted like any other caller. Scripts using a person's session cookie wouldn't be listed.
 - **Thirty days.** A key used quarterly may not show. The deprecation headers themselves tell such callers, a year
   before the routes go.

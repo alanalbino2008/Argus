@@ -938,7 +938,7 @@ app.include_router(integrity_router)
 app.include_router(csp_router)
 app.include_router(quota_router)
 register_scim_errors(app)
-api_v2.install(app)  # /api/v2 (preview, 1.207.0) with problem-details errors on its paths
+api_v2.install(app)  # /api/v2 (stable from 2.0.0) with problem-details errors on its paths
 
 
 @app.exception_handler(QuotaExceeded)

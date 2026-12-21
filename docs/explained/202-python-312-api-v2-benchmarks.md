@@ -65,7 +65,7 @@ Each v2 response carries `Argus-API-Version: 2`, errors included.
 
 | | |
 |---|---|
-| `GET /api/v2` | What v2 offers, and that it is a preview |
+| `GET /api/v2` | What v2 offers, and whether it is a preview (stable from 2.0.0) |
 | `GET /api/v2/investigations` | Scans, newest first; `limit` (1–200), `cursor`, `status` |
 | `GET /api/v2/cases` | Cases you may see, newest first; `limit`, `cursor` |
 

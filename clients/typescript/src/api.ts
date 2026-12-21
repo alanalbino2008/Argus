@@ -1811,6 +1811,7 @@ export interface Operations {
     response: unknown;
   };
   /** List Cases */
+  /** @deprecated */
   "GET /api/cases": {
     response: unknown;
   };
@@ -3461,6 +3462,7 @@ export interface Operations {
     response: unknown;
   };
   /** List Investigations */
+  /** @deprecated */
   "GET /api/investigations": {
     query?: {
       limit?: number;
@@ -3510,6 +3512,7 @@ export interface Operations {
     response: unknown;
   };
   /** Knowledge Entity */
+  /** @deprecated */
   "GET /api/knowledge/entity": {
     query: {
       type: string;

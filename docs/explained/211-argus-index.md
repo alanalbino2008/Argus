@@ -65,7 +65,7 @@ then reads the top 300 to check phrases and cut the passages.
 
 ## Turning it on
 
-Off by default while Argus 2.0 is in preview: `ARGUS_PAGE_INDEX=true` (Helm: `pageIndex.enabled`). Migration 0062
+On by default from Argus 2.0.0 (off before): `ARGUS_PAGE_INDEX=false` (Helm: `pageIndex.enabled`) turns it off. Migration 0062
 adds two tables, `index_pages` and `index_terms`.
 
 ## Tests

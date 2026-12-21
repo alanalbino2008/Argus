@@ -68,7 +68,7 @@ is one upsert per answer: the first time seen is kept, the last time seen and th
 
 ## Turning it on
 
-Off by default while Argus 2.0 is in preview: `ARGUS_DNS_HISTORY=true` (Helm: `dnsHistory.enabled`). Migration
+On by default from Argus 2.0.0 (off before): `ARGUS_DNS_HISTORY=false` (Helm: `dnsHistory.enabled`) turns it off. Migration
 0061 adds the `dns_history` table. Nothing is sent anywhere new: the history only keeps answers Argus was getting
 anyway.
 

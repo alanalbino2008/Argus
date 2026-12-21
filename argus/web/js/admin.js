@@ -429,7 +429,7 @@ function knowledgeCard(kg) {
   const action = kg.running ? html`<span class="pill">Running</span> <span class="muted small">See Running now.</span>`
     : sc.scans ? html`<button class="btn sm" type="button" data-act="kg-backfill">${sc.left ? `Add ${plural(sc.left, "scan")} and check the rest` : "Check every scan"}</button>` : "";
   return html`<div class="card card-pad" style="margin-bottom:16px"><h2>Knowledge graph</h2>
-    <p class="muted small">One graph per workspace, built from all its scans: what each source found, when, and when it was true. Preview.</p>
+    <p class="muted small">One graph per workspace, built from all its scans: what each source found, when, and when it was true. On by default from Argus 2.0.</p>
     ${kg.enabled ? html`<dl class="kv"><dt>In the graph</dt><dd>${plural(g.entities, "entity", "entities")}, ${plural(g.claims, "claim")}</dd>
       <dt>Completed scans</dt><dd>${plural(sc.scans, "scan")}, ${sc.left ? `${sc.left.toLocaleString()} not in the graph yet` : "all in the graph"}</dd>
       ${outcome ? html`<dt>Last check</dt><dd class="small">${outcome}</dd>` : ""}</dl>
