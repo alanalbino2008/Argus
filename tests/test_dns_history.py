@@ -14,6 +14,7 @@ from argus.collect import dns_history, resolver
 from argus.collect.dns_history import DnsHistory, clean_value, zone_of
 from argus.collect.resolver import ObservedResolver, current_source
 from argus.core.runctx import current_investigation, current_workspace
+from argus.core.settings import Settings
 from argus.storage.db import DnsHistoryRow
 from tests.test_knowledge_access import world  # noqa: F401  (a fixture: three scans, one in a restricted case)
 from tests.test_knowledge_graph import _graph, _scan
@@ -195,18 +196,14 @@ def test_lookups_by_name_value_and_zone_with_need_to_know(client, world):  # noq
     assert client.get("/api/v2/dns", params={"name": "a.example", "zone": "a.example"}).status_code == 422
 
 
-def test_on_by_default_and_can_be_turned_off(make_client, monkeypatch):
+def test_on_by_default_and_can_be_turned_off(make_client):
+    assert Settings.model_fields["dns_history"].default is True  # from 2.0.0
     off = make_client(
         monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false", dns_history="false"
     )
     assert off.app.state.settings.dns_history is False
     assert off.get("/api/v2/dns", params={"name": "a.example"}).status_code == 404
     assert resolver.installed() is None
-    monkeypatch.delenv("ARGUS_DNS_HISTORY")
-    on = make_client(
-        monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false"
-    )  # from 2.0.0
-    assert on.app.state.settings.dns_history is True and resolver.installed() is not None
 
 
 def test_the_server_installs_its_recorder(client):

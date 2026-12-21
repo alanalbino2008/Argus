@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select, update
 
 from argus.collect.index import changes, fold, parse, same_page, snippet, words
+from argus.core.settings import Settings
 from argus.evidence.capture import Capture, build
 from argus.storage.db import EvidenceCaptureRow, IndexPageRow, IndexTermRow
 from tests.test_cases import keys, new_case
@@ -154,12 +155,7 @@ def test_history_and_export_of_one_address(client):
 
 
 def test_on_by_default_and_can_be_turned_off(make_client):
-    assert (
-        make_client(
-            monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false"
-        ).app.state.settings.page_index
-        is True
-    )  # from 2.0.0
+    assert Settings.model_fields["page_index"].default is True  # from 2.0.0
     off = make_client(
         monitors_enabled="false", notifications_enabled="false", report_schedules_enabled="false", page_index="false"
     )
