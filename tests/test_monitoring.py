@@ -88,9 +88,12 @@ def test_viewers_cannot_create_monitors(make_client):
 
 # ------------------------------------------------------------ scheduler end-to-end
 def _wait_for_background(client):
+    """Until scans and what follows them are done: in this process, and as queued jobs (scans on workers, 2.0.0)."""
+    jobs = client.app.state.jobs
+
     async def idle():
-        for _ in range(200):
-            if not server.SCAN_TASKS and not server.BACKGROUND_TASKS:
+        for _ in range(400):
+            if not server.SCAN_TASKS and not server.BACKGROUND_TASKS and not await jobs.active_keys("scan:"):
                 return
             await asyncio.sleep(0.05)
         raise AssertionError("background work did not finish")
