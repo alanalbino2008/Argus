@@ -21,6 +21,7 @@ export async function loadSchedules() {
   if (state.workspace?.role !== "admin") return (schedules = null);
   try {
     [schedules, channels] = await Promise.all([api.get("/api/reports/schedules"), api.get("/api/notifications/channels")]);
+    channels = channels.filter((c) => !["misp", "opencti"].includes(c.type)); // threat-intel connections take no reports
   } catch {
     schedules = null;
   }

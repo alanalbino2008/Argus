@@ -24,11 +24,11 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from argus.notify.channels import INTEGRATIONS, SEVERITY_RANK, TICKETING, ChannelConfigError
+from argus.notify.channels import INTEGRATIONS, INTEL, SEVERITY_RANK, TICKETING, ChannelConfigError
 from argus.notify.render import alert_event
 from argus.notify.signing import new_secret
 from argus.security.crypto import SecretBox, SecretBoxError
-from argus.storage.db import Database, NotificationChannelRow, NotificationDeliveryRow, WorkspaceRow
+from argus.storage.db import Database, IntelMatchRow, NotificationChannelRow, NotificationDeliveryRow, WorkspaceRow
 
 ROTATION_OVERLAP = timedelta(hours=24)
 RETENTION = timedelta(days=30)
@@ -142,7 +142,9 @@ async def enqueue_event(session: AsyncSession, workspace_id: str, event: dict[st
     channels = (
         await session.scalars(
             select(NotificationChannelRow).where(
-                NotificationChannelRow.workspace_id == workspace_id, NotificationChannelRow.enabled.is_(True)
+                NotificationChannelRow.workspace_id == workspace_id,
+                NotificationChannelRow.enabled.is_(True),
+                NotificationChannelRow.type.not_in(INTEL),  # threat-intel connections take no alerts
             )
         )
     ).all()
@@ -167,6 +169,7 @@ async def enqueue_to_channels(
                 NotificationChannelRow.id.in_(channel_ids),
                 NotificationChannelRow.workspace_id == workspace_id,
                 NotificationChannelRow.enabled.is_(True),
+                NotificationChannelRow.type.not_in(INTEL),
             )
         )
     ).all()
@@ -326,8 +329,17 @@ class NotificationRepository:
             if row is None:
                 return False
             await s.execute(delete(NotificationDeliveryRow).where(NotificationDeliveryRow.channel_id == channel_id))
+            await s.execute(delete(IntelMatchRow).where(IntelMatchRow.channel_id == channel_id))
             await s.delete(row)
             return True
+
+    async def intel_connections(self, *, workspace_id: str) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """1.247.0: the workspace's enabled MISP and OpenCTI connections, with their opened secrets."""
+        async with self.db.session() as s:
+            rows = (await s.scalars(select(NotificationChannelRow).where(
+                NotificationChannelRow.workspace_id == workspace_id, NotificationChannelRow.enabled.is_(True),
+                NotificationChannelRow.type.in_(INTEL)).order_by(NotificationChannelRow.name))).all()  # fmt: skip
+            return [(_channel(row), self.open_secrets(row)) for row in rows]
 
     async def sync_channels(self) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         """1.246.0: every enabled ticketing channel with status sync on, with its settings (server-side only)."""

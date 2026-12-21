@@ -41,6 +41,7 @@ from argus.storage.db import (
     CaseScanRow,
     EntityRow,
     EvidenceCaptureRow,
+    IntelMatchRow,
     InvestigationRow,
     KnowledgeClaimRow,
     KnowledgeEntityRow,
@@ -449,6 +450,8 @@ class Finder:
             if removed:
                 await s.execute(delete(RelationRow).where(RelationRow.investigation_id == scan_id, or_(
                     RelationRow.source_id.in_(removed), RelationRow.target_id.in_(removed))))  # fmt: skip
+                await s.execute(delete(IntelMatchRow).where(IntelMatchRow.investigation_id == scan_id,
+                                                            IntelMatchRow.entity_id.in_(removed)))  # fmt: skip
         if removed:
             cache = getattr(self.app.state.repo, "_graph_cache", None)
             if isinstance(cache, dict):

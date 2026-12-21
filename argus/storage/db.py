@@ -1267,6 +1267,25 @@ class EntityAnnotationRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class IntelMatchRow(Base):
+    """An entity of a scan that a threat-intelligence platform (MISP, OpenCTI) already knows (1.247.0): what the
+    platform said about it, and when Argus reported its sighting back. One row per scan, connection and entity;
+    it goes with the scan, the connection, or the entity (personal-data erasure)."""
+
+    __tablename__ = "intel_matches"
+    __table_args__ = (Index("ux_intel_matches", "investigation_id", "channel_id", "entity_id", unique=True),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(32), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    investigation_id: Mapped[str] = mapped_column(String(64), ForeignKey("investigations.id", ondelete="CASCADE"))
+    channel_id: Mapped[str] = mapped_column(String(32), ForeignKey("notification_channels.id", ondelete="CASCADE"))
+    entity_id: Mapped[str] = mapped_column(String(64))
+    data: Mapped[dict[str, Any]] = mapped_column(EncryptedJSON(label="intel_matches.data"))  # value, type, hits
+    found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sighted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class AuditStreamRow(Base):
     """Forwarding of the audit log to a SIEM destination, with a checkpoint (Phase 92)."""
 

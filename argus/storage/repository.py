@@ -24,7 +24,15 @@ from argus.core.graph import IntelligenceGraph
 from argus.core.models import Entity, Investigation, InvestigationStatus, Relation
 from argus.observability import metrics
 from argus.security import vault
-from argus.storage.db import Database, DnsHistoryRow, EntityRow, InvestigationRow, RelationRow, SearchCostRow
+from argus.storage.db import (
+    Database,
+    DnsHistoryRow,
+    EntityRow,
+    IntelMatchRow,
+    InvestigationRow,
+    RelationRow,
+    SearchCostRow,
+)
 
 logger = logging.getLogger("argus.storage")
 
@@ -156,6 +164,7 @@ class InvestigationRepository:
 
             await KnowledgeGraph.forget_in(s, investigation_id)
             await s.execute(delete(DnsHistoryRow).where(DnsHistoryRow.investigation_id == investigation_id))
+            await s.execute(delete(IntelMatchRow).where(IntelMatchRow.investigation_id == investigation_id))
             await s.execute(delete(RelationRow).where(RelationRow.investigation_id == investigation_id))
             await s.execute(delete(EntityRow).where(EntityRow.investigation_id == investigation_id))
             result = await s.execute(delete(InvestigationRow).where(InvestigationRow.id == investigation_id))

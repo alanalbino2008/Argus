@@ -549,6 +549,12 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**MISP and OpenCTI (1.247.0).** Migration 0076 adds `intel_matches`; it runs at start-up like the others. MISP and
+OpenCTI connections are added by workspace administrators and need `ARGUS_ENCRYPTION_KEY` (their keys are sealed
+like every integration's). A MISP or OpenCTI inside your network needs its host in
+`ARGUS_INTEGRATION_ALLOWED_HOSTS`. The MISP key's user needs to search attributes, add events and add sightings;
+the OpenCTI token needs read access. Nothing reaches either platform until someone looks a case up or sends it.
+
 **Elastic and two-way tickets (1.246.0).** No migration. Elastic destinations need an API key with the
 `create_doc` privilege on their index (and `auto_configure` if the data stream doesn't exist yet); an Elasticsearch
 inside your network needs its host in `ARGUS_INTEGRATION_ALLOWED_HOSTS`, like the other integrations. **Sync status

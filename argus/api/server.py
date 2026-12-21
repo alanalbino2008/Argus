@@ -100,6 +100,7 @@ from argus.api.fingerprint_watch_routes import router as fingerprint_watch_route
 from argus.api.import_routes import router as import_router
 from argus.api.inspect_routes import router as inspect_router
 from argus.api.integrity_routes import router as integrity_router
+from argus.api.intel_routes import router as intel_router
 from argus.api.knowledge_routes import router as knowledge_router
 from argus.api.legal_routes import router as legal_router
 from argus.api.map_routes import router as map_router
@@ -424,6 +425,9 @@ async def lifespan(app: FastAPI):
     app.state.subjects = SubjectRepository(db)
     app.state.saved_queries = SavedQueryRepository(db)
     app.state.annotations = AnnotationRepository(db)
+    from argus.storage.intel_repo import IntelMatchRepository
+
+    app.state.intel_matches = IntelMatchRepository(db)  # 1.247.0: what MISP and OpenCTI knew
     app.state.fingerprint_watches = FingerprintWatchRepository(db)
     app.state.brand_watches = BrandWatchRepository(db)
     app.state.report_signer = None  # loaded on first use (settings or the sealed key in the database)
@@ -957,6 +961,7 @@ app.include_router(playbook_router)
 app.include_router(planner_router)
 app.include_router(review_router)
 app.include_router(case_access_router)
+app.include_router(intel_router)
 app.include_router(privacy_router)
 app.include_router(subject_router)
 app.include_router(import_router)

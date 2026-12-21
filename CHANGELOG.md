@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.247.0] — MISP and OpenCTI
+
+### Added
+- **MISP** and **OpenCTI** connections (destination types `misp`, `opencti`). They take no alerts or reports;
+  *Check connection* asks for the platform's version.
+- **Look up** a case's indicators (domains, host names, IP addresses, URLs, email addresses, AS numbers, CVEs,
+  certificate fingerprints) in every connection: `POST /api/investigation/{id}/intel/lookup`. Only exact matches
+  count; they are kept with the case (`GET /api/investigation/{id}/intel`) and tag their entities `misp` or
+  `opencti` across the workspace.
+- **Report sightings back** (MISP, per connection): one sighting from source `Argus` per matched attribute and case.
+- **Send to MISP**: `POST /api/investigation/{id}/intel/{channel id}/push` makes one unpublished `tlp:amber` event
+  with the connection's distribution (default: your organisation only) and `to_ids` off; sending again adds only
+  new indicators.
+- A *Threat intelligence* card on the case overview.
+- Migration 0076 (`intel_matches`, encrypted; deleted with the scan, the connection, or the erased entity).
+- Security review: `docs/security-reviews/247-misp-and-opencti.md`.
+
 ## [1.246.0] — Elastic and two-way tickets
 
 ### Added

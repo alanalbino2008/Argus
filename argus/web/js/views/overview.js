@@ -14,6 +14,7 @@ let actions;
 let recent = null;
 let checklist; // undefined = not loaded, null = nothing to show
 let rating = { key: null, data: null };
+let intel = { id: null, data: null, busy: false }; // 1.247.0: MISP and OpenCTI
 
 function loadRating(inv) {
   // Recalculate when another investigation opens or this one finishes (paths are final then).
@@ -37,6 +38,8 @@ export function initOverview(el, appActions) {
     else if (act === "hideChecklist") { hideChecklist(); checklist = null; render(); }
     else if (act === "checklist") runChecklistStep(btn.dataset.act);
     else if (act === "open") actions.open(btn.dataset.id);
+    else if (act === "intelLookup") intelLookup();
+    else if (act === "intelPush") intelPush(btn.dataset.id, btn.dataset.name);
     else if (actions[act]) actions[act](btn.dataset);
   });
   render();
@@ -176,6 +179,76 @@ function lookalikePanel() {
   </div>`;
 }
 
+// ------------------------------------------------------------------ MISP and OpenCTI (1.247.0)
+function loadIntel(inv) {
+  if (intel.id === inv.id || isRunning()) return;
+  intel = { id: inv.id, data: null, busy: false };
+  api.get(`/api/investigation/${encodeURIComponent(inv.id)}/intel`)
+    .then((data) => { if (intel.id === inv.id) { intel.data = data; render(); } })
+    .catch(() => {});
+}
+
+async function intelLookup() {
+  const id = intel.id;
+  if (!id || intel.busy) return;
+  intel.busy = true;
+  render();
+  try {
+    const result = await api.post(`/api/investigation/${encodeURIComponent(id)}/intel/lookup`, {});
+    if (intel.id !== id) return;
+    intel.data = { ...intel.data, matches: result.matches };
+    const failed = result.results.filter((r) => !r.ok);
+    const matched = result.results.reduce((n, r) => n + (r.matched || 0), 0);
+    actions.toast(failed.length ? `${failed[0].name}: ${failed[0].error}` : `${plural(result.checked, "indicator")} checked · ${matched} known`, failed.length ? "error" : "success", failed.length ? 7000 : 3000);
+  } catch (err) {
+    actions.toast(`Lookup failed: ${err.message}`, "error", 6000);
+  } finally {
+    intel.busy = false;
+    render();
+  }
+}
+
+async function intelPush(channelId, name) {
+  const id = intel.id;
+  if (!id || intel.busy) return;
+  intel.busy = true;
+  render();
+  try {
+    const result = await api.post(`/api/investigation/${encodeURIComponent(id)}/intel/${encodeURIComponent(channelId)}/push`, {});
+    actions.toast(`${name}: ${result.reference}`, "success", 5000);
+  } catch (err) {
+    actions.toast(`Couldn't send to ${name}: ${err.message}`, "error", 7000);
+  } finally {
+    intel.busy = false;
+    render();
+  }
+}
+
+function intelPanel(inv) {
+  loadIntel(inv);
+  const data = intel.id === inv.id ? intel.data : null;
+  if (!data?.connections?.length) return "";
+  const names = Object.fromEntries(data.connections.map((c) => [c.id, c.name]));
+  const canAct = state.workspace?.role !== "viewer";
+  const matches = data.matches || [];
+  return html`<div class="card card-pad" style="margin-top:16px">
+    <div class="card-head"><div><h2>Threat intelligence</h2>
+      <p class="muted small">What ${data.connections.map((c) => c.name).join(" and ")} already ${data.connections.length > 1 ? "know" : "knows"} about this case's indicators.</p></div>
+      ${canAct ? html`<div class="hero-actions">
+        <button class="btn sm" data-action="intelLookup" ${intel.busy ? "disabled" : ""}>${ico("search")}Look up</button>
+        ${data.connections.filter((c) => c.can_send).map((c) => html`<button class="btn sm" data-action="intelPush" data-id="${c.id}" data-name="${c.name}" ${intel.busy ? "disabled" : ""} title="One unpublished event, TLP:AMBER, shared with ${(c.sharing || "").toLowerCase()}">${ico("external")}Send to ${c.name}</button>`)}
+      </div>` : ""}</div>
+    ${matches.length ? html`<table class="table"><thead><tr><th>Indicator</th><th>Known to</th><th>What it says</th><th>Tags</th></tr></thead><tbody>
+      ${matches.slice(0, 25).map((m) => html`<tr>
+        <td class="mono">${m.value}<div class="muted small">${m.entity_type.replace(/_/g, " ")}</div></td>
+        <td>${names[m.channel_id] || "removed connection"}${m.sighted_at ? html`<div class="muted small">sighting reported</div>` : ""}</td>
+        <td>${m.hits.map((h) => html`<div>${h.link ? html`<a href="${h.link}" target="_blank" rel="noopener noreferrer">${h.title}</a>` : h.title}${h.detail ? html` <span class="muted small">${h.detail}</span>` : ""}</div>`)}</td>
+        <td>${[...new Set(m.hits.flatMap((h) => h.tags))].slice(0, 6).map((t) => html`<span class="pill">${t}</span> `)}</td>
+      </tr>`)}</tbody></table>${matches.length > 25 ? html`<p class="muted small">and ${matches.length - 25} more</p>` : ""}`
+      : html`<p class="muted small">${canAct ? "Nothing known yet — or not looked up. Press Look up to check." : "Nothing known yet."}</p>`}
+  </div>`;
+}
+
 const EVIDENCE_LABEL = {
   analytics: "Same analytics ID",
   certificate_org: "Same certificate organisation",
@@ -256,6 +329,7 @@ function dashboard(inv) {
     </div>
     ${relatedPanel()}
     ${lookalikePanel()}
+    ${intelPanel(inv)}
   </div>`;
 }
 

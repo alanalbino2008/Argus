@@ -147,7 +147,8 @@ class ScriptedTransport(Transport):
         super().__init__(Settings(instance_id="test"))
         self.script, self.calls = list(script), []
 
-    async def request(self, method, url, *, body=None, headers=None, content_type="application/json", read=False):
+    async def request(self, method, url, *, body=None, headers=None, content_type="application/json", read=False,
+                      **options):  # fmt: skip
         self.calls.append({"method": method, "url": url, "body": body, "headers": headers or {}})
         expected_method, fragment, reply = self.script.pop(0)
         assert method == expected_method and fragment in url, (method, url)

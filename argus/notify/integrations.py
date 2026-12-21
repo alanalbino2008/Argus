@@ -399,4 +399,41 @@ async def elastic(transport: Transport, secrets: dict[str, Any], event: dict[str
     })  # fmt: skip
 
 
-SENDERS = {"jira": jira, "servicenow": servicenow, "splunk": splunk, "sentinel": sentinel, "elastic": elastic}
+# ---------------------------------------------------------------------------- MISP / OpenCTI (1.247.0)
+# Threat-intelligence connections take no events; a delivery to one is only ever its connection test.
+async def misp(transport: Transport, secrets: dict[str, Any], event: dict[str, Any]) -> Result:
+    if event["type"] != "notification.test":
+        return Result(True, reference="Not used for events")
+    reply = await transport.request("GET", f"{secrets['url']}/servers/getVersion", read=True,
+                                    headers={"Authorization": secrets["api_key"], "Accept": "application/json"})  # fmt: skip
+    result = _outcome(secrets["host"], reply, {401: "check the API key", 403: "check the API key"})
+    if not result.ok or not isinstance(reply, Reply):
+        return result
+    version = _clean((reply.data or {}).get("version") or "", 20) if isinstance(reply.data, dict) else ""
+    if not version:
+        return Result(False, False, status_code=reply.status, error=f"{secrets['host']} didn't answer like MISP")
+    return Result(True, status_code=reply.status, reference=f"Connected to MISP {version}")
+
+
+async def opencti(transport: Transport, secrets: dict[str, Any], event: dict[str, Any]) -> Result:
+    if event["type"] != "notification.test":
+        return Result(True, reference="Not used for events")
+    reply = await transport.request(
+        "POST", f"{secrets['url']}/graphql", body=_body({"query": "query ArgusCheck { about { version } }"}),
+        headers={"Authorization": f"Bearer {secrets['api_token']}", "Accept": "application/json"}, read=True,
+    )  # fmt: skip
+    result = _outcome(secrets["host"], reply, {401: "check the API token", 403: "check the API token"})
+    if not result.ok or not isinstance(reply, Reply):
+        return result
+    data = reply.data if isinstance(reply.data, dict) else {}
+    about = (data.get("data") or {}).get("about") if isinstance(data.get("data"), dict) else None
+    version = _clean(about.get("version") or "", 20) if isinstance(about, dict) else ""
+    if not version:
+        errors = data.get("errors")
+        hint = "check the API token" if errors else "didn't answer like OpenCTI"
+        return Result(False, False, status_code=reply.status, error=f"{secrets['host']}: {hint}")
+    return Result(True, status_code=reply.status, reference=f"Connected to OpenCTI {version}")
+
+
+SENDERS = {"jira": jira, "servicenow": servicenow, "splunk": splunk, "sentinel": sentinel, "elastic": elastic,
+           "misp": misp, "opencti": opencti}  # fmt: skip

@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from argus.api.deps import WorkspaceContext, audit, in_workspace
 from argus.notify import render
-from argus.notify.channels import INTEGRATIONS, SEVERITIES, TICKETING, TYPES, ChannelConfigError, validate
+from argus.notify.channels import INTEGRATIONS, INTEL, SEVERITIES, TICKETING, TYPES, ChannelConfigError, validate
 from argus.security.auth import Role
 from argus.storage.notification_repo import NotificationRepository
 
@@ -25,7 +25,9 @@ router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 ADMIN = Depends(in_workspace(Role.ADMIN))
 VIEWER = Depends(in_workspace(Role.VIEWER))
 
-ChannelType = Literal["slack", "teams", "webhook", "email", "jira", "servicenow", "splunk", "sentinel", "elastic"]
+ChannelType = Literal[
+    "slack", "teams", "webhook", "email", "jira", "servicenow", "splunk", "sentinel", "elastic", "misp", "opencti"
+]
 Severity = Literal["low", "medium", "high", "critical"]
 
 
@@ -64,7 +66,18 @@ class Destination(BaseModel):
     client_id: str | None = Field(default=None, max_length=64)
     client_secret: str | None = Field(default=None, max_length=1024)
     # Elastic
-    api_key: str | None = Field(default=None, max_length=1024, description="Elasticsearch API key (encoded form)")
+    api_key: str | None = Field(
+        default=None, max_length=1024, description="Elasticsearch API key (encoded form), or MISP automation key"
+    )
+    distribution: int | None = Field(
+        default=None,
+        ge=0,
+        le=3,
+        description="MISP: who events from Argus are shared with (0 your organisation only … 3 all communities)",
+    )
+    report_sightings: bool | None = Field(
+        default=None, description="MISP: report a sighting of each matched attribute, once per case"
+    )
 
 
 class CreateChannelRequest(BaseModel):
@@ -119,6 +132,7 @@ async def capabilities(request: Request, _: WorkspaceContext = VIEWER):
         "public_url": bool(settings.public_url),
         "integrations": [t for t in INTEGRATIONS if secure_storage],
         "ticketing": list(TICKETING),
+        "intel": list(INTEL),  # 1.247.0: MISP and OpenCTI take no alerts or reports
         "private_hosts_allowed": len(settings.integration_allowed_hosts),
     }
 

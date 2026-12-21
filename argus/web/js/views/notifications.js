@@ -70,8 +70,25 @@ const TYPES = {
       ["index", "Index or data stream", { placeholder: "logs-argus.events-default", optional: true }],
     ],
   },
+  misp: {
+    label: "MISP", sub: "Look up and share indicators", url: "MISP address", placeholder: "https://misp.company.com",
+    hint: "Takes no alerts. In a case, look its indicators up in MISP, report sightings back, and send the case to MISP as an unpublished event.",
+    fields: [
+      ["api_key", "Automation key", { secret: true, hint: "MISP → My profile → Auth keys. A user who can search, add events and add sightings is enough." }],
+      ["distribution", "Share events from Argus with", { select: [["0", "Your organisation only"], ["1", "This community only"], ["2", "Connected communities"], ["3", "All communities"]] }],
+      ["report_sightings", "Report sightings back", { checkbox: true, hint: "Each MISP attribute a case also finds gets one sighting from source Argus." }],
+    ],
+  },
+  opencti: {
+    label: "OpenCTI", sub: "Look up observables", url: "OpenCTI address", placeholder: "https://opencti.company.com",
+    hint: "Takes no alerts. In a case, look its indicators up in OpenCTI. OpenCTI takes cases from Argus through the TAXII feed.",
+    fields: [
+      ["api_token", "API token", { secret: true, hint: "OpenCTI → Profile → API access. Read access is enough." }],
+    ],
+  },
 };
 const TICKETING = new Set(["jira", "servicenow"]);
+const INTEL = new Set(["misp", "opencti"]);
 
 let data = null; // { caps, channels, deliveries }
 let chosen = "slack";
@@ -97,7 +114,8 @@ export async function loadNotifications() {
 function destination(c) {
   if (c.type === "email") return (c.recipients || []).join(", ");
   const extra = { jira: c.project_key && `project ${c.project_key} · ${c.issue_type}`, servicenow: c.username && `as ${c.username}`,
-    splunk: c.index && `index ${c.index}`, sentinel: c.stream, elastic: c.index }[c.type];
+    splunk: c.index && `index ${c.index}`, sentinel: c.stream, elastic: c.index,
+    misp: c.sharing && `shared with ${c.sharing.toLowerCase()}${c.report_sightings ? " · sightings reported" : ""}` }[c.type];
   const sync = TICKETING.has(c.type) && c.sync_status ? " · status synced" : "";
   return (extra ? `${c.destination} · ${extra}` : c.destination) + sync;
 }
@@ -135,7 +153,7 @@ export function notificationsCard() {
           <td>${severityPill(c.min_severity)}<span class="muted small"> and above</span></td>
           <td>${healthPill(c)}${c.last_success_at ? html`<div class="muted small">last sent ${timeAgo(c.last_success_at)}</div>` : ""}</td>
           <td class="actions">
-            <button class="btn sm" data-act="n-test" data-id="${c.id}">Send test</button>
+            <button class="btn sm" data-act="n-test" data-id="${c.id}">${INTEL.has(c.type) ? "Check connection" : "Send test"}</button>
             <button class="btn sm ghost" data-act="n-toggle" data-id="${c.id}" data-enabled="${c.enabled}">${c.enabled ? "Pause" : "Resume"}</button>
             ${c.type === "webhook" ? html`<button class="btn sm ghost" data-act="n-rotate" data-id="${c.id}" title="New signing secret; the old one keeps working for 24 hours">Rotate secret</button>` : ""}
             <button class="btn sm ghost icon" data-act="n-delete" data-id="${c.id}" title="Remove" aria-label="Remove ${c.name}">${ico("trash")}</button>
@@ -167,13 +185,17 @@ function renderTypes() {
     <button type="button" class="channel-type" role="radio" aria-checked="${key === chosen}" data-type="${key}" ${allowed.has(key) ? "" : html`disabled title="${key === "email" ? "Email isn't configured on this server" : "Needs ARGUS_ENCRYPTION_KEY on the server"}"`}>
       <b>${t.label}</b><small>${t.sub}</small></button>`)}`);
   const t = TYPES[chosen];
-  setHTML($("#channel-extra"), html`${(t.fields || []).map(([key, label, o]) => o.checkbox ? html`<div class="field">
+  setHTML($("#channel-extra"), html`${(t.fields || []).map(([key, label, o]) => o.select ? html`<div class="field">
+    <label class="label" for="ch-${key}">${label}</label>
+    <select id="ch-${key}" data-key="${key}" class="select">${o.select.map(([value, text]) => html`<option value="${value}">${text}</option>`)}</select>
+    ${o.hint ? html`<div class="hint">${o.hint}</div>` : ""}</div>` : o.checkbox ? html`<div class="field">
     <label class="small"><input id="ch-${key}" data-key="${key}" type="checkbox"> ${label}</label>
     ${o.hint ? html`<div class="hint">${o.hint}</div>` : ""}</div>` : html`<div class="field">
     <label class="label" for="ch-${key}">${label}${o.optional ? html` <span class="muted small">optional</span>` : ""}</label>
     <input id="ch-${key}" data-key="${key}" class="input ${o.secret ? "mono" : ""}" type="${o.secret ? "password" : "text"}" autocomplete="${o.secret ? "new-password" : "off"}" spellcheck="false" placeholder="${o.placeholder || ""}">
     ${o.hint ? html`<div class="hint">${o.hint}</div>` : ""}</div>`)}`);
   $("#channel-severity-label").textContent = TICKETING.has(chosen) ? "Open a ticket for alerts of at least" : "Send alerts of at least";
+  $("#channel-severity-field").hidden = INTEL.has(chosen);
   $("#channel-url-field").hidden = chosen === "email";
   $("#channel-recipients-field").hidden = chosen !== "email";
   $("#channel-url-label").textContent = t.url;
@@ -240,6 +262,10 @@ export function initNotifications(refresh) {
     for (const [key, label, o] of TYPES[chosen].fields || []) {
       if (o.checkbox) {
         dest[key] = $(`#ch-${key}`).checked;
+        continue;
+      }
+      if (o.select) {
+        dest[key] = Number($(`#ch-${key}`).value);
         continue;
       }
       const value = $(`#ch-${key}`).value.trim();

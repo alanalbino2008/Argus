@@ -12,6 +12,7 @@ changes.
 | 1.244.0 | SAML 2.0 single sign-on (signatures, replay, wrapping, login CSRF, XML parsing) | [244-saml-single-sign-on.md](244-saml-single-sign-on.md) |
 | 1.245.0 | Plugin SDK: manifests, egress guard, process sandbox, health probes | [245-plugin-sdk.md](245-plugin-sdk.md) |
 | 1.246.0 | Elastic channel and two-way Jira/ServiceNow tickets (sync scope, injection, loops) | [246-elastic-and-two-way-tickets.md](246-elastic-and-two-way-tickets.md) |
+| 1.247.0 | MISP and OpenCTI connections: lookups, sightings, sending cases to MISP | [247-misp-and-opencti.md](247-misp-and-opencti.md) |
 
 How a review is written:
 

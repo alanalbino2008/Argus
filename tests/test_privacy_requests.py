@@ -216,6 +216,24 @@ def test_erasure_deletes_what_is_about_them_and_keeps_holds_and_restricted_cases
     assert kept_hold == {world["held_note"]["id"], "inv_held"}
     assert [x["id"] for x in plan["kept"]["restricted"]] == [world["secret_subject"]["id"]]
 
+    async def remember_platform_matches() -> list[str]:  # 1.247.0: what MISP knew about entities of inv_mention
+        from datetime import UTC, datetime
+
+        from argus.storage.db import NotificationChannelRow
+
+        now = datetime.now(UTC)
+        async with client.app.state.db.session() as s, s.begin():
+            s.add(NotificationChannelRow(id="chn_misp", workspace_id="ws_default", name="MISP", type="misp",
+                                         enabled=True, min_severity="high", config={}, created_at=now, updated_at=now))  # fmt: skip
+        graph = await client.app.state.repo.load_graph("inv_mention")
+        found = [{"entity_id": e.id, "entity_type": e.type.value, "value": e.value, "hits": []}
+                 for e in graph.get_all_entities() if e.type.value in ("email", "domain")]  # fmt: skip
+        await client.app.state.intel_matches.record(workspace_id="ws_default", investigation_id="inv_mention",
+                                                    channel_id="chn_misp", found=found, now=now)  # fmt: skip
+        return sorted(f["entity_type"] for f in found)
+
+    assert client.portal.call(remember_platform_matches) == ["domain", "email"]
+
     client.put("/api/approval-policy", json={"actions": ["privacy.erase"]}, headers=ada)
     pending = client.post(f"{url}/erase", headers=ada)
     assert pending.status_code == 202, pending.text
@@ -246,6 +264,12 @@ def test_erasure_deletes_what_is_about_them_and_keeps_holds_and_restricted_cases
 
     mention, kept, found = client.portal.call(check)
     assert "email" not in mention and "domain" in mention  # cut out of the other scan, the rest stays
+
+    async def platform_matches() -> list[str]:
+        return [m["entity_type"] for m in await app.state.intel_matches.list(workspace_id="ws_default",
+                                                                             investigation_id="inv_mention")]  # fmt: skip
+
+    assert client.portal.call(platform_matches) == ["domain"]  # what MISP said about her email goes with it
     assert "email" in kept  # the held case's scan is untouched
     assert len(found) == 1 and {c["investigation_id"] for c in found[0]["claims"]} == {"inv_held"}
 

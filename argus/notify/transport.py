@@ -127,8 +127,11 @@ class Transport:
         headers: dict[str, str] | None = None,
         content_type: str = "application/json",
         read: bool = False,
+        max_body: int = MAX_BODY,
     ) -> Reply | Result:
-        """One guarded request. Returns a :class:`Reply`, or a :class:`Result` if it never got an answer."""
+        """One guarded request. Returns a :class:`Reply`, or a :class:`Result` if it never got an answer.
+
+        With ``read``, a JSON answer of at most ``max_body`` bytes is parsed into ``Reply.data`` (else it is None)."""
         host = urlsplit(url).hostname or "?"
         all_headers = {**({"Content-Type": content_type} if body is not None else {}), **(headers or {})}
         try:
@@ -137,8 +140,8 @@ class Transport:
             async with self._http().request(method, url, data=body, headers=all_headers, allow_redirects=False) as resp:
                 data = None
                 if read and "json" in (resp.headers.get("Content-Type") or ""):
-                    raw = await resp.content.read(MAX_BODY + 1)
-                    if len(raw) <= MAX_BODY:
+                    raw = await resp.content.read(max_body + 1)
+                    if len(raw) <= max_body:
                         try:
                             data = json.loads(raw)
                         except ValueError:

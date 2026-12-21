@@ -30,9 +30,14 @@ from urllib.parse import urlsplit
 
 from argus.security.network import BlockedDestinationError, assert_allowed_host
 
-TYPES = ("slack", "teams", "webhook", "email", "jira", "servicenow", "splunk", "sentinel", "elastic")
-INTEGRATIONS = ("jira", "servicenow", "splunk", "sentinel", "elastic")
+TYPES = ("slack", "teams", "webhook", "email", "jira", "servicenow", "splunk", "sentinel", "elastic", "misp", "opencti")
+INTEGRATIONS = ("jira", "servicenow", "splunk", "sentinel", "elastic", "misp", "opencti")
 TICKETING = ("jira", "servicenow")  # create tickets for alerts; scheduled reports are not tickets
+# 1.247.0: threat-intelligence platforms. They are connections a case looks things up in and sends indicators to,
+# never destinations for alerts or reports (the outbox skips them; only their connection test is delivered).
+INTEL = ("misp", "opencti")
+MISP_DISTRIBUTIONS = {0: "Your organisation only", 1: "This community only", 2: "Connected communities",
+                      3: "All communities"}  # fmt: skip
 SEVERITIES = ("low", "medium", "high", "critical")
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 MAX_RECIPIENTS = 20
@@ -140,6 +145,13 @@ def _sync(config: dict[str, Any], current: dict[str, Any] | None) -> bool:
     return bool((current or {}).get("sync_status"))
 
 
+def _flag(config: dict[str, Any], current: dict[str, Any] | None, key: str) -> bool:
+    """A yes/no setting: as given, else as it was."""
+    if key in config:
+        return bool(config[key])
+    return bool((current or {}).get(key))
+
+
 def _base_url(config: dict[str, Any], *, allow_private: bool) -> tuple[str, str]:
     url, host = _check_url(str(config.get("url") or ""), allow_private=allow_private)
     parts = urlsplit(url)
@@ -226,6 +238,25 @@ def _integration(
         api_key = _secret(config, "api_key", "API key", url, current)
         public = {"destination": url, "host": host, "index": index}
         return public, {**public, "url": url, "api_key": api_key}
+    if channel_type == "misp":
+        _reachable(host, allow_private=allow_private, private_ok=private_ok, what="MISP")
+        try:
+            distribution = int(config.get("distribution", (current or {}).get("distribution", 0)))
+        except (TypeError, ValueError):
+            distribution = -1
+        if distribution not in MISP_DISTRIBUTIONS:
+            raise ChannelConfigError("Choose who MISP events from Argus are shared with (distribution 0 to 3)")
+        api_key = _secret(config, "api_key", "API key", url, current)
+        public = {"destination": url, "host": host, "distribution": distribution,
+                  "sharing": MISP_DISTRIBUTIONS[distribution],
+                  "report_sightings": _flag(config, current, "report_sightings")}  # fmt: skip
+        return public, {**public, "url": url, "api_key": api_key}
+    if channel_type == "opencti":
+        _reachable(host, allow_private=allow_private, private_ok=private_ok, what="OpenCTI")
+        url = url.removesuffix("/graphql")
+        api_token = _secret(config, "api_token", "API token", url, current)
+        public = {"destination": url, "host": host}
+        return public, {**public, "url": url, "api_token": api_token}
     raise ChannelConfigError(f"Unknown channel type {channel_type!r}")
 
 

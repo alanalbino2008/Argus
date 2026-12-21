@@ -663,6 +663,42 @@ Argus event under `argus`.
 Create an API key with only the `create_doc` privilege on that index or data stream (and `auto_configure` if
 the data stream doesn't exist yet), and paste its encoded value. Elastic can also be an audit stream target.
 
+### MISP and OpenCTI (threat-intelligence connections)
+
+MISP and OpenCTI connections take **no alerts or reports**. A case uses them instead (case overview →
+*Threat intelligence*):
+
+* **Look up** (`POST /api/investigation/{id}/intel/lookup`, analyst): the case's domains, host names, IP addresses,
+  URLs, email addresses, AS numbers, CVEs and certificate fingerprints (at most 1,000) are searched for in every
+  connection, or only the ones named in `{"channel_ids": [...]}`. A hit counts only when the platform's value equals
+  the indicator exactly. Matches are kept with the case (`GET /api/investigation/{id}/intel`), and the entity is
+  tagged `misp` or `opencti` across the workspace, so AQL, hunts and the TAXII feed can use it. A failed lookup
+  leaves what was known before.
+* **Report sightings back** (MISP, `"report_sightings": true`): each matched MISP attribute gets one sighting from
+  source `Argus` (`POST /sightings/add/<attribute uuid>`), once per case.
+* **Send to MISP** (`POST /api/investigation/{id}/intel/{channel id}/push`, analyst): the case's indicators become
+  one **unpublished** MISP event tagged `tlp:amber`, shared as the connection's `distribution` says (0 your
+  organisation only, the default, … 3 all communities), with `to_ids` off on every attribute. The event has a fixed
+  UUID per case and connection, so sending again adds only indicators the event doesn't have yet. Publishing is
+  left to your MISP workflow.
+
+OpenCTI takes cases from Argus through the TAXII 2.1 feed above, which it ingests natively.
+
+```json
+{"name": "SOC MISP", "type": "misp",
+ "destination": {"url": "https://misp.acme.example", "api_key": "…", "distribution": 0, "report_sightings": true}}
+```
+
+```json
+{"name": "OpenCTI", "type": "opencti",
+ "destination": {"url": "https://opencti.acme.example", "api_token": "…"}}
+```
+
+* **MISP**: an automation key (*My profile → Auth keys*) of a user who can search attributes, add events and add
+  sightings. *Check connection* asks `/servers/getVersion`.
+* **OpenCTI**: an API token (*Profile → API access*) of a user with read access. *Check connection* asks for the
+  platform version over GraphQL.
+
 ### Self-hosted systems on private networks
 
 Argus will not send requests to private, loopback or link-local addresses, whoever asks. This
