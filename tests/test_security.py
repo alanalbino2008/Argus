@@ -1,5 +1,7 @@
 """Platform security: authentication, RBAC, audit chain, headers, rate limits, scope."""
 
+import asyncio
+
 import pytest
 from sqlalchemy import update
 from starlette.websockets import WebSocketDisconnect
@@ -144,8 +146,20 @@ def test_scan_rate_limit_per_key(make_client, monkeypatch):
 
 def test_concurrent_scan_cap(make_client, monkeypatch):
     client = make_client(max_concurrent_scans=1)
-    monkeypatch.setattr(server, "_run_scan", _noop_scan([]))
+    release = asyncio.Event()
+
+    async def held(engine, recorder):  # a scan that runs until the test lets it finish
+        await release.wait()
+
+    monkeypatch.setattr(server, "_run_scan", held)
     assert client.post("/api/scan", json=SCAN).status_code == 200
+    assert client.post("/api/scan", json=SCAN).status_code == 429
+    client.portal.call(release.set)
+
+
+def test_a_scan_waiting_for_a_worker_counts_towards_the_cap(make_client):
+    client = make_client(max_concurrent_scans=1, role="api")  # scans on workers, and no worker here
+    assert client.post("/api/scan", json=SCAN).status_code == 200  # queued
     assert client.post("/api/scan", json=SCAN).status_code == 429
 
 

@@ -23,6 +23,8 @@ shape; read [docs/UPGRADING-2.0.md](docs/UPGRADING-2.0.md) and run `argus --chec
   none.
 - **Helm chart 1.0.0**: `knowledgeGraph.enabled`, `dnsHistory.enabled` and `pageIndex.enabled` default to `true`;
   `workers.scans` now applies whether or not worker pods run.
+- The concurrent-scan cap (`ARGUS_MAX_CONCURRENT_SCANS`) counts scans waiting for a worker as well as those
+  running, so queued scans can't exceed it; the scheduler and playbooks wait for a slot the same way.
 - `argus --check-upgrade` also runs on 2.0, where it confirms the same things.
 - Security review: `docs/security-reviews/253-argus-2.md`.
 

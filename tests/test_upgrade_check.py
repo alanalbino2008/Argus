@@ -8,7 +8,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from sqlalchemy import delete, text, update
+from sqlalchemy import text, update
 
 from argus.cli.console import check_upgrade_cli
 from argus.storage import upgrade_check
@@ -68,15 +68,9 @@ def test_the_database_must_be_current(client):
     assert item["status"] == "action" and "0078" in item["detail"] and "argus --migrate" in item["fix"]
 
 
-def test_api_only_servers_need_workers_before_scans_move_to_them(client):
-    assert _items(_run(client))["workers"]["status"] == "ok"  # role all: it runs its own worker
-
-    async def forget():  # this test server's own worker
-        async with client.app.state.db.session() as s:
-            await s.execute(delete(JobWorkerRow))
-            await s.commit()
-
-    client.portal.call(forget)
+def test_api_only_servers_need_workers_before_scans_move_to_them(make_client):
+    client = make_client(role="api")  # runs no worker of its own, so none is seen unless the test adds one
+    assert _items(_run(client, role="all"))["workers"]["status"] == "ok"  # role all: it runs its own worker
     lonely = _run(client, role="api")
     assert _items(lonely)["workers"]["status"] == "action" and not lonely["ready"]
     off = _run(client, env={"ARGUS_SCANS_ON_WORKERS": "false"}, role="api", scans_on_workers=False)

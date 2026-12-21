@@ -1124,9 +1124,12 @@ def _running_scans() -> int:
 
 
 async def cluster_running_scans(app: FastAPI) -> int:
-    """Scans running on any replica (live heartbeat), so the concurrency cap is cluster-wide."""
+    """Scans running on any replica (live heartbeat), so the concurrency cap is cluster-wide. Scans queued for a
+    worker count too (2.0.0, when scans run on workers by default): they are accepted and will run, so the cap,
+    the scheduler and playbooks see them before a worker picks them up."""
     try:
-        remote = len(await app.state.repo.active_scans(app.state.settings.scan_stale_seconds))
+        live = {s["id"] for s in await app.state.repo.active_scans(app.state.settings.scan_stale_seconds)}
+        remote = len(live | set(await _scans_held_by_jobs(app)))
         metrics.CLUSTER_SCANS_RUNNING.set(remote)
     except Exception:
         logger.warning("Could not count cluster-wide scans; using this replica's count", exc_info=True)

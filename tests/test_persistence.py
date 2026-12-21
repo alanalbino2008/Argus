@@ -53,7 +53,7 @@ async def test_completed_scan_round_trips_through_database(repo):
 
 
 async def test_findings_are_checkpointed_while_scan_runs(repo):
-    engine = make_engine(fan=3, depth=3, delay=0.3)  # three levels of 0.3 s: the scan runs for 1 s or more
+    engine = make_engine(fan=3, depth=3, delay=1.0)  # three levels of 1 s: cancelled long before it could finish
     recorder = InvestigationRecorder(repo, engine, flush_interval=0.05)
     await recorder.start()
     task = asyncio.create_task(engine.start())
