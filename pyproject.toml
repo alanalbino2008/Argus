@@ -43,7 +43,7 @@ dependencies = [
     "stix2>=3.0.1",
     "defusedxml>=0.7.1",
     # SAML signatures (XML-DSig). Pinned: a SAML library's upgrades are read before they ship.
-    "signxml==5.4.0",
+    "signxml==5.5.2",
     "prometheus-client>=0.20.0",
     "PyJWT[crypto]>=2.8.0",
     "reportlab>=4.2.0",
