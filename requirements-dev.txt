@@ -1,13 +1,13 @@
 # Development and CI tooling, pinned so local runs, pre-commit and CI use identical versions.
 # Dependabot proposes upgrades as pull requests.
 -r requirements.txt
-ruff==0.17.6
-mypy==2.4.1
+ruff==0.17.8
+mypy==2.5.0
 pytest-cov==7.1.0
 pytest-timeout==2.4.0  # a stalled test fails, named, instead of hanging CI
 pip-audit==2.10.1
 pre-commit==4.7.0
 build==1.6.1
-pypdf==7.2.0  # tests read generated reports
+pypdf==7.4.2  # tests read generated reports
 opentelemetry-sdk<1.46  # tests check what traces record
 opentelemetry-exporter-otlp-proto-http<1.46
