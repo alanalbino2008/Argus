@@ -20,6 +20,7 @@ changes.
 | 1.252.0 | The 2.0 upgrade check: what it reveals, who can see it, recording v1 use | [252-upgrade-check.md](252-upgrade-check.md) |
 | 2.0.0 | Argus 2.0 defaults: features on for everyone, v1 deprecation dates, v2 stable, Helm chart 1.0.0 | [253-argus-2.md](253-argus-2.md) |
 | 2.1.0 | The clients on API v2: break-glass in the v2 case list, the target filter, encrypted targets | [254-clients-on-v2.md](254-clients-on-v2.md) |
+| 2.1.1 | Person search corrections: other people's addresses, generated pictures, review alerts | [255-person-search-corrections.md](255-person-search-corrections.md) |
 
 How a review is written:
 

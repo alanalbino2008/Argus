@@ -28,6 +28,7 @@ from sqlalchemy import select
 
 from argus.accounts import web_search
 from argus.accounts.connect_client import SEARCH_ENGINES, available, own_key
+from argus.api import review_alerts
 from argus.api.case_routes import _basis, _case, _check_basis
 from argus.api.deps import WorkspaceContext, ai_gate, audit, in_workspace, require_approval
 from argus.api.opsec_routes import route_for
@@ -737,6 +738,8 @@ class SubjectRun:
                 if run.get("id") != self.run_id:
                     return
                 skip = S.known_keys(data.get("known") or {}) | set(data.get("rejected") or [])
+                if step.get("generated"):  # an earlier search took other people's generated pictures for theirs
+                    S.drop_generated_picture(data["candidates"], step["value"])
                 new = S.merge(data["candidates"], found, skip=skip, known=data.get("known") or {})
                 learned = S.from_known_accounts(data, found)  # what the person's own accounts show
                 self.new_ids += [c["id"] for c in new]
@@ -827,6 +830,9 @@ class SubjectRun:
             S.mark_guessed(found)
         if step["kind"] == "wallet":
             await self._wallet(graph, step["value"])
+        if step["kind"] == "photo" and any(e.metadata.get("generated_picture") for e in graph.get_all_entities()):
+            step["generated"] = True
+            return "skipped", "The site drew this picture itself (they never chose a photo): nothing to match", []
         return "done", f"Found {graph.node_count} items", found
 
     async def _wallet(self, graph: Any, address: str) -> None:
@@ -1347,6 +1353,8 @@ async def reject_candidate(case_id: str, subject_id: str, candidate_id: str, bod
     await audit(request, ws.principal, "subject.reject", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "kind": cand["kind"],
                          "legacy_decision": bool(cand.get("legacy_decision"))})  # fmt: skip
+    if cand.get("review"):
+        await _review_answered(request, ws, subject_id, candidate_id)
     return subject
 
 
@@ -2050,9 +2058,12 @@ class ReviewVerdict(BaseModel):
 
 async def _review_alert(request: Request, ws: WorkspaceContext, case: dict[str, Any], subject: dict[str, Any],
                         cand: dict[str, Any], headline: str) -> None:  # fmt: skip
-    """Tell the workspace a review is awaited, so another analyst picks it up."""
+    """Tell the workspace a review is awaited, so another analyst picks it up. With nobody else who could, there
+    is no alert: the finding keeps its state, and is listed under the case's second reviews."""
     review = cand.get("review") or {}
     try:
+        if not await review_alerts.someone_can_review(request.app, ws.id, case, cand):
+            return
         await request.app.state.monitors.create_alert(
             monitor_id=None, investigation_id="", previous_investigation_id="", target=str(cand.get("label"))[:300],
             severity="medium" if review.get("state") == "disputed" else "low",
@@ -2064,6 +2075,14 @@ async def _review_alert(request: Request, ws: WorkspaceContext, case: dict[str, 
         )  # fmt: skip
     except Exception:  # the review stands even if the notification fails
         logger.exception("Notifying the review of %s failed", cand.get("id"))
+
+
+async def _review_answered(request: Request, ws: WorkspaceContext, subject_id: str, candidate_id: str) -> None:
+    """The review was given, or the attribution withdrawn: the alert asking for it is done with."""
+    try:
+        await review_alerts.close_for(request.app, ws.id, candidate_id, subject_id)
+    except Exception:  # the decision stands; the hourly sweep closes the alert
+        logger.exception("Closing the review alert of %s failed", candidate_id)
 
 
 @router.get("/cases/{case_id}/reviews")
@@ -2166,13 +2185,18 @@ async def get_review(case_id: str, subject_id: str, candidate_id: str, request: 
                      ws: WorkspaceContext = VIEWER):  # fmt: skip
     """What a reviewer sees: the finding and its evidence. Blind while the caller can still review it (the first
     analyst's note and the other verdicts are left out); everything once they can't."""
-    _, subject = await _subject(request, ws, case_id, subject_id)
+    case, subject = await _subject(request, ws, case_id, subject_id)
     data = await request.app.state.subjects.data(subject_id) or {}
     cand = (data.get("candidates") or {}).get(candidate_id)
     if cand is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
-    return R.packet(cand, data, subject["name"], who=R.ref(ws.principal.key_id), name=ws.principal.name,
-                    allowed=ws.role.rank >= Role.ANALYST.rank)  # fmt: skip
+    out = R.packet(cand, data, subject["name"], who=R.ref(ws.principal.key_id), name=ws.principal.name,
+                   allowed=ws.role.rank >= Role.ANALYST.rank)  # fmt: skip
+    if (not out["can_review"] and out["state"] in R.OPEN
+            and not await review_alerts.someone_can_review(request.app, ws.id, case, cand)):  # fmt: skip
+        out["why_not"] += (" Nobody else in this workspace can yet: until another analyst joins and reviews it, "
+                           "reports list it as marked theirs by one analyst, not as relied on.")  # fmt: skip
+    return out
 
 
 @router.post("/cases/{case_id}/subjects/{subject_id}/candidates/{candidate_id}/review/ask")
@@ -2247,6 +2271,7 @@ async def review_finding(case_id: str, subject_id: str, candidate_id: str, body:
     await audit(request, ws.principal, "subject.review", subject_id,
                 details={"case": case_id, "candidate": candidate_id, "verdict": body.verdict,
                          "state": review["state"], "round": review["reviews"][-1]["round"]})  # fmt: skip
+    await _review_answered(request, ws, subject_id, candidate_id)
     if review["state"] == "disputed":
         await _review_alert(request, ws, case, subject, cand, "Finding disputed: a third analyst is needed")
     data = await request.app.state.subjects.data(subject_id) or {}

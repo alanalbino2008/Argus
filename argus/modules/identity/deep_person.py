@@ -32,6 +32,7 @@ from argus.accounts.connect_client import available, lookup
 from argus.accounts.connectors import ConnectError
 from argus.core.http import HttpClient, read_limited
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
+from argus.intel.avatars import is_generated
 from argus.modules.base import BaseModule
 from argus.modules.discovery.document_metadata import MAX_DOCUMENT, parse_document
 from argus.modules.identity.web_mentions import social_profile
@@ -114,6 +115,9 @@ class ReverseImageModule(BaseModule):
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
         if not (config.hints or {}).get("image_search"):
             return  # only for profile pictures sent by a person search, never for any URL scanned
+        if await is_generated(session, entity.value):
+            entity.metadata["generated_picture"] = True  # the site drew it: everyone without a photo has one like it
+            return
         pages: dict[str, dict[str, Any]] = {}
         for page in [*await self._tineye(entity, session), *await self._engines(entity, session)]:
             found = social_profile(page["url"])

@@ -27,7 +27,9 @@ Any other finding marked theirs is relied on straight away. Two ways to review m
 * Tick **Second review for every finding** in a person's search options. Every finding marked theirs for that
   person then waits for a review.
 
-When a review is awaited, the workspace gets an alert, so another analyst can pick it up.
+When a review is awaited and somebody else could give it, the workspace gets an alert, so another analyst can pick it
+up. The alert closes when the review is given or the attribution is withdrawn. With nobody else who could review,
+there is no alert (2.1.1).
 
 ## The rules
 
@@ -57,8 +59,8 @@ When a review is awaited, the workspace gets an alert, so another analyst can pi
 
 ## Where to find it
 
-* **People tab**: each finding marked theirs shows its review state. **Review** opens the review (or shows it, if
-  you can't review it), and **Ask for a review** asks for one.
+* **People tab**: each finding marked theirs shows its review state. **Review** opens the review (**See the
+  review** if you marked it yourself), and **Ask for a review** asks for one.
 * **Case → More → Second reviews**: every finding in the case under review, those awaited first, with those you
   can review marked.
 * **Case report**: the findings relied on are listed under *Confirmed as theirs*, each with its review. Findings

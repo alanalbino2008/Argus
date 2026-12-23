@@ -12,6 +12,7 @@ import dns.resolver
 
 from argus.collect.resolver import ObservedResolver
 from argus.core.http import HttpClient
+from argus.core.mail_providers import is_public_mail
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.intel.avatars import fetch_fingerprint
 from argus.intel.identity import is_role_mailbox
@@ -78,11 +79,17 @@ class EmailReconModule(BaseModule):
 
         # 2. Extract and yield Domain entity
         is_disposable = domain_part in DISPOSABLE_DOMAINS
+        # gmail.com is Google's, not theirs: it is recorded, never searched as if it were the person's own domain
+        # (its PGP keys, repositories and hosts are other people's).
+        shared = is_disposable or is_public_mail(domain_part)
         domain_entity = Entity.create(
             entity_type=EntityType.DOMAIN,
             value=domain_part,
             label=domain_part,
-            metadata={"is_disposable_provider": is_disposable},
+            metadata={
+                "is_disposable_provider": is_disposable,
+                **({"mail_provider": True, "out_of_scope": True} if shared else {}),
+            },
             source_module=self.name,
             confidence=0.95,
             depth=entity.depth + 1,

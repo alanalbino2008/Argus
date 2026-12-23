@@ -248,3 +248,4 @@ designed that way, and how it was tested. Newest last.
 | 247 | [Getting ready for Argus 2.0: a check that knows your installation](247-upgrade-check.md) |
 | 248 | [Argus 2.0: what was a preview is now how Argus works](248-argus-2.md) |
 | 249 | [The clients read API v2](249-clients-on-v2.md) |
+| 250 | [Only what is theirs, and only what you can act on](250-only-whats-theirs.md) |

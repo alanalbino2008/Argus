@@ -34,6 +34,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from argus.core.graph import IntelligenceGraph
+from argus.core.mail_providers import is_public_mail
 from argus.core.models import Entity, EntityType
 from argus.intel import scoring
 from argus.intel.gazetteer import legacy_key, place_id, same_place
@@ -272,16 +273,12 @@ def known_keys(known: dict[str, Any]) -> set[str]:
     return keys
 
 
-PROVIDER_DOMAINS = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com",
-                    "me.com", "proton.me", "protonmail.com", "aol.com", "gmx.com", "mail.com"}  # fmt: skip
-
-
 def hints(known: dict[str, Any]) -> dict[str, Any]:
     """What modules can use from the known details: the year of birth, and the person's own domains
     (their websites, and the domains of their non-webmail addresses) to guess addresses at."""
     domains = [_host(u) for u in known.get("websites") or []]
     domains += [e.rsplit("@", 1)[-1].lower() for e in known.get("emails") or [] if "@" in e]
-    own = [d for d in dict.fromkeys(domains) if d and d not in PROVIDER_DOMAINS and d not in GENERIC_HOSTS]
+    own = [d for d in dict.fromkeys(domains) if d and not is_public_mail(d) and d not in GENERIC_HOSTS]
     out: dict[str, Any] = {"domains": own[:5]}
     for field in ("city", "employer"):
         if known.get(field):
@@ -548,6 +545,42 @@ def _platform(entity: Entity, url: str) -> str:
     return str(entity.metadata.get("platform") or _host(url) or "")
 
 
+def _someone_there(entity: Entity) -> bool:
+    """An address known only because it has a PGP key at the same domain as one of theirs: a colleague's, or at
+    gmail.com a complete stranger's. An address on the *same* key as theirs (``same_key``) is theirs."""
+    md = entity.metadata or {}
+    return (entity.type == EntityType.EMAIL and not md.get("same_key")
+            and set(md.get("sources") or [entity.source_module]) == {"pgp_keyserver"})  # fmt: skip
+
+
+def drop_unfounded(candidates: dict[str, dict[str, Any]]) -> int:
+    """Take out what versions before 2.1.1 wrongly suggested: other people's addresses, found because they have a
+    PGP key at the same email provider or domain, and the data breaches those addresses were in. Only findings
+    nobody has decided on. An address on the same key as theirs is found again by "Search everything again"."""
+    wrong = {cid: c for cid, c in candidates.items()
+             if c.get("kind") == "email" and c.get("status") == "open" and c.get("source") == "pgp_keyserver"
+             and not (c.get("facts") or {}).get("same_key")}  # fmt: skip
+    addresses = {str(c.get("value")).lower() for c in wrong.values()}
+    if addresses:
+        wrong |= {cid: c for cid, c in candidates.items()
+                  if c.get("status") == "open" and (c.get("facts") or {}).get("record") == "Data breach"
+                  and str((c.get("facts") or {}).get("email")).lower() in addresses}  # fmt: skip
+    for cid in wrong:
+        del candidates[cid]
+    return len(wrong)
+
+
+def drop_generated_picture(candidates: dict[str, dict[str, Any]], picture: str) -> int:
+    """Take out the open findings that rest only on a reverse image search of a picture the site generated
+    itself (``picture``): everyone who never chose a photo has one like it."""
+    wrong = [cid for cid, c in candidates.items()
+             if c.get("status") == "open" and c.get("source") == "reverse_image"
+             and {(f.get("kind"), f.get("value")) for f in c.get("found_from") or []} == {("photo", picture)}]  # fmt: skip
+    for cid in wrong:
+        del candidates[cid]
+    return len(wrong)
+
+
 def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_id: str) -> list[dict[str, Any]]:
     """The candidates one search found: accounts, addresses, numbers and register records."""
     out = []
@@ -555,9 +588,10 @@ def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_i
     linked_orgs: dict[str, list[str]] = {}
     officers: dict[str, list[str]] = {}  # organisation -> the people linked to it
     breached: dict[str, list[str]] = {}  # breach -> the addresses found in it
+    strangers = {e.id for e in entities.values() if _someone_there(e)}
     for rel in graph.get_all_relations():
         a, b = entities.get(rel.source_id), entities.get(rel.target_id)
-        if a and b and a.type == EntityType.EMAIL and b.type == EntityType.BREACH:
+        if a and b and a.type == EntityType.EMAIL and b.type == EntityType.BREACH and a.id not in strangers:
             breached.setdefault(b.id, []).append(a.value)
         if a and b and a.type == EntityType.PERSON and b.type == EntityType.ORGANIZATION:
             linked_orgs.setdefault(a.id, []).append(b.value)
@@ -565,6 +599,8 @@ def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_i
     co_officers = {pid: sorted({f"{name} ({org})" for org in orgs for name in officers.get(org, [])
                                 if name != entities[pid].value}) for pid, orgs in linked_orgs.items()}  # fmt: skip
     for entity in entities.values():
+        if entity.id in strangers:
+            continue
         if entity.type == EntityType.BREACH:
             out += _breach_candidates(entity, breached.get(entity.id, []), search, investigation_id)
             continue
@@ -606,6 +642,8 @@ def from_graph(graph: IntelligenceGraph, search: dict[str, Any], investigation_i
             facts = {"display_name": md["gravatar_name"]}
         if md.get("guessed"):
             facts["guessed"] = True
+        if md.get("same_key"):
+            facts["same_key"] = True
         if md.get("timezone"):
             facts["timezone"] = md["timezone"]
         if (md.get("activity") or {}).get("hours_utc"):

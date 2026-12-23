@@ -45,6 +45,9 @@ def _as_dict(row: SubjectRow, *, candidates: bool) -> dict[str, Any]:
     from argus.intel import subjects as S
 
     data = row.data or {}
+    shown = dict(data.get("candidates") or {})
+    if S.drop_unfounded(shown):  # 2.1.1: gone from the page straight away, from the row at its next change
+        data = {**data, "candidates": shown}
     if S.scoring_stale(data.get("candidates") or {}):  # scored before ARGUS_SCORING changed: shown as now scored
         data = {**data, "candidates": copy.deepcopy(data["candidates"])}
         S.rescore(data["candidates"], data.get("known") or {})
@@ -102,7 +105,15 @@ class SubjectRepository:
     async def data(self, subject_id: str) -> dict[str, Any] | None:
         async with self.db.session() as s:
             row = await s.get(SubjectRow, subject_id)
-        return dict(row.data or {}) if row is not None else None
+        if row is None:
+            return None
+        from argus.intel import subjects as S
+
+        found = dict(row.data or {})
+        if found.get("candidates"):
+            found["candidates"] = dict(found["candidates"])
+            S.drop_unfounded(found["candidates"])
+        return found
 
     async def for_case(self, case_id: str) -> list[dict[str, Any]]:
         async with self.db.session() as s:
@@ -131,6 +142,9 @@ class SubjectRepository:
                 return None, None
             data = copy.deepcopy(row.data or {})
             data.setdefault("candidates", {})
+            from argus.intel import subjects as S
+
+            S.drop_unfounded(data["candidates"])  # 2.1.1: other people's addresses suggested by mistake
             from argus.intel import calibration, scoring
 
             with scoring.calibrated(calibration.current(row.workspace_id)):  # scores made here use it (1.226.0)

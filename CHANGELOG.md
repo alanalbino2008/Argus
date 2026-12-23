@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.1.1] — Only what is theirs, and only what you can act on
+
+### Fixed
+- **Other people's email addresses** are no longer suggested. A search from a Gmail (Outlook, Yahoo, …) address
+  treated the provider's domain as the person's own and listed strangers with a PGP key there. Providers' domains are
+  now out of scope, an address search uses only keys that list that address, and an address known only from a key at
+  the same company domain is not offered as the person's. Those already suggested, and their breach records, are
+  removed unless you had decided on them.
+- **"Second review needed" alerts** are raised only when somebody else can review the finding, close when the review
+  is given or the attribution withdrawn, and are not in the Review list of whoever marked it. Open ones nobody can
+  act on are closed at start-up and hourly. What reports rely on has not changed.
+- **A finding marked "Theirs"** is readable again: its buttons sit under the text instead of squeezing it to
+  nothing, and never take more than half of any other finding's card.
+- **GitHub's generated pictures** (accounts without a photo) are recognised, and no longer matched to other people's
+  by reverse image search or picture comparison.
+- Security review: `docs/security-reviews/255-person-search-corrections.md`.
+
 ## [2.1.0] — The clients read API v2
 
 ### Changed

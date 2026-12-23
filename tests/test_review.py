@@ -126,3 +126,83 @@ def test_second_review_through_the_api(make_client):
     assert "Upheld by a third analyst" in c.get(f"/api/cases/{case_id}/report.html").text
     assert c.post(f"{base}/review/ask", json={}, headers=p["bob"]).json()["state"] == "pending"
     assert c.post(f"{base}/review/ask", json={}, headers=p["bob"]).status_code == 409
+
+
+# ---------------------------------------------------------------------------- 2.1.1: alerts only someone can act on
+def _finding(c, headers, person=None):
+    """A case with one consequential finding, marked theirs by the caller."""
+    case = c.post("/api/cases", json={"title": "Fraud", "purpose": "Romance fraud report R-17", "confirmed": True},
+                  headers=headers).json()  # fmt: skip
+    sid = c.post(f"/api/cases/{case['id']}/subjects", headers=headers, json={
+        "name": "Jane Doe", "known": {"names": ["Jane Doe"], "city": "Leeds", "employer": "Acme"},
+        "confirmed": True}).json()["id"]  # fmt: skip
+    open_ = {k: v for k, v in linkedin().items() if k not in ("decided_by", "decided_ref", "note")}
+    c.portal.call(c.app.state.subjects.change, sid,
+                  lambda row, d: d["candidates"].update({"c2": {**open_, "status": "open", "score": 60}}))  # fmt: skip
+    base = f"/api/cases/{case['id']}/subjects/{sid}/candidates/c2"
+    r = c.post(f"{base}/confirm", json={"capture": False}, headers=headers)
+    assert r.status_code == 200, r.text
+    return case["id"], sid, base
+
+
+def _asked(c, statuses=("open", "investigating")):
+    from argus.api import review_alerts
+
+    rows = c.portal.call(lambda: c.app.state.monitors.alerts(workspace_id="ws_default", statuses=list(statuses)))
+    return [a for a in rows if review_alerts.request_of(a)]
+
+
+def test_a_lone_analyst_gets_no_alert_they_can_never_clear(make_client):
+    from argus.api import review_alerts
+    from tests.test_collaboration import _user
+
+    c = make_client(monitors_enabled="false")  # the server's own admin key is there too: nobody to wait for
+    ana = _user(c, "ana@example.org", "admin", name="Ana Lyst")
+    _user(c, "vic@example.org", "viewer", name="Vic Ewer")  # can't review
+    case_id, sid, base = _finding(c, ana["h"])
+    assert _asked(c) == []
+    review = c.get(f"{base}/review", headers=ana["h"]).json()
+    assert review["state"] == "pending" and "Nobody else in this workspace can yet" in review["why_not"]
+    assert c.get(f"/api/cases/{case_id}/reviews", headers=ana["h"]).json()["awaiting"] == 1  # still not relied on
+
+    # An alert raised by an earlier version is closed by the sweep, with the reason.
+    c.portal.call(lambda: c.app.state.monitors.create_alert(
+        monitor_id=None, investigation_id="", previous_investigation_id="", target="x", severity="low",
+        headline="Second review needed: x", workspace_id="ws_default", notify=False,
+        summary={"review_request": {"case": case_id, "subject": sid, "candidate": "c2", "state": "pending"}}))  # fmt: skip
+    assert len(_asked(c)) == 1
+    assert c.get("/api/review", headers=ana["h"]).json()["counts"]["alerts"] == 0  # not hers to review
+    assert c.portal.call(review_alerts.sweep, c.app) == 1 and _asked(c) == []
+    closed = _asked(c, ("resolved",))[0]
+    full = c.portal.call(lambda: c.app.state.monitors.get_alert(closed["id"], workspace_id="ws_default"))
+    assert closed["resolved_by"] == "Argus" and "nobody else in this workspace" in str(full["activity"])
+
+
+def test_a_review_alert_goes_to_others_and_closes_when_answered(make_client):
+    from argus.api import review_alerts
+    from tests.test_collaboration import _user
+
+    c = make_client(monitors_enabled="false")
+    ana, ben = _user(c, "ana@example.org", name="Ana Lyst"), _user(c, "ben@example.org", name="Ben Field")
+
+    def waiting(who):
+        return c.get("/api/review", headers=who["h"]).json()["counts"]["alerts"]
+
+    _, _, base = _finding(c, ana["h"])
+    assert len(_asked(c)) == 1 and waiting(ana) == 0 and waiting(ben) == 1
+    assert c.portal.call(review_alerts.sweep, c.app) == 0  # Ben can still act on it
+    r = c.post(f"{base}/review", json={"verdict": "theirs", "reasons": "The staff page settles it."},
+               headers=ben["h"])  # fmt: skip
+    assert r.json()["state"] == "agreed" and _asked(c) == [] and waiting(ben) == 0
+
+    _, _, base = _finding(c, ana["h"])
+    assert len(_asked(c)) == 1
+    assert c.post(f"{base}/reject", json={"reason": "wrong"}, headers=ana["h"]).status_code == 200
+    assert _asked(c) == []  # withdrawn: nothing left to review
+
+
+def test_with_only_api_keys_the_keys_are_the_analysts(make_client):
+    c = make_client(monitors_enabled="false")
+    p = team(c)
+    _finding(c, p["alice"])
+    assert len(_asked(c)) == 1

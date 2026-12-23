@@ -618,6 +618,9 @@ async def lifespan(app: FastAPI):
         start_loop(lambda: app.state.source_health.run_forever(), name="source-health")
     config_task = asyncio.create_task(_config_sync(app), name="owner-config-sync")
     start_loop(lambda: _janitor(app), name="crashed-scan-janitor")
+    from argus.api import review_alerts
+
+    start_loop(lambda: review_alerts.run_forever(app), name="review-alerts")  # 2.1.1: close those nobody can act on
     vault_task = asyncio.create_task(_vault_idle_lock(app), name="vault-idle-lock")  # this process's key
     keys_task = asyncio.create_task(app.state.field_keys.run_refresh(), name="field-keys-refresh")  # every process
     start_loop(lambda: app.state.field_keys.run_forever(), name="field-keys")  # rotation and re-encryption

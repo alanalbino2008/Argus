@@ -17,6 +17,7 @@ from typing import Any, ClassVar
 from urllib.parse import quote, unquote
 
 from argus.core.http import HttpClient
+from argus.core.mail_providers import is_public_mail
 from argus.core.models import Entity, EntityType, Relation, RelationType, ScanConfig
 from argus.modules.base import BaseModule
 
@@ -63,7 +64,10 @@ class PgpKeyserverModule(BaseModule):
     def can_handle(self, entity: Entity) -> bool:
         if not super().can_handle(entity):
             return False
-        return entity.type == EntityType.EMAIL or entity.depth <= 1
+        if entity.type == EntityType.EMAIL:
+            return True
+        # Everyone with a key at gmail.com is a stranger to everyone else there.
+        return entity.depth <= 1 and not is_public_mail(entity.value)
 
     async def run(self, entity: Entity, session: HttpClient, config: ScanConfig) -> AsyncIterator[Entity | Relation]:
         query = entity.value.strip().lower()
@@ -75,11 +79,13 @@ class PgpKeyserverModule(BaseModule):
                 return
             keys = parse_index(await resp.text())
 
-        domain = query if entity.type == EntityType.DOMAIN else query.split("@", 1)[1]
         depth = entity.depth + 1
+        # From an address, only a key that lists that very address: the keyserver matches words, so it also
+        # answers with other people's keys at the same domain. From a domain, the keys of its addresses.
+        by_email = entity.type == EntityType.EMAIL
         relevant = [
             k for k in keys
-            if any(u["email"] == query or u["email"].endswith("@" + domain) for u in k["uids"])
+            if any(u["email"] == query if by_email else u["email"].endswith("@" + query) for u in k["uids"])
         ][:MAX_KEYS]  # fmt: skip
         if entity.type == EntityType.EMAIL:
             entity.metadata["pgp_keys"] = [
@@ -101,8 +107,11 @@ class PgpKeyserverModule(BaseModule):
                 if uid["email"] == query:
                     mail = entity
                 else:
+                    # same_key: on one key with the address searched from (one key, one owner). An address found
+                    # from a domain is somebody there, not necessarily the person being researched.
                     mail = Entity.create(
-                        EntityType.EMAIL, uid["email"], label=uid["email"], metadata={"origin": "PGP key", **key_meta},
+                        EntityType.EMAIL, uid["email"], label=uid["email"],
+                        metadata={"origin": "PGP key", **key_meta, **({"same_key": True} if by_email else {})},
                         source_module=self.name, confidence=0.8, depth=depth,
                     )  # fmt: skip
                     yield mail

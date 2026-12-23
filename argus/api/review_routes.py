@@ -4,7 +4,8 @@
 
 - **approvals** another administrator asked for, which this administrator can approve or reject
   (``POST /api/approvals/{id}/approve|reject``), and the caller's own requests still waiting for someone else;
-- **alerts** still open that are theirs or nobody's yet, most severe first (``POST /api/alerts/{id}/acknowledge``,
+- **alerts** still open that are theirs or nobody's yet, most severe first, without second reviews of what they
+  marked themselves (``POST /api/alerts/{id}/acknowledge``,
   ``PATCH /api/alerts/{id}``);
 - **planned steps** the AI analyst proposed in open cases they can open, waiting for an investigator
   (``POST /api/cases/{id}/plans/{plan}/steps/{n}/run|dismiss``).
@@ -20,7 +21,9 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
+from argus.api import review_alerts
 from argus.api.deps import WorkspaceContext, in_workspace
+from argus.intel.review import can_review, ref
 from argus.security.auth import Role
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -50,7 +53,8 @@ async def review(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, A
                                                      statuses=["open", "investigating"])  # fmt: skip
     # An alert that only announces an approval request is the request itself, which is listed above.
     alerts = [_alert(a) for a in alerts if (not a["assignee"] or _same(a["assignee"], me))
-              and not (isinstance(a.get("summary"), dict) and "approval_request" in a["summary"])]  # fmt: skip
+              and not (isinstance(a.get("summary"), dict) and "approval_request" in a["summary"])
+              and await _theirs_to_review(request, ws, a)]  # fmt: skip
     alerts.sort(key=lambda a: (SEVERITY.get(str(a["severity"]).lower(), 5), a["acknowledged_at"] is not None,
                                -_stamp(a["created_at"])))  # fmt: skip
 
@@ -88,6 +92,16 @@ async def review(request: Request, ws: WorkspaceContext = VIEWER) -> dict[str, A
             "total": len(to_decide) + len(alerts) + len(steps),
         },
     }
+
+
+async def _theirs_to_review(request: Request, ws: WorkspaceContext, alert: dict[str, Any]) -> bool:
+    """Not a second review of a finding the caller marked theirs, or has reviewed: that is for somebody else."""
+    asked = review_alerts.request_of(alert)
+    if asked is None:
+        return True
+    data = await request.app.state.subjects.data(str(asked.get("subject"))) or {}
+    cand = (data.get("candidates") or {}).get(asked.get("candidate"))
+    return cand is not None and can_review(cand, ref(ws.principal.key_id), ws.principal.name)[0]
 
 
 def _alert(alert: dict[str, Any]) -> dict[str, Any]:

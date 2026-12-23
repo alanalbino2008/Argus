@@ -198,6 +198,8 @@ function candidateRow(c) {
   const [, label] = VERDICT[c.verdict] || ["", c.verdict];
   const decided = c.status !== "open";
   const shownAs = decided ? (c.status === "confirmed" ? "Theirs" : "Not theirs") : label;
+  // Whoever marked it theirs can't review it: they can only see where the review stands.
+  const toReview = canEdit() && ["pending", "disputed"].includes(c.review?.state) && c.decided_by !== state.me?.name;
   return html`<div class="cand ${c.status}">
     <div class="score ${c.verdict || ""}" style="--v:${Math.max(0, Math.min(100, c.score ?? 0))}" role="img" aria-label="Score ${c.score ?? 0} out of 100: ${shownAs}"><span>${c.score ?? "–"}</span></div>
     <div style="min-width:0">
@@ -224,7 +226,7 @@ function candidateRow(c) {
         <button class="btn sm" data-sj="reject" data-id="${c.id}" title="Not theirs: never suggest it again">${ico("x")}Not theirs</button>` : ""}
       ${canEdit() && c.status === "confirmed" ? html`<button class="btn sm ghost" data-sj="withdraw" data-id="${c.id}">Withdraw attribution</button>` : ""}
       ${c.status === "confirmed" ? html`<button class="btn sm ghost" data-sj="grade" data-id="${c.id}" title="${c.graded ? `${c.graded.reliability_label}; ${c.graded.credibility_label.toLowerCase()} that it is theirs (${c.graded.set_by === "Argus" ? "suggested by Argus" : `set by ${c.graded.set_by}`})` : "How reliable the source is (A to F) and how credible it is that it is theirs (1 to 6)"}">${ico("check")}Grade ${c.graded?.code || ""}</button>` : ""}
-      ${c.status === "confirmed" && c.review?.state ? html`<button class="btn sm ${["pending", "disputed"].includes(c.review.state) && canEdit() ? "" : "ghost"}" data-sj="review" data-id="${c.id}" title="A second analyst's review before the case relies on it">${ico("check")}${["pending", "disputed"].includes(c.review.state) && canEdit() ? "Review" : "See the review"}</button>` : ""}
+      ${c.status === "confirmed" && c.review?.state ? html`<button class="btn sm ${toReview ? "" : "ghost"}" data-sj="review" data-id="${c.id}" title="${toReview ? "Another analyst marked it theirs: give your verdict before the case relies on it" : "A second analyst's review before the case relies on it"}">${ico("check")}${toReview ? "Review" : "See the review"}</button>` : ""}
       ${canEdit() && c.status === "confirmed" && !["pending", "disputed"].includes(c.review?.state) ? html`<button class="btn sm ghost" data-sj="ask-review" data-id="${c.id}" title="Ask another analyst to review it before the case relies on it">Ask for a review</button>` : ""}
       ${canEdit() && c.status !== "rejected" ? html`<button class="btn sm ghost" data-sj="challenge" data-id="${c.id}" title="Look for the evidence that would show this is wrong">${ico("alert")}Challenge</button>` : ""}
       ${canEdit() ? html`<button class="btn sm ghost" data-sj="hypotheses" data-id="${c.id}" title="Is it theirs, a namesake's, or can't it be told yet?">${ico("compare")}Same person?</button>` : ""}

@@ -1386,10 +1386,15 @@ details.fold.tone-ai > summary > svg:first-child { background: color-mix(in srgb
 
 /* Candidates: a score dial, what it is, why, and the decision. */
 .cands { display: grid; gap: 8px; }
-.cand { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 14px;
+/* The buttons take at most half the card (they wrap), so they never squeeze what it says. */
+.cand { display: grid; grid-template-columns: 56px minmax(0, 1fr) fit-content(50%); gap: 14px; align-items: center; padding: 12px 14px;
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .cand.confirmed { border-color: color-mix(in srgb, var(--ok, #30a46c) 45%, var(--border)); background: color-mix(in srgb, var(--ok, #30a46c) 4%, var(--surface)); }
 .cand.rejected { opacity: 0.7; }
+/* A finding marked theirs has more to say and more to do: its buttons go on a row of their own, under the text. */
+.cand.confirmed { grid-template-columns: 56px minmax(0, 1fr); row-gap: 10px; align-items: start; }
+.cand.confirmed > .cand-acts { grid-column: 2; justify-content: flex-start; margin-inline-start: -10px; }
+.cand.confirmed > .cand-acts > .btn:not(.ghost) { margin-inline-start: 10px; }
 .score { --v: 0; --c: var(--text-3); width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
   background: conic-gradient(var(--c) calc(var(--v) * 1%), var(--surface-2) 0); }
 .score > span { width: 40px; height: 40px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--text); }
@@ -1435,7 +1440,7 @@ details.fold.tone-ai > summary > svg:first-child { background: color-mix(in srgb
   .case-actions { justify-content: flex-start; }
   .case-id h1 { font-size: 20px; }
   .cand { grid-template-columns: 52px minmax(0, 1fr); }
-  .cand-acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .cand-acts, .cand.confirmed > .cand-acts { grid-column: 1 / -1; justify-content: flex-start; margin-inline-start: 0; }
   #case-layout { grid-template-columns: minmax(0, 1fr) !important; }
   .evidence-card { grid-template-columns: minmax(0, 1fr); }
   .evidence-thumb { width: 100%; height: 160px; }

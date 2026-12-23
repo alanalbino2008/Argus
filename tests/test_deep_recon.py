@@ -350,3 +350,33 @@ def test_passive_only_scans_skip_active_modules():
         "jarm",
         "ssh_fingerprint",
     }
+
+
+STRANGERS = """info:1:2
+pub:0123456789ABCDEF0123456789ABCDEF01234567:1:4096:1500000000::
+uid:Sam%20Reed%20<sam.reed@gmail.com>:1500000000::
+uid:Sam%20Reed%20<sam@reed.example>:1500000000::
+pub:FEDCBA9876543210FEDCBA9876543210FEDCBA98:1:2048:1300000000::
+uid:Somebody%20Else%20<somebody.else.entirely@gmail.com>:1300000000::
+"""
+
+
+async def test_other_peoples_keys_at_the_same_mail_provider_are_not_the_persons():
+    """2.1.1: a Gmail address made Argus ask the keyserver about gmail.com, and suggest every stranger it listed."""
+    from argus.modules.identity.email_recon import EmailReconModule
+
+    session = FakeSession({r"keyserver": FakeResponse(200, STRANGERS)})
+    mine = Entity.create(E.EMAIL, "sam.reed@gmail.com")
+    entities, _ = await collect(PgpKeyserverModule(), mine, session)
+    assert values(entities, E.EMAIL) == ["sam@reed.example"]  # on the same key as the address searched from
+    assert next(e for e in entities if e.type == E.EMAIL).metadata["same_key"] is True
+    module = PgpKeyserverModule()
+    assert not module.can_handle(domain("gmail.com", depth=1)) and not module.can_handle(domain("Outlook.com"))
+    assert module.can_handle(domain("acme.example", depth=1))
+
+    # The provider is recorded, but out of scope: nothing goes on to investigate it.
+    found, _ = await collect(EmailReconModule(), mine, FakeSession({}))
+    provider = next(e for e in found if e.type == E.DOMAIN)
+    assert provider.value == "gmail.com" and provider.metadata["out_of_scope"] and provider.metadata["mail_provider"]
+    found, _ = await collect(EmailReconModule(), Entity.create(E.EMAIL, "sam@acme.example"), FakeSession({}))
+    assert "out_of_scope" not in next(e for e in found if e.type == E.DOMAIN).metadata

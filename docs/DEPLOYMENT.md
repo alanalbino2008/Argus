@@ -552,6 +552,10 @@ helm upgrade argus deploy/helm/argus -n argus --reuse-values \
   Overview has a **Tracing** health line that warns when the collector refuses traces. A collector inside the
   cluster is in a private range, which the network policy blocks: add it to `networkPolicy.internalEgress`.
 
+**Person search corrections (2.1.1).** Nothing to configure, and no migration. Shortly after the first start, "Second
+review needed" alerts that nobody in the workspace can act on are resolved with a note, and addresses suggested by
+mistake no longer show in **People**.
+
 **Clients on v2 (2.1.0).** Nothing to configure on the server, and no migration. Scripts using the official clients'
 `investigations()` or `cases()` get v2's items: read `entities`/`links` instead of `nodes_count`/`edges_count`.
 

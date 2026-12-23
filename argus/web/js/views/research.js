@@ -590,7 +590,7 @@ export async function openNextChecks(path, candidates, onDone) {
 }
 
 // ------------------------------------------------------------------ a second analyst's review
-const REVIEW = { pending: ["warn", "Awaiting review"], agreed: ["ok", "Reviewed"], disputed: ["critical", "Disputed"], upheld: ["ok", "Upheld on review"], overturned: ["critical", "Overturned"] };
+const REVIEW = { pending: ["warn", "Awaiting another analyst"], agreed: ["ok", "Reviewed"], disputed: ["critical", "Disputed"], upheld: ["ok", "Upheld on review"], overturned: ["critical", "Overturned"] };
 
 const RELIABILITY = { A: "Completely reliable", B: "Usually reliable", C: "Fairly reliable", D: "Not usually reliable", E: "Unreliable", F: "Can't be judged" };
 const CREDIBILITY = { 1: "Confirmed by other sources", 2: "Probably true", 3: "Possibly true", 4: "Doubtful", 5: "Improbable", 6: "Can't be judged" };
