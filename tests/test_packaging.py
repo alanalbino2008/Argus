@@ -43,3 +43,8 @@ def test_built_wheel_contains_the_fonts(tmp_path):
     names = zipfile.ZipFile(next(tmp_path.glob("*.whl"))).namelist()
     assert "argus/web/vendor/fonts/fonts.css" in names
     assert any(n.endswith("inter-latin-wght-normal.woff2") for n in names)
+
+
+def test_the_accepted_pillow_advisory_stays_unreachable():
+    """CI's audit accepts CVE-2026-137940 (a crash in Pillow's ImageMath) only because nothing here uses it."""
+    assert [str(p) for p in (ROOT / "argus").rglob("*.py") if "ImageMath" in p.read_text(encoding="utf-8")] == []

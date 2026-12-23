@@ -283,10 +283,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
+      # One accepted advisory, until a fixed Pillow is out (expected 13.1.0): CVE-2026-137940 crashes ImageMath's
+      # integer division. Nothing here uses ImageMath, and tests/test_packaging.py fails if Argus starts to.
+      # Remove both --ignore-vuln once requirements.lock has the fixed version.
       - name: pip-audit (known CVEs in runtime and tooling dependencies)
-        run: pip-audit -r requirements-dev.txt --strict
+        run: pip-audit -r requirements-dev.txt --strict --ignore-vuln CVE-2026-137940
       - name: pip-audit of the exact versions shipped in the image (requirements.lock)
-        run: pip-audit -r requirements.lock --require-hashes --disable-pip --strict
+        run: pip-audit -r requirements.lock --require-hashes --disable-pip --strict --ignore-vuln CVE-2026-137940
       # The image installs requirements.lock, not pyproject.toml: a dependency added or changed in
       # pyproject.toml without re-locking would be missing from (or wrong in) the image.
       - name: requirements.lock matches pyproject.toml

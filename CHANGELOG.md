@@ -17,6 +17,10 @@
   by reverse image search or picture comparison.
 - Security review: `docs/security-reviews/255-person-search-corrections.md`.
 
+### Known issue
+- Pillow 13.0.0 has a published flaw (CVE-2026-137940) in a feature Argus doesn't use, with no fixed version yet. The
+  dependency audit accepts that one advisory; a release with the fixed Pillow follows.
+
 ## [2.1.0] — The clients read API v2
 
 ### Changed

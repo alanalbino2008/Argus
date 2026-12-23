@@ -32,6 +32,10 @@ Scope: `argus/core/mail_providers.py`; `pgp_keyserver`, `email_recon` and `rever
 
 ## Residual risk
 
+- **CVE-2026-137940 in Pillow 13.0.0** (medium; no fixed version yet). Dividing by -1 in `ImageMath` can crash the
+  process on a crafted TIFF. Argus never uses `ImageMath`, nor does any package it installs, so the flaw can't be
+  reached. The CI audit accepts this one advisory until a fixed Pillow is out;
+  `test_the_accepted_pillow_advisory_stays_unreachable` fails if Argus starts using it.
 - **The provider list is finite.** At an unlisted provider, an address search still uses only the address's own key,
   and addresses known only from a key at the same domain are not suggested; the domain itself may still be looked at.
 - **Members first.** Where people have accounts, API keys are not counted as reviewers, so a colleague who only ever
