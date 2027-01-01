@@ -5,7 +5,7 @@
 
 # ---------------------------------------------------------------------------- build stage
 # The base image is pinned by digest (Dependabot proposes updates), so a rebuild is the same image.
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS builder
 
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /src
@@ -26,7 +26,7 @@ RUN pip install build && python -m build --wheel --outdir /dist . \
     && /opt/venv/bin/pip uninstall -y pip
 
 # -------------------------------------------------------------------------- runtime stage
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="Argus OSINT" \
